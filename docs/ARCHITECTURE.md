@@ -1,0 +1,92 @@
+# Architecture
+
+## 1. Overview
+
+Alviss runs as a single process. A Go core contains all logic: data model, persistence, templates, chaining, HTTP and secrets. The user interface is built with Qt 6 Widgets and connected to the core through a thin C++ bridge compiled by cgo. The core is testable without a user interface.
+
+## 2. Repository layout
+
+`main.go` lives in the repository root. Every package is a directory in the repository root.
+
+| Package | Responsibility |
+|---|---|
+| `model` | Elements, ULIDs, saved and working state, modification tracking |
+| `store` | Loading and saving, deterministic serialization, atomic write, lock, detection of external changes, schema migration |
+| `template` | Parser (SPECS Appendix B), syntax tree, evaluation, context-aware encoding |
+| `jsonpath` | JSONPath profile (SPECS Appendix D), including the path display form |
+| `resolve` | Dependency graph, extraction cache, resolution contexts, send operations |
+| `auth` | Authentication types, OAuth 2.0 Client Credentials, token cache |
+| `transport` | `net/http` clients per API and environment, `httptrace` metrics, cookie jars, TLS, proxy |
+| `secret` | Secret store interface and the backends Secret Service, Keychain and vault |
+| `dbus` | Minimal D-Bus client covering only what the Secret Service backend needs |
+| `importer` | Insomnia v4 and Bruno JSON importers |
+| `state` | State file and retained responses |
+| `i18n` | Translation function |
+| `ui` | Go-side presenters that drive the views through the bridge |
+| `bridge` | cgo package containing `bridge.h` and `bridge.cpp`: the flat C interface to Qt |
+
+## 3. Bridge
+
+- **View level, not widget level.** The bridge exposes functions such as "show response" or "set workspace tree snapshot". It does not mirror individual widgets.
+- **Calls from C++ into Go** run through exported Go functions. Objects crossing the boundary are referenced by `cgo.Handle`, never by Go pointer.
+- **Strings** are copied on both sides immediately (`QString::fromUtf8` in C++, `C.GoStringN` in Go). No side keeps a pointer beyond the call.
+- **No moc.** The bridge defines no own signals or slots, and connections use lambdas. The response tree is a subclass of `QAbstractItemModel` without new signals, which also needs no moc.
+- **Response tree data** stays in Go. The model asks Go for child nodes when a node is expanded (RSP-011).
+
+## 4. Concurrency
+
+- Qt runs on the main OS thread. The main goroutine is locked to it with `runtime.LockOSThread` in an `init` function, then `main` starts the Qt event loop.
+- Every send operation runs in its own goroutine and is cancelled through `context.Context`.
+
+Rules for the UI thread:
+
+1. Callbacks from the UI thread into Go return immediately.
+2. Everything that can block (network, files, secret store, locks) is handed over to a goroutine.
+3. Results reach the UI thread exclusively through queued invocation (`QMetaObject::invokeMethod` with `Qt::QueuedConnection`). No goroutine ever touches a widget.
+4. The UI thread never waits for a lock that a goroutine can hold.
+
+## 5. Send operation
+
+1. The `ui` presenter passes the request identifier and the current working values to `resolve`.
+2. `resolve` parses all templates of the request, determines the transitive dependencies and checks for cycles (EXT-012).
+3. Dependencies without a valid cached value are executed in dependency order, each at most once (EXT-011). Requests that are not auto-executable require confirmation (EXT-014). Multiple JSONPath matches pause the operation for a selection (EXT-021).
+4. Authentication is applied according to inheritance. OAuth 2.0 tokens come from the token cache in `auth`.
+5. Templates are evaluated in a single pass with context-aware encoding (TPL-003 to TPL-007).
+6. `transport` executes the request and records the metrics.
+7. Extractions of the executed requests update the cache. The result goes back to the UI thread through queued invocation.
+
+## 6. Files and directories
+
+| Purpose | Linux | macOS |
+|---|---|---|
+| Configuration | `$XDG_CONFIG_HOME/alviss` | `~/Library/Application Support/Alviss` |
+| State file and retained responses | `$XDG_STATE_HOME/alviss` | `~/Library/Application Support/Alviss` |
+
+Next to the workspace file:
+
+- `<workspace file>.vault` – the vault (SPECS Appendix C).
+- `<workspace file>.lock` – the lock file (WS-013).
+
+Directories holding retained responses are created with mode `0700`, files with mode `0600` (MET-008).
+
+## 7. Build
+
+- Go 1.27 and Qt 6.
+- A C++ compiler supporting C++17 and `pkg-config` are required. The `bridge` package locates Qt through `#cgo pkg-config: Qt6Widgets`.
+- `go build` in the repository root builds the application. A `Makefile` exists only for packaging.
+
+## 8. Testing
+
+- Core packages are covered by table-driven unit tests.
+- Serialization is verified byte by byte against golden files (WS-003).
+- HTTP execution, chaining and OAuth 2.0 are covered by integration tests against `httptest.Server`.
+- The user interface has no automated tests in version 1.
+
+## 9. Continuous integration
+
+A Gitea Actions workflow under `.gitea/workflows/` runs on every push on the runner `archlinux-base`. It checks formatting with `gofmt`, then runs `go build ./...`, `go vet ./...` and `go test ./...`.
+
+## 10. Packaging
+
+- **Linux:** a PKGBUILD for Arch Linux and a `.deb` package.
+- **macOS:** an application bundle with the bundle identifier `org.nightwulf.alviss`, distributed through a Homebrew formula that builds from source.

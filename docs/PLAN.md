@@ -1,0 +1,658 @@
+# Initial plan
+
+This document is used once to create labels, milestones and issues in Gitea. After the import, Gitea is the source of truth for tickets and milestones, and this document is not maintained further.
+
+## Import instructions
+
+1. Create all labels listed under *Labels*.
+2. Create all milestones listed under *Milestones*, with their descriptions.
+3. Create one issue per ticket:
+   - Title: the ticket title without the `T-nn` prefix.
+   - Body: the first line reads `Plan ID: T-nn`, followed by *Description*, *Requirements* and *Acceptance criteria*.
+   - Assign milestone and labels as listed.
+4. After all issues exist, add the dependencies listed under *Depends on* as Gitea issue dependencies.
+5. Change nothing else in the repository.
+
+## Common acceptance criteria
+
+These apply to every ticket in addition to its own criteria:
+
+- Every listed requirement that can be tested automatically is covered by a test whose subtest name starts with the requirement ID.
+- Requirements concerning only the user interface are verified manually by the maintainer.
+- `gofmt` and `go vet` report nothing, and `go test ./...` passes.
+- The rules in `docs/RULES.md` and the architecture in `docs/ARCHITECTURE.md` are followed.
+
+## Labels
+
+| Label | Meaning |
+|---|---|
+| `area/ws` | Workspace |
+| `area/org` | Organization |
+| `area/env` | Environments |
+| `area/auth` | Authentication |
+| `area/sec` | Secrets |
+| `area/tpl` | Templates |
+| `area/ext` | Extractions and chaining |
+| `area/http` | Request execution |
+| `area/met` | Metrics |
+| `area/rsp` | Response view |
+| `area/srch` | Search |
+| `area/xch` | Export and import |
+| `area/priv` | Privacy |
+| `area/plat` | Platforms |
+| `area/bridge` | C++ bridge and threading |
+| `area/build` | Build, CI and packaging |
+| `type/feature` | Implements specified behavior |
+| `type/infra` | Infrastructure without own requirements |
+| `platform/macos` | Requires macOS for implementation and testing |
+
+## Milestones
+
+| Milestone | Description |
+|---|---|
+| M0 – Foundation | Repository, build of the Qt bridge, UI threading, CI. |
+| M1 – First request | A single request can be edited, sent and its response inspected. |
+| M2 – Response tree | JSON responses can be explored in a collapsible tree. |
+| M3 – Workspace & organization | Requests are organized in APIs and groups and persisted in a workspace file. |
+| M4 – Environments & templates | Environments, variables and templates work. |
+| M5 – Secrets & authentication | Secrets are stored safely, all authentication types work. |
+| M6 – Extractions & chaining | Values from responses feed other requests automatically. |
+| M7 – Response view & search | Large and binary bodies, search, extraction from the response tree. |
+| M8 – HTTP completeness & persistence | TLS options, proxy, redirects, cookies, retained responses, logging. |
+| M9 – Import & export | Export, import, Insomnia and Bruno importers. |
+| M10 – Platform integration & packaging | Native look, packages for Linux and macOS. |
+
+---
+
+## M0 – Foundation
+
+### T-01 Repository skeleton
+
+- **Milestone:** M0 – Foundation
+- **Labels:** `area/build`, `type/infra`
+- **Requirements:** –
+- **Depends on:** –
+- **Description:** Create the Go module (Go 1.27) with the module path provided by the maintainer, a minimal `main.go` in the repository root, `LICENSE` with the full text of the GPL-3.0, a `README.md` skeleton and a `.gitignore`.
+- **Acceptance criteria:**
+  - `go build` succeeds in the repository root.
+  - `LICENSE` contains the unmodified GPL-3.0 text.
+
+### T-02 Qt bridge build and main window
+
+- **Milestone:** M0 – Foundation
+- **Labels:** `area/bridge`, `area/build`, `type/infra`
+- **Requirements:** –
+- **Depends on:** T-01
+- **Description:** Create package `bridge` with `bridge.h` and `bridge.cpp`, compiled by cgo with C++17 and Qt 6 located through `pkg-config: Qt6Widgets`. Lock the main goroutine to the main OS thread in `init`, create the `QApplication` and show an empty main window. No moc.
+- **Acceptance criteria:**
+  - `go build` succeeds on Arch Linux with `qt6-base` installed.
+  - Starting the binary shows an empty main window. Closing it ends the process.
+  - The bridge contains no `Q_OBJECT` class.
+
+### T-03 UI thread dispatch
+
+- **Milestone:** M0 – Foundation
+- **Labels:** `area/bridge`, `type/infra`
+- **Requirements:** –
+- **Depends on:** T-02
+- **Description:** Implement the mechanism that lets any goroutine schedule work on the UI thread through queued invocation, and the mechanism for C++ callbacks into Go through exported functions and `cgo.Handle`. Document the ownership of all values crossing the bridge.
+- **Acceptance criteria:**
+  - A goroutine can update a widget only through the dispatch mechanism.
+  - A test triggers dispatches from many goroutines concurrently without data races (`go test -race`).
+  - The concurrency rules of `docs/ARCHITECTURE.md` section 4 are followed.
+
+### T-04 Translation function
+
+- **Milestone:** M0 – Foundation
+- **Labels:** `area/bridge`, `type/infra`
+- **Requirements:** –
+- **Depends on:** T-02
+- **Description:** Create package `i18n` with the translation function that returns its input unchanged and supports placeholders. Establish the use of `QCoreApplication::translate` for strings in C++.
+- **Acceptance criteria:**
+  - Placeholders are substituted by position, so that word order can change.
+  - The window title of the main window is produced through the translation mechanism.
+
+### T-05 ULID generation
+
+- **Milestone:** M0 – Foundation
+- **Labels:** `area/org`, `type/infra`
+- **Requirements:** –
+- **Depends on:** T-01
+- **Description:** Implement generation, parsing and validation of ULIDs (26 characters, Crockford Base32, upper case) without external dependencies.
+- **Acceptance criteria:**
+  - Generated ULIDs are valid according to the `ulid` rule in SPECS Appendix B.
+  - ULIDs generated in sequence sort in generation order.
+  - Invalid characters and lengths are rejected.
+
+### T-06 CI workflow
+
+- **Milestone:** M0 – Foundation
+- **Labels:** `area/build`, `type/infra`
+- **Requirements:** –
+- **Depends on:** T-02
+- **Description:** Create a Gitea Actions workflow under `.gitea/workflows/`, triggered on every push, running on `archlinux-base` with checkout through `builtin:checkout`. Steps: fail if `gofmt -l .` produces output, then `go build ./...`, `go vet ./...` and `go test ./...`.
+- **Acceptance criteria:**
+  - A push with unformatted code, a vet finding or a failing test makes the job fail.
+
+---
+
+## M1 – First request
+
+### T-07 Request execution
+
+- **Milestone:** M1 – First request
+- **Labels:** `area/http`, `type/feature`
+- **Requirements:** HTTP-001, HTTP-007, HTTP-008, HTTP-009, HTTP-010, HTTP-019, HTTP-020, HTTP-021
+- **Depends on:** T-01
+- **Description:** Create package `transport` that executes a request with `net/http` over HTTP/1.1 only, with timeout, cancellation through `context.Context`, the User-Agent `Alviss/<version>`, an Accept-Encoding header for gzip and deflate, and decompression of such responses.
+- **Acceptance criteria:**
+  - HTTP/2 is never negotiated.
+  - A cancelled context aborts a running request.
+  - Headers defined by the request override the default User-Agent and Accept-Encoding.
+
+### T-08 Metrics
+
+- **Milestone:** M1 – First request
+- **Labels:** `area/met`, `type/feature`
+- **Requirements:** MET-001, MET-002, MET-003, MET-004, MET-005
+- **Depends on:** T-07
+- **Description:** Record status, durations of all phases through `httptrace`, connection reuse, sizes and the effective request as actually written, including headers added by `net/http`.
+- **Acceptance criteria:**
+  - On a reused connection, connection phases are reported as reused, not as zero durations.
+  - The effective request contains every header that was sent.
+
+### T-09 Request editor
+
+- **Milestone:** M1 – First request
+- **Labels:** `area/http`, `type/feature`
+- **Requirements:** HTTP-003
+- **Depends on:** T-03, T-04, T-07
+- **Description:** Build the request editor for a single, unsaved request: method (including custom methods), URL, ordered query parameter and header lists with enable switches, and a raw text body. Add send and cancel.
+- **Acceptance criteria:**
+  - The user interface stays responsive while a request runs.
+  - Disabled query parameters and headers are not sent.
+
+### T-10 Raw response view
+
+- **Milestone:** M1 – First request
+- **Labels:** `area/rsp`, `type/feature`
+- **Requirements:** RSP-001 (raw view), RSP-002, RSP-003, RSP-007, RSP-008
+- **Depends on:** T-08, T-09
+- **Description:** Show the response body in a raw view with pretty-printing and syntax highlighting for JSON and XML, switchable to the original form. Show response headers and metrics.
+- **Acceptance criteria:**
+  - Pretty-printing never changes the content, only whitespace.
+  - Bodies with a declared charset other than UTF-8 are decoded correctly.
+
+---
+
+## M2 – Response tree
+
+### T-11 Response tree
+
+- **Milestone:** M2 – Response tree
+- **Labels:** `area/rsp`, `type/feature`
+- **Requirements:** RSP-001 (response tree), RSP-004, RSP-005, RSP-006, RSP-011, RSP-012
+- **Depends on:** T-10
+- **Description:** Show JSON bodies additionally in a response tree implemented as `QAbstractItemModel` without moc. Nodes are created on demand from data held in Go. Provide collapse all, expand to level 1, expand to level 2 and expand all. Show the JSONPath of the selected node; implement the path display form of SPECS Appendix D.2 in package `jsonpath`.
+- **Acceptance criteria:**
+  - A response of 50 MiB opens without freezing the user interface.
+  - Expand to level 2 expands exactly two levels and collapses everything deeper.
+  - Displayed paths follow Appendix D.2.
+
+---
+
+## M3 – Workspace & organization
+
+### T-12 Element model
+
+- **Milestone:** M3 – Workspace & organization
+- **Labels:** `area/org`, `type/feature`
+- **Requirements:** ORG-001, ORG-002, ORG-003
+- **Depends on:** T-05
+- **Description:** Create package `model` with all element types of SPECS Appendix A, identifiers, a saved and a working state per element, and modification tracking.
+- **Acceptance criteria:**
+  - Every element type carries an identifier and a name.
+  - An element is reported as modified exactly when working and saved state differ.
+
+### T-13 Serialization and validation
+
+- **Milestone:** M3 – Workspace & organization
+- **Labels:** `area/ws`, `type/feature`
+- **Requirements:** WS-001, WS-002, WS-003, WS-018, WS-021
+- **Depends on:** T-12
+- **Description:** Read and write the workspace file according to SPECS Appendix A, including the serialization rules of A.2. Report the location and cause of the first error for invalid files.
+- **Acceptance criteria:**
+  - Golden files verify byte-identical output.
+  - Reading and writing the example of Appendix A.9 reproduces it byte for byte.
+
+### T-14 Atomic save, lock and external changes
+
+- **Milestone:** M3 – Workspace & organization
+- **Labels:** `area/ws`, `type/feature`
+- **Requirements:** WS-011, WS-012, WS-013, WS-014, WS-015, WS-016, WS-017
+- **Depends on:** T-13
+- **Description:** Save atomically through a temporary file, flush and rename, preserving permissions. Lock the workspace through `<workspace file>.lock`. Detect external modifications and handle them as specified.
+- **Acceptance criteria:**
+  - An interrupted save never leaves a truncated workspace file.
+  - A second instance opens the same workspace read-only.
+
+### T-15 Schema migration framework
+
+- **Milestone:** M3 – Workspace & organization
+- **Labels:** `area/ws`, `type/feature`
+- **Requirements:** WS-019, WS-020
+- **Depends on:** T-13
+- **Description:** Provide the framework for migrations between schema versions, including the backup of the original file, and the refusal of newer versions.
+- **Acceptance criteria:**
+  - A test migration from a synthetic version 0 to version 1 runs and keeps a backup.
+  - A file with version 2 is refused.
+
+### T-16 State file and platform directories
+
+- **Milestone:** M3 – Workspace & organization
+- **Labels:** `area/plat`, `type/feature`
+- **Requirements:** PLAT-006
+- **Depends on:** T-01
+- **Description:** Create package `state` with the per-user state file in the directories listed in `docs/ARCHITECTURE.md` section 6. Store window geometry and expanded nodes of the workspace tree.
+- **Acceptance criteria:**
+  - `XDG_CONFIG_HOME` and `XDG_STATE_HOME` are respected, with the standard fallbacks when unset.
+
+### T-17 Workspace tree
+
+- **Milestone:** M3 – Workspace & organization
+- **Labels:** `area/org`, `type/feature`
+- **Requirements:** ORG-004, ORG-005, ORG-006, ORG-007, ORG-008, ORG-009, ORG-010, ORG-011
+- **Depends on:** T-03, T-12
+- **Description:** Show APIs, groups and requests in the workspace tree. Support creating, renaming, moving (including drag and drop), reordering, duplicating and deleting, with the checks and confirmations specified.
+- **Acceptance criteria:**
+  - Duplicates receive new identifiers for all descendants.
+  - Deleting a referenced element lists all referencing elements before confirmation.
+
+### T-18 Save semantics
+
+- **Milestone:** M3 – Workspace & organization
+- **Labels:** `area/ws`, `type/feature`
+- **Requirements:** WS-004, WS-005, WS-006, WS-007, WS-008, WS-009, WS-010
+- **Depends on:** T-09, T-14, T-17
+- **Description:** Connect the request editor to the requests of the workspace. Save automatically on structural changes, persisting only saved values of modified elements. Mark modified elements, provide the save command with the platform shortcut, and the prompt on closing.
+- **Acceptance criteria:**
+  - A structural change never writes unsaved values of another element to the file.
+  - Sending a modified request uses its unsaved values.
+
+---
+
+## M4 – Environments & templates
+
+### T-19 Environments
+
+- **Milestone:** M4 – Environments & templates
+- **Labels:** `area/env`, `type/feature`
+- **Requirements:** ENV-001, ENV-002, ENV-003, ENV-004, ENV-005, ENV-006, ENV-007, ENV-008, ENV-009, ORG-012, HTTP-002
+- **Depends on:** T-16, T-18
+- **Description:** Implement variable declarations per API, the base environment, named environments with values and base URL, switching and display of the active environment, its persistence in the state file, and protected environments. Compose request URLs from base URL and path.
+- **Acceptance criteria:**
+  - A value missing in the active environment is taken from the base environment.
+  - Switching the active environment does not modify the workspace file.
+
+### T-20 Template parser
+
+- **Milestone:** M4 – Environments & templates
+- **Labels:** `area/tpl`, `type/feature`
+- **Requirements:** TPL-002, TPL-008, TPL-010, TPL-011, TPL-012, TPL-013
+- **Depends on:** T-12
+- **Description:** Create package `template` with a parser for SPECS Appendix B, a syntax tree, conversion between display form and storage form, and error positions.
+- **Acceptance criteria:**
+  - All rules of Appendix B.4 are covered by tests.
+  - Storage form round-trips byte for byte.
+  - Renaming an element updates the stored names on the next save.
+
+### T-21 Template evaluation
+
+- **Milestone:** M4 – Environments & templates
+- **Labels:** `area/tpl`, `type/feature`
+- **Requirements:** TPL-001, TPL-003, TPL-004, TPL-005, TPL-006, TPL-007, TPL-009
+- **Depends on:** T-19, T-20
+- **Description:** Evaluate templates in a single pass with context-aware encoding for URL path segments, query components, JSON string literals and form fields. Reject CR and LF in header values and undefined references.
+- **Acceptance criteria:**
+  - A value containing `{{…}}` is inserted literally.
+  - A value containing `"` inside a JSON string literal produces valid JSON.
+
+### T-22 Template editor support
+
+- **Milestone:** M4 – Environments & templates
+- **Labels:** `area/tpl`, `type/feature`
+- **Requirements:** TPL-014, TPL-015, TPL-016
+- **Depends on:** T-21
+- **Description:** Highlight template expressions in all editors, show resolved values when pointing at an expression, and complete namespaces and names after `{{`.
+- **Acceptance criteria:**
+  - Secret values are shown masked in the value preview.
+
+### T-23 Body types
+
+- **Milestone:** M4 – Environments & templates
+- **Labels:** `area/http`, `type/feature`
+- **Requirements:** HTTP-004, HTTP-005, HTTP-006
+- **Depends on:** T-21
+- **Description:** Support the body types none, JSON, XML, text, form-urlencoded, multipart with text and file parts, and binary file, with file paths relative to the workspace file and the Content-Type set by body type.
+- **Acceptance criteria:**
+  - Moving the workspace directory together with referenced files keeps the requests working.
+  - An explicit Content-Type header of the request is not overwritten.
+
+### T-24 Header inheritance
+
+- **Milestone:** M4 – Environments & templates
+- **Labels:** `area/http`, `type/feature`
+- **Requirements:** HTTP-022, HTTP-023
+- **Depends on:** T-18
+- **Description:** Apply headers defined on API and group level to all contained requests, with precedence for the level closest to the request, and support suppressing inherited headers.
+- **Acceptance criteria:**
+  - Header names are compared case-insensitively when merging.
+
+---
+
+## M5 – Secrets & authentication
+
+### T-25 Secret store interface and secret handling
+
+- **Milestone:** M5 – Secrets & authentication
+- **Labels:** `area/sec`, `type/feature`
+- **Requirements:** SEC-001, SEC-002, SEC-003, SEC-006, SEC-010, SEC-011, SEC-012, SEC-013, SEC-014, SEC-015, SEC-016
+- **Depends on:** T-19
+- **Description:** Create package `secret` with the secret store interface and addressing according to SPECS Appendix C.1. Implement secret declarations, masked display and reveal, masking in effective requests, missing-secret handling and cleanup on deletion. Use an in-memory backend for tests.
+- **Acceptance criteria:**
+  - No secret value ever appears in the workspace file, the state file or logs.
+  - Without an available backend, secret values cannot be entered.
+
+### T-26 Vault
+
+- **Milestone:** M5 – Secrets & authentication
+- **Labels:** `area/sec`, `type/feature`
+- **Requirements:** SEC-005, SEC-007, SEC-008, SEC-009
+- **Depends on:** T-25
+- **Description:** Implement the vault backend according to SPECS Appendix C.4 with Argon2id from `golang.org/x/crypto` and AES-256-GCM, the master password prompt and automatic locking after 15 minutes by default.
+- **Acceptance criteria:**
+  - Every write uses a fresh nonce.
+  - A wrong master password is reported as such and never corrupts the vault.
+  - The key is overwritten when the vault locks.
+
+### T-27 Minimal D-Bus client
+
+- **Milestone:** M5 – Secrets & authentication
+- **Labels:** `area/sec`, `type/infra`
+- **Requirements:** –
+- **Depends on:** T-01
+- **Description:** Create package `dbus`: connect to the session bus, authenticate with SASL EXTERNAL, marshal and unmarshal the types required by the Secret Service API, call methods and receive signals.
+- **Acceptance criteria:**
+  - Covers exactly the types and calls required by T-28, nothing more.
+  - Marshalling is tested against reference byte sequences.
+
+### T-28 Secret Service backend
+
+- **Milestone:** M5 – Secrets & authentication
+- **Labels:** `area/sec`, `type/feature`
+- **Requirements:** SEC-004 (Linux)
+- **Depends on:** T-25, T-27
+- **Description:** Implement the Secret Service backend according to SPECS Appendix C.2, including session negotiation, unlocking through prompts, and creating, finding and deleting items.
+- **Acceptance criteria:**
+  - Works with KWallet and GNOME Keyring.
+  - A locked collection is unlocked through the system prompt.
+
+### T-29 Keychain backend
+
+- **Milestone:** M5 – Secrets & authentication
+- **Labels:** `area/sec`, `type/feature`, `platform/macos`
+- **Requirements:** SEC-004 (macOS)
+- **Depends on:** T-25
+- **Description:** Implement the Keychain backend according to SPECS Appendix C.3 through the Security framework (`SecItem` API) via cgo.
+- **Acceptance criteria:**
+  - Items can be created, read and deleted on macOS.
+  - The Linux build is not affected.
+
+### T-30 Basic, Bearer and API key authentication
+
+- **Milestone:** M5 – Secrets & authentication
+- **Labels:** `area/auth`, `type/feature`
+- **Requirements:** AUTH-001, AUTH-002, AUTH-003, AUTH-004, AUTH-005, AUTH-006, AUTH-014
+- **Depends on:** T-21, T-25
+- **Description:** Implement the authentication configuration on API, group and request level with inheritance and opt-out, the types none, Basic, Bearer and API key, and the display of the applied configuration.
+- **Acceptance criteria:**
+  - Credentials differ per environment through templates.
+  - The display names the level the configuration is inherited from.
+
+### T-31 OAuth 2.0 Client Credentials
+
+- **Milestone:** M5 – Secrets & authentication
+- **Labels:** `area/auth`, `type/feature`
+- **Requirements:** AUTH-007, AUTH-008, AUTH-009, AUTH-010, AUTH-011, AUTH-012, AUTH-013
+- **Depends on:** T-30
+- **Description:** Implement OAuth 2.0 Client Credentials with both client authentication methods, the token cache per API and environment, renewal before expiry, error display, retry on 401 and discarding tokens.
+- **Acceptance criteria:**
+  - Integration tests against `httptest.Server` cover expiry, renewal, errors and retry.
+  - A retry on 401 happens at most once per request.
+
+---
+
+## M6 – Extractions & chaining
+
+### T-32 JSONPath evaluator
+
+- **Milestone:** M6 – Extractions & chaining
+- **Labels:** `area/ext`, `type/feature`
+- **Requirements:** EXT-002 (JSONPath part)
+- **Depends on:** T-11
+- **Description:** Implement parser and evaluator for the JSONPath profile of SPECS Appendix D.1 in package `jsonpath`, with error positions for invalid expressions.
+- **Acceptance criteria:**
+  - Filter selectors and function extensions are rejected as invalid.
+  - The RFC 9535 compliance test cases for the supported constructs pass.
+
+### T-33 Extraction definitions
+
+- **Milestone:** M6 – Extractions & chaining
+- **Labels:** `area/ext`, `type/feature`
+- **Requirements:** EXT-001, EXT-002, EXT-003, EXT-004, EXT-005, EXT-006, EXT-007, EXT-008
+- **Depends on:** T-18, T-32
+- **Description:** Implement extractions per request with the sources body, header and status, the sensitive marking and lifetimes, and an editor for them.
+- **Acceptance criteria:**
+  - A lifetime taken from a response field is honored.
+  - Sensitive values are masked wherever they are displayed.
+
+### T-34 Resolver
+
+- **Milestone:** M6 – Extractions & chaining
+- **Labels:** `area/ext`, `type/feature`
+- **Requirements:** EXT-009, EXT-010, EXT-011, EXT-012, EXT-013, EXT-014, EXT-015, EXT-016, EXT-017, EXT-018
+- **Depends on:** T-21, T-33
+- **Description:** Create package `resolve`: dependency graph, cycle detection, execution of producing requests at most once per send operation, auto-execution rules with confirmation, abort on failure, the cache per environment and resolution context, and its invalidation.
+- **Acceptance criteria:**
+  - In a diamond-shaped dependency, the shared producing request runs once.
+  - A cycle is reported with all participating requests.
+  - Values cached for one environment are never used in another.
+
+### T-35 Selection of multiple matches
+
+- **Milestone:** M6 – Extractions & chaining
+- **Labels:** `area/ext`, `type/feature`
+- **Requirements:** EXT-021, EXT-022, EXT-023
+- **Depends on:** T-34
+- **Description:** When an extraction yields several nodes during a send operation, pause the operation, show the matches, continue with the selected value and cache it.
+- **Acceptance criteria:**
+  - Cancelling the selection aborts the send operation without side effects on the cache.
+
+### T-36 Retry on 401 and chain display
+
+- **Milestone:** M6 – Extractions & chaining
+- **Labels:** `area/ext`, `type/feature`
+- **Requirements:** EXT-019, EXT-020
+- **Depends on:** T-31, T-34
+- **Description:** Implement retry on 401 for extractions and the display of the automatically executed requests of each send operation.
+- **Acceptance criteria:**
+  - The display lists every automatically executed request with status and duration.
+
+---
+
+## M7 – Response view & search
+
+### T-37 Large and binary bodies
+
+- **Milestone:** M7 – Response view & search
+- **Labels:** `area/rsp`, `type/feature`
+- **Requirements:** RSP-009, RSP-010, RSP-014
+- **Depends on:** T-11
+- **Description:** Show only the beginning of bodies above the configurable size (default 10 MiB) in the raw view, show size and media type of non-text bodies, and allow saving any body to a file.
+- **Acceptance criteria:**
+  - A saved body is byte-identical to the received (decoded) body.
+
+### T-38 Create extraction from the response tree
+
+- **Milestone:** M7 – Response view & search
+- **Labels:** `area/rsp`, `type/feature`
+- **Requirements:** RSP-013
+- **Depends on:** T-11, T-33
+- **Description:** Offer *create extraction* on nodes of the response tree. Create the extraction with the node's path in the producing request and copy a reference in display form to the clipboard.
+- **Acceptance criteria:**
+  - The created extraction yields exactly the selected node.
+
+### T-39 Search
+
+- **Milestone:** M7 – Response view & search
+- **Labels:** `area/srch`, `type/feature`
+- **Requirements:** SRCH-001, SRCH-002, SRCH-003, SRCH-004, SRCH-005, SRCH-006, SRCH-007, SRCH-008
+- **Depends on:** T-11, T-32
+- **Description:** Implement search in plain text, regular expression and JSONPath mode in the raw view and the response tree, with match count and navigation.
+- **Acceptance criteria:**
+  - Invalid expressions are marked at the error position.
+  - The response tree expands to every match.
+
+---
+
+## M8 – HTTP completeness & persistence
+
+### T-40 TLS options
+
+- **Milestone:** M8 – HTTP completeness & persistence
+- **Labels:** `area/http`, `type/feature`
+- **Requirements:** HTTP-012, HTTP-013, HTTP-014
+- **Depends on:** T-19, T-25
+- **Description:** Support additional CA files, disabling verification with a permanent indicator, and client certificates with the key password from the secret store, all per environment.
+- **Acceptance criteria:**
+  - Integration tests cover a server with a private CA and a server requiring a client certificate.
+
+### T-41 Proxy and redirects
+
+- **Milestone:** M8 – HTTP completeness & persistence
+- **Labels:** `area/http`, `area/met`, `type/feature`
+- **Requirements:** HTTP-011, HTTP-015, MET-006
+- **Depends on:** T-08
+- **Description:** Support a proxy per API with fallback to the environment variables, and following redirects up to the configured maximum with metrics per hop.
+- **Acceptance criteria:**
+  - Every hop of a redirect chain is recorded with its metrics.
+
+### T-42 Cookie jars
+
+- **Milestone:** M8 – HTTP completeness & persistence
+- **Labels:** `area/http`, `type/feature`
+- **Requirements:** HTTP-016, HTTP-017, HTTP-018
+- **Depends on:** T-19
+- **Description:** Maintain a cookie jar per API and environment, allow disabling cookies per API and clearing a jar.
+- **Acceptance criteria:**
+  - Cookies of one environment are never sent in another.
+
+### T-43 Retained responses
+
+- **Milestone:** M8 – HTTP completeness & persistence
+- **Labels:** `area/met`, `type/feature`
+- **Requirements:** MET-007, MET-008, MET-009, MET-010
+- **Depends on:** T-16, T-18, T-33
+- **Description:** Retain the last response of every request with metrics and effective request, persist it in the state directory with restrictive permissions, keep responses of requests with sensitive extractions in memory only, and delete retained responses of deleted requests.
+- **Acceptance criteria:**
+  - Retained responses survive a restart, except those of requests with sensitive extractions.
+  - Files are created with mode `0600` in directories with mode `0700`.
+
+### T-44 Logging and network policy
+
+- **Milestone:** M8 – HTTP completeness & persistence
+- **Labels:** `area/priv`, `type/feature`
+- **Requirements:** PRIV-001, PRIV-002, PRIV-003
+- **Depends on:** T-25
+- **Description:** Implement logging with an opt-in debug level that masks secrets and sensitive values. Verify that the client makes no network connections beyond those caused by user-initiated requests.
+- **Acceptance criteria:**
+  - Without debug logging, no request or response content appears in logs.
+  - Starting the client and working without sending requests produces no network traffic.
+
+---
+
+## M9 – Import & export
+
+### T-45 Export
+
+- **Milestone:** M9 – Import & export
+- **Labels:** `area/xch`, `type/feature`
+- **Requirements:** XCH-001, XCH-002
+- **Depends on:** T-13
+- **Description:** Export the whole workspace, an API, a group or a request, including the enclosing API context and all transitively referenced requests.
+- **Acceptance criteria:**
+  - An exported group can be imported into an empty workspace and its requests can be sent.
+
+### T-46 Import preview and conflicts
+
+- **Milestone:** M9 – Import & export
+- **Labels:** `area/xch`, `type/feature`
+- **Requirements:** XCH-003, XCH-004, XCH-005
+- **Depends on:** T-45
+- **Description:** Preview imported elements and resolve conflicts of identifiers and API names as specified.
+- **Acceptance criteria:**
+  - Importing a copy assigns new identifiers and rewrites all references among the imported elements.
+
+### T-47 Insomnia importer
+
+- **Milestone:** M9 – Import & export
+- **Labels:** `area/xch`, `type/feature`
+- **Requirements:** XCH-006, XCH-008, XCH-009
+- **Depends on:** T-25, T-46
+- **Description:** Import Insomnia v4 JSON exports with the specified mapping, convert template expressions, report unconvertible elements and let the user mark variables as secrets.
+- **Acceptance criteria:**
+  - Test fixtures cover folders, sub environments and unconvertible elements.
+
+### T-48 Bruno importer
+
+- **Milestone:** M9 – Import & export
+- **Labels:** `area/xch`, `type/feature`
+- **Requirements:** XCH-007, XCH-008, XCH-009
+- **Depends on:** T-25, T-46
+- **Description:** Import Bruno JSON collection exports with the specified mapping, convert template expressions, report unconvertible elements such as scripts and let the user mark variables as secrets.
+- **Acceptance criteria:**
+  - Test fixtures cover folders, environments and scripts.
+
+---
+
+## M10 – Platform integration & packaging
+
+### T-49 Native look and shortcuts
+
+- **Milestone:** M10 – Platform integration & packaging
+- **Labels:** `area/plat`, `type/feature`
+- **Requirements:** PLAT-004, PLAT-005, PLAT-007
+- **Depends on:** T-02
+- **Description:** Use the native widget style, follow the system color scheme including changes at runtime, and use platform keyboard shortcut conventions.
+- **Acceptance criteria:**
+  - Switching the system between light and dark mode updates the running client.
+
+### T-50 Linux packaging
+
+- **Milestone:** M10 – Platform integration & packaging
+- **Labels:** `area/build`, `area/plat`, `type/feature`
+- **Requirements:** PLAT-001, PLAT-002
+- **Depends on:** T-49
+- **Description:** Create a PKGBUILD for Arch Linux and a `.deb` package, with desktop file and icon. Verify the client on KDE Plasma and GNOME, Wayland and X11, and on x86-64, arm64 and riscv64.
+- **Acceptance criteria:**
+  - Both packages install, start and uninstall cleanly.
+
+### T-51 macOS bundle and Homebrew formula
+
+- **Milestone:** M10 – Platform integration & packaging
+- **Labels:** `area/build`, `area/plat`, `type/feature`, `platform/macos`
+- **Requirements:** PLAT-003
+- **Depends on:** T-49
+- **Description:** Create the application bundle with bundle identifier `org.nightwulf.alviss` and a Homebrew formula that builds Alviss from source.
+- **Acceptance criteria:**
+  - `brew install` from the formula produces a working application on the two most recent major versions of macOS on arm64.
