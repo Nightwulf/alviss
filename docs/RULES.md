@@ -82,3 +82,14 @@ In addition to all rules above:
 - Every user-visible string in C++ is wrapped in `QCoreApplication::translate("<context>", "…")`, so that it can later be extracted with `lupdate`.
 - Every user-visible string in Go passes through the translation function of package `i18n`. For now it returns the text unchanged.
 - User-visible text is never built by concatenation. Placeholders are used instead, so that translations can change the word order.
+
+## 10. Definition of done
+
+A ticket is done when all of the following hold:
+
+- The acceptance criteria of the ticket are met.
+- Every listed requirement that can be tested automatically is covered by a test whose subtest name starts with the requirement ID (section 2).
+- Requirements concerning only the user interface have been verified manually by the maintainer.
+- `gofmt` and `go vet` report nothing, and `go test ./...` passes (section 3).
+- The CI run of the resulting commit succeeds.
+- The changes follow this document, `docs/ARCHITECTURE.md` and `SPECS.md`, and contain only what the ticket requires (section 6).
