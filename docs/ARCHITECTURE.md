@@ -96,7 +96,7 @@ A Gitea Actions workflow under `.gitea/workflows/` runs on every push on the run
 The main window follows the layout established by Insomnia and Bruno:
 
 - **Left column – workspace tree:** APIs, groups and requests. Above the tree, the environment selector of the API owning the selected request (ENV-008).
-- **Middle column – request:** method, URL, send and cancel in one row; the URL field takes all remaining width. Below it, tabs for query, headers, body and authentication.
+- **Middle column – request:** method, the URL the request is sent to, send and cancel in one row; the URL takes all remaining width. The URL is shown read-only, composed from the base URL of the active environment and the request path with variables resolved and secrets masked (HTTP-002). Below it, the editable request path, then tabs for query, headers, body and authentication.
 - **Right column – response:** status, duration and size in one row; below it tabs for body (raw view and response tree), headers, metrics and effective request.
 
 The three columns are separated by splitters with an initial ratio of 2:3:3 (25 % / 37.5 % / 37.5 %), implemented through stretch factors. Splitter positions are persisted in the state file.

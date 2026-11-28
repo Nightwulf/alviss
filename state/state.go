@@ -31,6 +31,9 @@ type State struct {
 	// identifier of each API to the identifier of its active environment
 	// (ENV-007).
 	ActiveEnvironments map[string]map[string]string `json:"active_environments,omitempty"`
+	// LastWorkspace is the path of the workspace that was open when the
+	// client was last closed, or empty (WS-022).
+	LastWorkspace string `json:"last_workspace,omitempty"`
 }
 
 // ConfigDir returns the directory for configuration: $XDG_CONFIG_HOME/alviss

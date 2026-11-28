@@ -189,6 +189,20 @@ func (api *API) BaseURL(active ULID) string {
 	return ""
 }
 
+// EnvironmentHeaders returns the working headers of the base environment,
+// replaced by headers of the same name of the environment active (ENV-011).
+// active may be empty or the base environment for the base environment only.
+func (api *API) EnvironmentHeaders(active ULID) []InheritedHeader {
+	var headers []InheritedHeader
+	if api.BaseEnvironment != nil {
+		headers = mergeHeaders(nil, api.BaseEnvironment.Values.Working().Headers, nil, api.BaseEnvironment.ID)
+	}
+	if environment := api.Environment(active); environment != nil && environment != api.BaseEnvironment {
+		headers = mergeHeaders(headers, environment.Values.Working().Headers, nil, environment.ID)
+	}
+	return headers
+}
+
 func (workspace *Workspace) addDeclaration(api ULID, name string, secret bool) (*Declaration, error) {
 	owner := workspace.API(api)
 	if owner == nil {

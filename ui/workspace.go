@@ -10,6 +10,7 @@ import (
 
 	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/secret"
 	"nightwulf.org/alviss/store"
 )
 
@@ -32,6 +33,7 @@ type command struct {
 	IDs         []string        `json:"ids"`
 	Environment string          `json:"environment"`
 	Target      string          `json:"target"`
+	Value       string          `json:"value"`
 	State       json.RawMessage `json:"state"`
 }
 
@@ -85,7 +87,20 @@ func (presenter *Presenter) Command(text string) {
 		presenter.showSelected()
 	case "new_variable":
 		presenter.createVariable(id, received.Name)
-	case "rename_variable":
+	case "new_secret":
+		presenter.structural(func() (model.ULID, error) {
+			_, err := presenter.workspace.AddSecret(id, received.Name)
+			return "", err
+		})
+	case "delete_secret":
+		presenter.deleteSecret(id)
+	case "set_secret":
+		presenter.setSecret(id, model.ULID(received.Environment), received.Value, false)
+	case "clear_secret":
+		presenter.setSecret(id, model.ULID(received.Environment), "", true)
+	case "reveal_secret":
+		presenter.revealSecret(id, model.ULID(received.Environment))
+	case "rename_variable", "rename_secret":
 		presenter.structural(func() (model.ULID, error) { return "", presenter.workspace.RenameDeclaration(id, received.Name) })
 	case "delete_variable":
 		presenter.deleteVariable(id)
@@ -106,6 +121,12 @@ func (presenter *Presenter) Command(text string) {
 		presenter.editAPI(id, received.State)
 	case "edit_group":
 		presenter.editGroup(id, received.State)
+	case "discard_token":
+		presenter.discardToken(id)
+	case "show_preferences":
+		presenter.screen.ShowPreferences(encodeJSON(presenter.settings))
+	case "preferences":
+		presenter.applySettings(received.State)
 	case "choose_file":
 		presenter.chooseFile(received.Target, received.Position, received.Path)
 	case "expansion":
@@ -133,8 +154,10 @@ func (presenter *Presenter) EditorChanged(editorJSON string) {
 	}
 	wasModified := request.Modified()
 	values := request.Values.Working()
-	applyEditor(&values, state, presenter.selectionReferences())
+	refs := presenter.selectionReferences()
+	applyEditor(&values, state, refs)
 	request.Values.SetWorking(values)
+	presenter.screen.SetComposedURL(composedURL(request, refs, presenter.path))
 	if request.Modified() != wasModified {
 		presenter.showTitle()
 		presenter.showWorkspace()
@@ -154,7 +177,7 @@ func (presenter *Presenter) editGroup(id model.ULID, encoded json.RawMessage) {
 	}
 	wasModified := group.Modified()
 	values := group.Values.Working()
-	applyGroup(&values, state, newReferences(presenter.workspace, api, presenter.activeEnvironment(api), presenter.secrets))
+	applyGroup(&values, state, newReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets))
 	group.Values.SetWorking(values)
 	if group.Modified() != wasModified {
 		presenter.showTitle()
@@ -268,10 +291,13 @@ func (presenter *Presenter) openWorkspace(path string) {
 	}()
 }
 
-// attach makes workspace the open workspace.
+// attach makes workspace the open workspace and records it for the next
+// start (WS-022).
 func (presenter *Presenter) attach(workspace *model.Workspace, path string, readOnly bool) {
 	presenter.workspace = workspace
 	presenter.path = path
+	presenter.state.LastWorkspace = path
+	presenter.openStore()
 	presenter.readOnly = readOnly
 	presenter.selected = ""
 	presenter.showSelected()
@@ -292,6 +318,8 @@ func (presenter *Presenter) closeWorkspace() {
 	presenter.generation++
 	presenter.workspace = nil
 	presenter.path = ""
+	presenter.state.LastWorkspace = ""
+	presenter.releaseStore()
 	presenter.readOnly = false
 	presenter.selected = ""
 	presenter.expanded = nil
@@ -427,12 +455,19 @@ func (presenter *Presenter) delete(id model.ULID) {
 	if len(names) > 0 {
 		question = i18n.Tr("%1 is referenced by: %2. Delete it anyway?", name, strings.Join(names, ", "))
 	}
+	var addresses []secret.Address
+	if api := presenter.workspace.API(id); api != nil {
+		addresses = presenter.apiAddresses(api)
+	}
 	workspace := presenter.workspace
 	presenter.screen.Confirm(question, func(accepted bool) {
 		if !accepted || workspace != presenter.workspace {
 			return
 		}
 		presenter.structural(func() (model.ULID, error) { return "", presenter.workspace.Delete(id) })
+		if presenter.workspace.API(id) == nil {
+			presenter.deleteSecretValues(addresses)
+		}
 	})
 }
 
@@ -528,14 +563,19 @@ func (presenter *Presenter) showSelected() {
 		refs := presenter.selectionReferences()
 		switch item, _ := presenter.workspace.Item(presenter.selected); typed := item.(type) {
 		case *model.Request:
-			presenter.screen.ShowRequest(encodeJSON(editorView(presenter.workspace, typed, refs)))
+			view := editorView(presenter.workspace, typed, refs)
+			view.ComposedURL = composedURL(typed, refs, presenter.path)
+			presenter.screen.ShowRequest(encodeJSON(view))
 			return
 		case *model.Group:
 			presenter.screen.ShowGroup(encodeJSON(groupView(presenter.workspace, typed, refs)))
 			return
 		}
 		if api := presenter.workspace.API(presenter.selected); api != nil {
-			presenter.screen.ShowAPI(encodeJSON(apiView(api, refs)))
+			view := apiView(api, refs)
+			view.SecretsAvailable = presenter.store != nil
+			presenter.screen.ShowAPI(encodeJSON(view))
+			presenter.showSecretStates(api)
 			return
 		}
 	}

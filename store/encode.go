@@ -116,6 +116,7 @@ func (encode encoder) environment(environment *model.Environment, base bool) obj
 		entries = append(entries, object{{"variable", encode.reference(value.Variable)}, {"value", value.Value}})
 	}
 	result = result.add("values", entries)
+	result = result.addIf(len(values.Headers) > 0, "headers", encode.headers(values.Headers))
 	if values.TLS != nil {
 		result = result.add("tls", encode.tls(values.TLS))
 	}

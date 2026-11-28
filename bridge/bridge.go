@@ -77,6 +77,9 @@ type Handlers struct {
 	// WindowClosing receives the window geometry and the splitter state when
 	// the main window closes.
 	WindowClosing func(geometry, splitterState []byte)
+	// Started is called once the main window is shown and the event loop
+	// runs.
+	Started func()
 	// TemplateSpans receives a template in display form and returns its
 	// highlighted spans as JSON array of
 	// {"start": int, "length": int, "kind": "expression" | "undefined" |
@@ -92,11 +95,14 @@ type Handlers struct {
 	TemplateCompletions func(text string, position int) string
 }
 
-// WindowState is the saved state of the main window, as produced by
-// Handlers.WindowClosing. Empty values select the defaults.
+// WindowState is the initial state of the main window: its geometry and
+// splitter state as produced by Handlers.WindowClosing and the appearance.
+// Empty values select the defaults.
 type WindowState struct {
 	Geometry      []byte
 	SplitterState []byte
+	// Appearance is "dark", "light" or "system", see SetAppearance.
+	Appearance string
 }
 
 // Run creates the application, shows the main window and blocks until the
@@ -107,10 +113,16 @@ type WindowState struct {
 func Run(eventHandlers Handlers, window WindowState, icon []byte) int {
 	handlers = eventHandlers
 	startApplication()
+	if window.Appearance != "" {
+		SetAppearance(window.Appearance)
+	}
 	C.bridge_set_window_icon(bytesData(icon), C.size_t(len(icon)))
 	C.bridge_show_main_window(
 		bytesData(window.Geometry), C.size_t(len(window.Geometry)),
 		bytesData(window.SplitterState), C.size_t(len(window.SplitterState)))
+	if handlers.Started != nil {
+		Dispatch(handlers.Started)
+	}
 	return exec()
 }
 
@@ -126,6 +138,12 @@ func SetWorkspace(snapshot string) {
 // thread.
 func ShowRequest(request string) {
 	C.bridge_show_request(stringData(request), C.size_t(len(request)))
+}
+
+// SetComposedURL shows the URL the edited request is sent to, read-only. It
+// must be called on the UI thread.
+func SetComposedURL(address string) {
+	C.bridge_set_composed_url(stringData(address), C.size_t(len(address)))
 }
 
 // ShowAPI loads an API into the API editor, given as JSON as described at
@@ -145,6 +163,21 @@ func ShowGroup(group string) {
 // bridge.h. It must be called on the UI thread.
 func SetEnvironments(selector string) {
 	C.bridge_set_environments(stringData(selector), C.size_t(len(selector)))
+}
+
+// SetSecretStates shows which secrets have values in which environment in
+// the API editor, given as JSON as described at bridge_set_secret_states in
+// bridge.h. It must be called on the UI thread.
+func SetSecretStates(states string) {
+	C.bridge_set_secret_states(stringData(states), C.size_t(len(states)))
+}
+
+// ShowSecretValue shows the value of a secret in an environment unmasked in
+// the API editor until the user hides it or leaves it (SEC-011). It must be
+// called on the UI thread.
+func ShowSecretValue(environment, secret, value string) {
+	C.bridge_show_secret_value(stringData(environment), C.size_t(len(environment)),
+		stringData(secret), C.size_t(len(secret)), stringData(value), C.size_t(len(value)))
 }
 
 // SetEditorTitle shows the name of the edited element and whether it is
@@ -170,6 +203,27 @@ func ShowMessage(text string) {
 // thread.
 func Confirm(question string, answered func(accepted bool)) {
 	C.bridge_confirm(stringData(question), C.size_t(len(question)), C.uintptr_t(cgo.NewHandle(answered)))
+}
+
+// SetAppearance applies the appearance "dark", "light" or "system" without
+// restart (PLAT-009, PLAT-010). It must be called on the UI thread.
+func SetAppearance(mode string) {
+	C.bridge_set_appearance(stringData(mode), C.size_t(len(mode)))
+}
+
+// ShowPreferences shows the preferences dialog with the settings, given as
+// JSON as described at bridge_show_preferences in bridge.h. It must be called
+// on the UI thread.
+func ShowPreferences(settings string) {
+	C.bridge_show_preferences(stringData(settings), C.size_t(len(settings)))
+}
+
+// AskPassword asks the user for the master password of the vault, a new one
+// if create holds, and returns immediately. The password, or false if the
+// user cancelled, is passed to answered on the UI thread. It must be called
+// on the UI thread.
+func AskPassword(text string, create bool, answered func(password string, accepted bool)) {
+	C.bridge_ask_password(stringData(text), C.size_t(len(text)), boolValue(create), C.uintptr_t(cgo.NewHandle(answered)))
 }
 
 // Dispatch schedules task to run on the UI thread and returns immediately. It
@@ -353,6 +407,20 @@ func bridgeConfirmed(handle C.uintptr_t, accepted C.int) {
 	answered := callbackHandle.Value().(func(bool))
 	callbackHandle.Delete()
 	answered(accepted != 0)
+}
+
+// bridgePasswordEntered passes the password entered, which belongs to the
+// bridge and is copied, to the callback referenced by handle and releases the
+// handle. The bridge calls it on the UI thread exactly once for every handle
+// passed to bridge_ask_password, which transfers ownership of handle back to
+// Go.
+//
+//export bridgePasswordEntered
+func bridgePasswordEntered(handle C.uintptr_t, data *C.char, length C.size_t, accepted C.int) {
+	callbackHandle := cgo.Handle(handle)
+	answered := callbackHandle.Value().(func(string, bool))
+	callbackHandle.Delete()
+	answered(C.GoStringN(data, C.int(length)), accepted != 0)
 }
 
 // bridgeTreeChildCount returns the number of children of parent in the tree

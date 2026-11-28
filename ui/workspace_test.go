@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/secret"
 	"nightwulf.org/alviss/state"
 	"nightwulf.org/alviss/store"
 	"nightwulf.org/alviss/transport"
@@ -27,11 +28,21 @@ type fakeScreen struct {
 	groups    []groupEditorView
 	selectors []environmentSelector
 	marked    map[string]bool
-	titles    []string
-	messages  []string
-	questions []string
-	responses []responseView
-	answer    bool
+	// secretStates and revealed record the secret states and the revealed
+	// secret values shown.
+	secretStates []secretStates
+	revealed     []string
+	// password answers password prompts; empty cancels them.
+	password          string
+	passwordQuestions []string
+	appearances       []string
+	composed          []string
+	preferences       []string
+	titles            []string
+	messages          []string
+	questions         []string
+	responses         []responseView
+	answer            bool
 }
 
 func TestWorkspacePresenter(test *testing.T) {
@@ -304,6 +315,9 @@ func (screen *fakeScreen) ShowRequest(request string) {
 	json.Unmarshal([]byte(request), &decoded)
 	screen.requests = append(screen.requests, decoded)
 }
+func (screen *fakeScreen) SetComposedURL(address string) {
+	screen.composed = append(screen.composed, address)
+}
 func (screen *fakeScreen) ShowAPI(api string) {
 	var decoded apiEditorView
 	json.Unmarshal([]byte(api), &decoded)
@@ -331,6 +345,24 @@ func (screen *fakeScreen) SetEnvironmentModified(id string, modified bool) {
 	}
 	screen.marked[id] = modified
 }
+func (screen *fakeScreen) SetSecretStates(states string) {
+	var decoded secretStates
+	json.Unmarshal([]byte(states), &decoded)
+	screen.secretStates = append(screen.secretStates, decoded)
+}
+func (screen *fakeScreen) AskPassword(text string, create bool, answered func(string, bool)) {
+	screen.passwordQuestions = append(screen.passwordQuestions, text)
+	answered(screen.password, screen.password != "")
+}
+func (screen *fakeScreen) ShowSecretValue(environment, secret, value string) {
+	screen.revealed = append(screen.revealed, value)
+}
+func (screen *fakeScreen) SetAppearance(mode string) {
+	screen.appearances = append(screen.appearances, mode)
+}
+func (screen *fakeScreen) ShowPreferences(settings string) {
+	screen.preferences = append(screen.preferences, settings)
+}
 func (screen *fakeScreen) ShowMessage(text string) { screen.messages = append(screen.messages, text) }
 func (screen *fakeScreen) Confirm(question string, answered func(bool)) {
 	screen.questions = append(screen.questions, question)
@@ -348,7 +380,8 @@ func (screen *fakeScreen) lastRequest() requestEditorView {
 func newTestPresenter(test *testing.T) (*Presenter, *fakeScreen) {
 	test.Helper()
 	screen := &fakeScreen{tasks: make(chan func(), 100)}
-	presenter := newPresenter(screen, transport.NewClient("test"), state.State{})
+	memory := secret.NewMemory()
+	presenter := newPresenter(screen, transport.NewClient("test"), state.State{}, func(string, secret.PasswordPrompt) secret.Store { return memory })
 	test.Cleanup(func() {
 		defer func() { recover() }()
 		presenter.Shutdown()

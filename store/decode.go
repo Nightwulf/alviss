@@ -318,9 +318,9 @@ func (decode *decoder) declarations(items []*node, path string) []*model.Declara
 }
 
 func (decode *decoder) environment(at *node, path string, base bool) *model.Environment {
-	allowed := []string{"id", "name", "protected", "base_url", "values", "tls"}
+	allowed := []string{"id", "name", "protected", "base_url", "values", "headers", "tls"}
 	if base {
-		allowed = []string{"id", "base_url", "values", "tls"}
+		allowed = []string{"id", "base_url", "values", "headers", "tls"}
 	}
 	object := decode.object(at, path, allowed...)
 	environment := &model.Environment{ID: object.identifier()}
@@ -336,6 +336,7 @@ func (decode *decoder) environment(at *node, path string, base bool) *model.Envi
 		entry := decode.object(item, valuePath, "variable", "value")
 		values.Values = append(values.Values, model.Value{Variable: entry.reference("variable"), Value: entry.string("value")})
 	}
+	values.Headers = decode.headers(object.optionalArray("headers"), object.child("headers"))
 	if tls := object.get("tls"); tls != nil {
 		values.TLS = decode.tls(tls, object.child("tls"))
 	}

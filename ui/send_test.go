@@ -259,6 +259,22 @@ func TestPrepare(test *testing.T) {
 		}
 	})
 
+	test.Run("ENV-011/ENV-012/headers of the active environment are sent", func(test *testing.T) {
+		fixture := newSendFixture(test)
+		staging := fixture.environment(test, "staging")
+		fixture.variable(test, "tenant", "acme")
+		fixture.api.BaseEnvironment.Values.SetWorking(model.EnvironmentValues{
+			Values:  fixture.api.BaseEnvironment.Values.Working().Values,
+			Headers: []model.Header{{Name: "X-Tenant", Value: fixture.stored(test, "{{env.tenant}}"), Enabled: true}, {Name: "X-Stage", Value: "base", Enabled: true}},
+		})
+		staging.Values.SetWorking(model.EnvironmentValues{Headers: []model.Header{{Name: "X-Stage", Value: "staging", Enabled: true}}})
+		prepared := fixture.prepare(test, model.RequestValues{Method: "GET", URL: "http://example.org/"}, staging)
+		want := []transport.Header{{Name: "X-Tenant", Value: "acme"}, {Name: "X-Stage", Value: "staging"}}
+		if !reflect.DeepEqual(prepared.request.Headers, want) {
+			test.Errorf("headers = %v, want %v", prepared.request.Headers, want)
+		}
+	})
+
 	test.Run("HTTP-022/HTTP-023/inherited headers are sent unless suppressed", func(test *testing.T) {
 		fixture := newSendFixture(test)
 		fixture.api.Values.SetWorking(model.APIValues{Headers: []model.Header{{Name: "Accept", Value: "application/json", Enabled: true}, {Name: "X-Trace", Value: "1", Enabled: true}}})
@@ -338,7 +354,7 @@ func (fixture *sendFixture) refs(environment *model.Environment) *references {
 	if environment == nil {
 		environment = fixture.api.BaseEnvironment
 	}
-	return newReferences(fixture.workspace, fixture.api, environment, noSecretStore)
+	return newReferences(fixture.workspace, fixture.api, environment, (&fetchedSecrets{}).source)
 }
 
 func (fixture *sendFixture) tryPrepare(values model.RequestValues, environment *model.Environment) (outgoing, error) {

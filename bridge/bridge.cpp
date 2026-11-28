@@ -9,6 +9,8 @@
 #include <QComboBox>
 #include <QCompleter>
 #include <QCoreApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -39,6 +41,8 @@
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QSignalBlocker>
+#include <QSpinBox>
+#include <QFormLayout>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStandardItemModel>
@@ -106,9 +110,6 @@ HighlightColors highlightColors() {
 // (PLAT-008). Only the palette is set; the configured widget style stays in
 // use.
 void applyDarkAppearance() {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
-#endif
     const QColor window(0x2b, 0x2b, 0x2b);
     const QColor base(0x1e, 0x1e, 0x1e);
     const QColor text(0xe6, 0xe6, 0xe6);
@@ -803,6 +804,8 @@ struct Actions {
     QAction *cancel = nullptr;
 };
 
+class AuthEditor;
+
 struct Views {
     QSplitter *columns = nullptr;
     QTreeView *workspaceTree = nullptr;
@@ -813,6 +816,7 @@ struct Views {
     QString workspaceTitle;
     // The environment selector shows the environments of environmentAPI.
     QComboBox *environmentSelector = nullptr;
+    QHBoxLayout *environmentRow = nullptr;
     QString environmentAPI;
     QLabel *editorTitle = nullptr;
     QStackedWidget *editors = nullptr;
@@ -825,12 +829,17 @@ struct Views {
     bool requestLoaded = false;
     bool sending = false;
     QComboBox *method = nullptr;
+    // composedURL shows the URL the request is sent to; url edits the path.
+    QLineEdit *composedURL = nullptr;
     TemplateEdit *url = nullptr;
     QPushButton *send = nullptr;
     QPushButton *cancel = nullptr;
     QTableWidget *query = nullptr;
     QTableWidget *headers = nullptr;
     QTableWidget *requestInherited = nullptr;
+    AuthEditor *requestAuth = nullptr;
+    AuthEditor *apiAuth = nullptr;
+    AuthEditor *groupAuth = nullptr;
     QComboBox *bodyType = nullptr;
     QStackedWidget *bodyPages = nullptr;
     TemplateEdit *requestBody = nullptr;
@@ -848,6 +857,18 @@ struct Views {
     QCheckBox *environmentProtected = nullptr;
     TemplateEdit *environmentBaseURL = nullptr;
     QTableWidget *environmentValues = nullptr;
+    QTableWidget *environmentHeaders = nullptr;
+    // apiSecrets holds the declared secrets, secretStates whether they have
+    // values per environment, revealedSecret the secret shown unmasked.
+    QJsonArray apiSecrets;
+    QJsonObject secretStates;
+    bool secretsAvailable = false;
+    QString revealedSecret;
+    QTableWidget *environmentSecrets = nullptr;
+    QPushButton *revealSecret = nullptr;
+    QPushButton *clearSecret = nullptr;
+    QLabel *secretStatus = nullptr;
+    QListWidget *secretList = nullptr;
     QListWidget *variableList = nullptr;
     QTableWidget *apiHeaders = nullptr;
     QString groupID;
@@ -892,6 +913,37 @@ QApplication *application = nullptr;
 QMainWindow *mainWindow = nullptr;
 Views views;
 Actions actions;
+
+// appearanceMode is "dark", "light" or "system" (PLAT-009).
+QString appearanceMode = QStringLiteral("dark");
+
+// applyAppearance applies appearanceMode without restart and highlights all
+// text again in colors fitting the new background.
+void applyAppearance() {
+    bool dark = appearanceMode != QLatin1String("light");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    if (appearanceMode == QLatin1String("system")) {
+        QGuiApplication::styleHints()->unsetColorScheme();
+        dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    } else {
+        QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+    }
+#endif
+    if (dark) {
+        applyDarkAppearance();
+    } else {
+        QApplication::setPalette(QApplication::style()->standardPalette());
+    }
+    if (views.highlighter != nullptr) {
+        views.highlighter->rehighlight();
+    }
+    TemplateEdit::rehighlightAll();
+    if (mainWindow != nullptr) {
+        for (QAbstractItemView *view : mainWindow->findChildren<QAbstractItemView *>()) {
+            view->viewport()->update();
+        }
+    }
+}
 
 void sendCommand(const QJsonObject &command) {
     QByteArray data = QJsonDocument(command).toJson(QJsonDocument::Compact);
@@ -1200,6 +1252,197 @@ void chooseFile(const char *target, int position) {
     }
 }
 
+// AuthEditor edits an authentication configuration (SPECS Appendix A.8) and
+// shows which configuration applies and where it comes from (AUTH-014).
+class AuthEditor : public QWidget {
+public:
+    // inheritable tells whether the element can inherit its
+    // authentication, which an API cannot.
+    explicit AuthEditor(bool inheritable) {
+        auto *layout = new QVBoxLayout(this);
+        auto *typeLine = new QHBoxLayout();
+        typeLine->addWidget(new QLabel(QCoreApplication::translate("AuthEditor", "Type:")));
+        type = new QComboBox();
+        if (inheritable) {
+            type->addItem(QCoreApplication::translate("AuthEditor", "Inherit"), QStringLiteral("inherit"));
+        }
+        type->addItem(QCoreApplication::translate("AuthEditor", "None"), QStringLiteral("none"));
+        type->addItem(QCoreApplication::translate("AuthEditor", "Basic"), QStringLiteral("basic"));
+        type->addItem(QCoreApplication::translate("AuthEditor", "Bearer token"), QStringLiteral("bearer"));
+        type->addItem(QCoreApplication::translate("AuthEditor", "API key"), QStringLiteral("api_key"));
+        type->addItem(QCoreApplication::translate("AuthEditor", "OAuth 2.0 Client Credentials"), QStringLiteral("oauth2_client_credentials"));
+        typeLine->addWidget(type, 1);
+        layout->addLayout(typeLine);
+        applied = new QLabel();
+        applied->setWordWrap(true);
+        QFont font = applied->font();
+        font.setItalic(true);
+        applied->setFont(font);
+        layout->addWidget(applied);
+
+        pages = new QStackedWidget();
+        pages->addWidget(new QWidget());
+        auto *basic = new QWidget();
+        auto *basicForm = new QFormLayout(basic);
+        username = addField(basicForm, QCoreApplication::translate("AuthEditor", "Username:"));
+        password = addField(basicForm, QCoreApplication::translate("AuthEditor", "Password:"));
+        pages->addWidget(basic);
+        auto *bearer = new QWidget();
+        auto *bearerForm = new QFormLayout(bearer);
+        token = addField(bearerForm, QCoreApplication::translate("AuthEditor", "Token:"));
+        pages->addWidget(bearer);
+        auto *apiKey = new QWidget();
+        auto *apiKeyForm = new QFormLayout(apiKey);
+        keyName = addField(apiKeyForm, QCoreApplication::translate("AuthEditor", "Name:"));
+        keyValue = addField(apiKeyForm, QCoreApplication::translate("AuthEditor", "Value:"));
+        keyIn = new QComboBox();
+        keyIn->addItem(QCoreApplication::translate("AuthEditor", "Header"), QStringLiteral("header"));
+        keyIn->addItem(QCoreApplication::translate("AuthEditor", "Query parameter"), QStringLiteral("query"));
+        apiKeyForm->addRow(QCoreApplication::translate("AuthEditor", "Send as:"), keyIn);
+        pages->addWidget(apiKey);
+        auto *oauth = new QWidget();
+        auto *oauthLayout = new QVBoxLayout(oauth);
+        oauthLayout->setContentsMargins(0, 0, 0, 0);
+        auto *oauthForm = new QFormLayout();
+        tokenURL = addField(oauthForm, QCoreApplication::translate("AuthEditor", "Token URL:"));
+        clientID = addField(oauthForm, QCoreApplication::translate("AuthEditor", "Client ID:"));
+        clientSecret = addField(oauthForm, QCoreApplication::translate("AuthEditor", "Client secret:"));
+        scope = addField(oauthForm, QCoreApplication::translate("AuthEditor", "Scope:"));
+        clientAuth = new QComboBox();
+        clientAuth->addItem(QCoreApplication::translate("AuthEditor", "HTTP Basic (client_secret_basic)"), QStringLiteral("basic"));
+        clientAuth->addItem(QCoreApplication::translate("AuthEditor", "In the body (client_secret_post)"), QStringLiteral("post"));
+        oauthForm->addRow(QCoreApplication::translate("AuthEditor", "Client authentication:"), clientAuth);
+        margin = new QSpinBox();
+        margin->setRange(0, 24 * 60 * 60);
+        margin->setSuffix(QCoreApplication::translate("AuthEditor", " s"));
+        oauthForm->addRow(QCoreApplication::translate("AuthEditor", "Renew before expiry:"), margin);
+        retry = new QCheckBox(QCoreApplication::translate("AuthEditor", "Obtain a new token and retry once after 401"));
+        oauthForm->addRow(retry);
+        oauthLayout->addLayout(oauthForm);
+        oauthLayout->addWidget(new QLabel(QCoreApplication::translate("AuthEditor", "Additional parameters:")));
+        extraParams = createRowTable();
+        oauthLayout->addWidget(createRowEditor(extraParams));
+        auto *discard = new QPushButton(QCoreApplication::translate("AuthEditor", "Discard cached token"));
+        auto *discardLine = new QHBoxLayout();
+        discardLine->addWidget(discard);
+        discardLine->addStretch();
+        oauthLayout->addLayout(discardLine);
+        pages->addWidget(oauth);
+        layout->addWidget(pages, 1);
+
+        QObject::connect(type, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+            pages->setCurrentIndex(page());
+            notify();
+        });
+        for (TemplateEdit *edit : {username, password, token, keyName, keyValue, tokenURL, clientID, clientSecret, scope}) {
+            QObject::connect(edit, &QPlainTextEdit::textChanged, this, [this]() { notify(); });
+        }
+        QObject::connect(keyIn, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { notify(); });
+        QObject::connect(clientAuth, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { notify(); });
+        QObject::connect(margin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { notify(); });
+        QObject::connect(retry, &QCheckBox::toggled, this, [this]() { notify(); });
+        QObject::connect(extraParams->model(), &QAbstractItemModel::dataChanged, this, [this]() { notify(); });
+        QObject::connect(extraParams->model(), &QAbstractItemModel::rowsRemoved, this, [this]() { notify(); });
+        QObject::connect(extraParams->model(), &QAbstractItemModel::rowsInserted, this, [this]() { notify(); });
+        QObject::connect(discard, &QPushButton::clicked, this, []() { sendCommand({{"command", "discard_token"}, {"id", selectedID()}}); });
+    }
+
+    void setState(const QJsonObject &auth) {
+        loading = true;
+        const int index = type->findData(auth[QStringLiteral("type")].toString());
+        type->setCurrentIndex(index >= 0 ? index : 0);
+        pages->setCurrentIndex(page());
+        applied->setText(auth[QStringLiteral("applied")].toString());
+        username->setText(auth[QStringLiteral("username")].toString());
+        password->setText(auth[QStringLiteral("password")].toString());
+        token->setText(auth[QStringLiteral("token")].toString());
+        keyName->setText(auth[QStringLiteral("name")].toString());
+        keyValue->setText(auth[QStringLiteral("value")].toString());
+        keyIn->setCurrentIndex(qMax(0, keyIn->findData(auth[QStringLiteral("in")].toString())));
+        tokenURL->setText(auth[QStringLiteral("token_url")].toString());
+        clientID->setText(auth[QStringLiteral("client_id")].toString());
+        clientSecret->setText(auth[QStringLiteral("client_secret")].toString());
+        scope->setText(auth[QStringLiteral("scope")].toString());
+        clientAuth->setCurrentIndex(qMax(0, clientAuth->findData(auth[QStringLiteral("client_auth")].toString())));
+        margin->setValue(auth.contains(QStringLiteral("expiry_margin_s")) ? auth[QStringLiteral("expiry_margin_s")].toInt() : 30);
+        retry->setChecked(auth[QStringLiteral("retry_on_401")].toBool());
+        setEditorRows(extraParams, auth[QStringLiteral("extra_params")].toArray());
+        loading = false;
+    }
+
+    QJsonObject state() const {
+        QJsonObject auth;
+        auth[QStringLiteral("type")] = type->currentData().toString();
+        auth[QStringLiteral("username")] = username->text();
+        auth[QStringLiteral("password")] = password->text();
+        auth[QStringLiteral("token")] = token->text();
+        auth[QStringLiteral("name")] = keyName->text();
+        auth[QStringLiteral("value")] = keyValue->text();
+        auth[QStringLiteral("in")] = keyIn->currentData().toString();
+        auth[QStringLiteral("token_url")] = tokenURL->text().trimmed();
+        auth[QStringLiteral("client_id")] = clientID->text();
+        auth[QStringLiteral("client_secret")] = clientSecret->text();
+        auth[QStringLiteral("scope")] = scope->text();
+        auth[QStringLiteral("client_auth")] = clientAuth->currentData().toString();
+        auth[QStringLiteral("expiry_margin_s")] = margin->value();
+        auth[QStringLiteral("retry_on_401")] = retry->isChecked();
+        auth[QStringLiteral("extra_params")] = rowsToJson(extraParams);
+        return auth;
+    }
+
+    // changed is called whenever the user changes the configuration.
+    std::function<void()> changed;
+
+private:
+    static TemplateEdit *addField(QFormLayout *form, const QString &label) {
+        auto *edit = new TemplateEdit(true);
+        form->addRow(label, edit);
+        return edit;
+    }
+
+    int page() const {
+        const QString current = type->currentData().toString();
+        if (current == QLatin1String("basic")) {
+            return 1;
+        }
+        if (current == QLatin1String("bearer")) {
+            return 2;
+        }
+        if (current == QLatin1String("api_key")) {
+            return 3;
+        }
+        if (current == QLatin1String("oauth2_client_credentials")) {
+            return 4;
+        }
+        return 0;
+    }
+
+    void notify() {
+        if (!loading && changed) {
+            changed();
+        }
+    }
+
+    bool loading = false;
+    QComboBox *type = nullptr;
+    QLabel *applied = nullptr;
+    QStackedWidget *pages = nullptr;
+    TemplateEdit *username = nullptr;
+    TemplateEdit *password = nullptr;
+    TemplateEdit *token = nullptr;
+    TemplateEdit *keyName = nullptr;
+    TemplateEdit *keyValue = nullptr;
+    QComboBox *keyIn = nullptr;
+    TemplateEdit *tokenURL = nullptr;
+    TemplateEdit *clientID = nullptr;
+    TemplateEdit *clientSecret = nullptr;
+    TemplateEdit *scope = nullptr;
+    QComboBox *clientAuth = nullptr;
+    QSpinBox *margin = nullptr;
+    QCheckBox *retry = nullptr;
+    QTableWidget *extraParams = nullptr;
+};
+
 QByteArray editorState() {
     QJsonObject state;
     state[QStringLiteral("method")] = views.method->currentText().trimmed();
@@ -1214,6 +1457,7 @@ QByteArray editorState() {
     body[QStringLiteral("parts")] = partsToJson();
     body[QStringLiteral("path")] = views.binaryPath->text().trimmed();
     state[QStringLiteral("body")] = body;
+    state[QStringLiteral("auth")] = views.requestAuth->state();
     return QJsonDocument(state).toJson(QJsonDocument::Compact);
 }
 
@@ -1374,16 +1618,24 @@ QWidget *createRequestEditor() {
     views.method->setEditable(true);
     views.method->setInsertPolicy(QComboBox::NoInsert);
     views.method->addItems({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"});
+    views.composedURL = new QLineEdit();
+    views.composedURL->setReadOnly(true);
+    views.composedURL->setToolTip(QCoreApplication::translate("RequestEditor", "The URL the request is sent to: the base URL of the active environment and the path"));
+    views.composedURL->setPlaceholderText(QCoreApplication::translate("RequestEditor", "Base URL of the environment and path"));
     views.url = new TemplateEdit(true);
-    views.url->setPlaceholderText(QCoreApplication::translate("RequestEditor", "https://api.example.org/resource or /path below the base URL"));
+    views.url->setPlaceholderText(QCoreApplication::translate("RequestEditor", "/resource below the base URL, or a complete URL"));
     views.send = new QPushButton(QCoreApplication::translate("RequestEditor", "Send"));
     views.cancel = new QPushButton(QCoreApplication::translate("RequestEditor", "Cancel"));
     views.cancel->setEnabled(false);
     line->addWidget(views.method);
-    line->addWidget(views.url, 1);
+    line->addWidget(views.composedURL, 1);
     line->addWidget(views.send);
     line->addWidget(views.cancel);
     layout->addLayout(line);
+    auto *pathLine = new QHBoxLayout();
+    pathLine->addWidget(new QLabel(QCoreApplication::translate("RequestEditor", "Path:")));
+    pathLine->addWidget(views.url, 1);
+    layout->addLayout(pathLine);
 
     auto *tabs = new QTabWidget();
     views.query = createRowTable();
@@ -1392,6 +1644,9 @@ QWidget *createRequestEditor() {
     tabs->addTab(createRowEditor(views.query), QCoreApplication::translate("RequestEditor", "Query"));
     tabs->addTab(createHeaderEditor(views.headers, views.requestInherited), QCoreApplication::translate("RequestEditor", "Headers"));
     tabs->addTab(createBodyEditor(), QCoreApplication::translate("RequestEditor", "Body"));
+    views.requestAuth = new AuthEditor(true);
+    views.requestAuth->changed = editorChanged;
+    tabs->addTab(views.requestAuth, QCoreApplication::translate("RequestEditor", "Auth"));
     layout->addWidget(tabs);
 
     views.url->returnPressed = requestSend;
@@ -1429,6 +1684,85 @@ QJsonArray environmentValueRows() {
     return values;
 }
 
+constexpr char secretMaskText[] = "••••••••";
+
+// showEnvironmentSecrets fills the table of secret values of the shown
+// environment. Values are masked (SEC-010); only revealedSecret is shown with
+// revealedValue (SEC-011).
+void showEnvironmentSecrets(const QString &revealedValue = QString()) {
+    const QJsonObject states = views.secretStates[views.apiEnvironmentID].toObject();
+    const QSignalBlocker blocker(views.environmentSecrets);
+    views.environmentSecrets->setRowCount(0);
+    for (const QJsonValue &value : views.apiSecrets) {
+        const QJsonObject declaration = value.toObject();
+        const QString id = declaration[QStringLiteral("id")].toString();
+        const int row = views.environmentSecrets->rowCount();
+        views.environmentSecrets->insertRow(row);
+        auto *name = readOnlyItem(declaration[QStringLiteral("name")].toString());
+        name->setData(Qt::UserRole, id);
+        views.environmentSecrets->setItem(row, 0, name);
+        auto *item = new QTableWidgetItem();
+        if (id == views.revealedSecret && !revealedValue.isNull()) {
+            item->setText(revealedValue);
+        } else if (states[id].toBool()) {
+            item->setText(QString::fromUtf8(secretMaskText));
+        } else {
+            item->setText(QCoreApplication::translate("APIEditor", "not set"));
+            QFont font = item->font();
+            font.setItalic(true);
+            item->setFont(font);
+            item->setForeground(QApplication::palette().color(QPalette::PlaceholderText));
+        }
+        views.environmentSecrets->setItem(row, 1, item);
+    }
+    const bool editable = views.secretsAvailable && !views.apiEnvironmentID.isEmpty();
+    views.environmentSecrets->setEnabled(editable);
+    views.revealSecret->setEnabled(editable);
+    views.clearSecret->setEnabled(editable);
+    views.revealSecret->setText(views.revealedSecret.isEmpty() ? QCoreApplication::translate("APIEditor", "Reveal")
+                                                               : QCoreApplication::translate("APIEditor", "Hide"));
+}
+
+// hideSecret masks a revealed secret value again (SEC-011).
+void hideSecret() {
+    if (!views.revealedSecret.isEmpty()) {
+        views.revealedSecret.clear();
+        showEnvironmentSecrets();
+    }
+}
+
+QString currentSecretID() {
+    const int row = views.environmentSecrets->currentRow();
+    const QTableWidgetItem *item = row >= 0 ? views.environmentSecrets->item(row, 0) : nullptr;
+    return item != nullptr ? item->data(Qt::UserRole).toString() : QString();
+}
+
+// SecretDelegate edits secret values without showing them. The value entered
+// goes to Go and is never kept in the table.
+class SecretDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &, const QModelIndex &) const override {
+        auto *edit = new QLineEdit(parent);
+        edit->setEchoMode(QLineEdit::Password);
+        edit->setPlaceholderText(QCoreApplication::translate("APIEditor", "New value"));
+        return edit;
+    }
+
+    void setEditorData(QWidget *, const QModelIndex &) const override {}
+
+    void setModelData(QWidget *editor, QAbstractItemModel *, const QModelIndex &index) const override {
+        const QString value = static_cast<QLineEdit *>(editor)->text();
+        const QTableWidgetItem *name = views.environmentSecrets->item(index.row(), 0);
+        if (value.isEmpty() || name == nullptr) {
+            return;
+        }
+        sendCommand({{"command", "set_secret"}, {"id", name->data(Qt::UserRole).toString()},
+                     {"environment", views.apiEnvironmentID}, {"value", value}});
+    }
+};
+
 // loadEnvironment shows the environment in row of the environment list.
 void loadEnvironment(int row) {
     views.loadingAPI = true;
@@ -1452,6 +1786,10 @@ void loadEnvironment(int row) {
         views.environmentValues->setItem(line, 1, name);
         views.environmentValues->setItem(line, 2, new QTableWidgetItem(entry[QStringLiteral("value")].toString()));
     }
+    setEditorRows(views.environmentHeaders, environment[QStringLiteral("headers")].toArray());
+    views.environmentHeaders->setEnabled(!environment.isEmpty());
+    views.revealedSecret.clear();
+    showEnvironmentSecrets();
     views.loadingAPI = false;
 }
 
@@ -1467,6 +1805,8 @@ void environmentChanged() {
     state[QStringLiteral("protected")] = views.environmentProtected->isChecked();
     state[QStringLiteral("base_url")] = views.environmentBaseURL->text().trimmed();
     state[QStringLiteral("values")] = environmentValueRows();
+    state[QStringLiteral("headers")] = rowsToJson(views.environmentHeaders);
+    environment[QStringLiteral("headers")] = state[QStringLiteral("headers")];
     environment[QStringLiteral("protected")] = state[QStringLiteral("protected")];
     environment[QStringLiteral("base_url")] = state[QStringLiteral("base_url")];
     environment[QStringLiteral("values")] = state[QStringLiteral("values")];
@@ -1480,6 +1820,7 @@ void apiChanged() {
     }
     QJsonObject state;
     state[QStringLiteral("headers")] = rowsToJson(views.apiHeaders);
+    state[QStringLiteral("auth")] = views.apiAuth->state();
     sendCommand({{"command", "edit_api"}, {"id", views.apiID}, {"state", state}});
 }
 
@@ -1490,6 +1831,7 @@ void groupChanged() {
     QJsonObject state;
     state[QStringLiteral("headers")] = rowsToJson(views.groupHeaders);
     state[QStringLiteral("suppress_headers")] = suppressedNames(views.groupInherited);
+    state[QStringLiteral("auth")] = views.groupAuth->state();
     sendCommand({{"command", "edit_group"}, {"id", views.groupID}, {"state", state}});
 }
 
@@ -1544,6 +1886,31 @@ QWidget *createAPIEditor() {
     views.environmentValues->horizontalHeader()->setStretchLastSection(true);
     views.environmentValues->verticalHeader()->hide();
     form->addWidget(views.environmentValues);
+    form->addWidget(new QLabel(QCoreApplication::translate("APIEditor", "Values of the secrets:")));
+    views.environmentSecrets = new QTableWidget(0, 2);
+    views.environmentSecrets->setHorizontalHeaderLabels({
+        QCoreApplication::translate("APIEditor", "Secret"),
+        QCoreApplication::translate("APIEditor", "Value"),
+    });
+    views.environmentSecrets->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    views.environmentSecrets->horizontalHeader()->setStretchLastSection(true);
+    views.environmentSecrets->verticalHeader()->hide();
+    views.environmentSecrets->setItemDelegateForColumn(1, new SecretDelegate(views.environmentSecrets));
+    form->addWidget(views.environmentSecrets);
+    auto *secretButtons = new QHBoxLayout();
+    views.revealSecret = new QPushButton(QCoreApplication::translate("APIEditor", "Reveal"));
+    views.clearSecret = new QPushButton(QCoreApplication::translate("APIEditor", "Clear"));
+    secretButtons->addWidget(views.revealSecret);
+    secretButtons->addWidget(views.clearSecret);
+    secretButtons->addStretch();
+    form->addLayout(secretButtons);
+    views.secretStatus = new QLabel();
+    views.secretStatus->setWordWrap(true);
+    views.secretStatus->hide();
+    form->addWidget(views.secretStatus);
+    form->addWidget(new QLabel(QCoreApplication::translate("APIEditor", "Headers of the environment:")));
+    views.environmentHeaders = createRowTable();
+    form->addWidget(createRowEditor(views.environmentHeaders));
     environmentsLayout->addLayout(form, 2);
     tabs->addTab(environments, QCoreApplication::translate("APIEditor", "Environments"));
 
@@ -1553,8 +1920,58 @@ QWidget *createAPIEditor() {
     auto *deleteVariable = new QPushButton(QCoreApplication::translate("APIEditor", "Delete…"));
     tabs->addTab(createListEditor(views.variableList, addVariable, renameVariable, deleteVariable), QCoreApplication::translate("APIEditor", "Variables"));
 
+    views.secretList = new QListWidget();
+    auto *addSecret = new QPushButton(QCoreApplication::translate("APIEditor", "Add…"));
+    auto *renameSecret = new QPushButton(QCoreApplication::translate("APIEditor", "Rename…"));
+    auto *deleteSecret = new QPushButton(QCoreApplication::translate("APIEditor", "Delete…"));
+    tabs->addTab(createListEditor(views.secretList, addSecret, renameSecret, deleteSecret), QCoreApplication::translate("APIEditor", "Secrets"));
+    QObject::connect(addSecret, &QPushButton::clicked, editor, []() {
+        const QString name = askName(QCoreApplication::translate("APIEditor", "New secret"), QCoreApplication::translate("Workspace", "Name:"), QString());
+        if (!name.isEmpty()) {
+            sendCommand({{"command", "new_secret"}, {"id", views.apiID}, {"name", name}});
+        }
+    });
+    QObject::connect(renameSecret, &QPushButton::clicked, editor, []() {
+        const QListWidgetItem *item = views.secretList->currentItem();
+        if (item == nullptr) {
+            return;
+        }
+        const QString name = askName(QCoreApplication::translate("APIEditor", "Rename secret"), QCoreApplication::translate("Workspace", "Name:"), item->text());
+        if (!name.isEmpty()) {
+            sendCommand({{"command", "rename_secret"}, {"id", item->data(Qt::UserRole).toString()}, {"name", name}});
+        }
+    });
+    QObject::connect(deleteSecret, &QPushButton::clicked, editor, []() {
+        if (const QString id = currentID(views.secretList); !id.isEmpty()) {
+            sendCommand({{"command", "delete_secret"}, {"id", id}});
+        }
+    });
+    QObject::connect(views.revealSecret, &QPushButton::clicked, editor, []() {
+        if (!views.revealedSecret.isEmpty()) {
+            hideSecret();
+            return;
+        }
+        if (const QString id = currentSecretID(); !id.isEmpty()) {
+            sendCommand({{"command", "reveal_secret"}, {"id", id}, {"environment", views.apiEnvironmentID}});
+        }
+    });
+    QObject::connect(views.clearSecret, &QPushButton::clicked, editor, []() {
+        if (const QString id = currentSecretID(); !id.isEmpty()) {
+            sendCommand({{"command", "clear_secret"}, {"id", id}, {"environment", views.apiEnvironmentID}});
+        }
+    });
+    // Leaving the revealed value hides it again (SEC-011).
+    QObject::connect(views.environmentSecrets, &QTableWidget::currentCellChanged, editor, [](int row, int, int previous, int) {
+        if (row != previous) {
+            hideSecret();
+        }
+    });
+
     views.apiHeaders = createRowTable();
     tabs->addTab(createRowEditor(views.apiHeaders), QCoreApplication::translate("APIEditor", "Headers"));
+    views.apiAuth = new AuthEditor(false);
+    views.apiAuth->changed = apiChanged;
+    tabs->addTab(views.apiAuth, QCoreApplication::translate("APIEditor", "Auth"));
     layout->addWidget(tabs);
 
     QObject::connect(views.environmentList, &QListWidget::currentRowChanged, editor, loadEnvironment);
@@ -1573,6 +1990,7 @@ QWidget *createAPIEditor() {
         environmentChanged();
     });
     watchTable(views.apiHeaders, apiChanged);
+    watchTable(views.environmentHeaders, environmentChanged);
     QObject::connect(addEnvironment, &QPushButton::clicked, editor, []() {
         const QString name = askName(QCoreApplication::translate("APIEditor", "New environment"), QCoreApplication::translate("Workspace", "Name:"), QString());
         if (!name.isEmpty()) {
@@ -1628,6 +2046,9 @@ QWidget *createGroupEditor() {
     views.groupHeaders = createRowTable();
     views.groupInherited = createInheritedTable();
     tabs->addTab(createHeaderEditor(views.groupHeaders, views.groupInherited), QCoreApplication::translate("GroupEditor", "Headers"));
+    views.groupAuth = new AuthEditor(true);
+    views.groupAuth->changed = groupChanged;
+    tabs->addTab(views.groupAuth, QCoreApplication::translate("GroupEditor", "Auth"));
     layout->addWidget(tabs);
     watchTable(views.groupHeaders, groupChanged);
     watchTable(views.groupInherited, groupChanged);
@@ -1973,6 +2394,7 @@ QWidget *createWorkspaceColumn() {
     auto *layout = new QVBoxLayout(column);
     layout->setContentsMargins(0, 0, 0, 0);
     auto *selector = new QHBoxLayout();
+    views.environmentRow = selector;
     selector->addWidget(new QLabel(QCoreApplication::translate("Workspace", "Environment:")));
     views.environmentSelector = new QComboBox();
     views.environmentSelector->setEnabled(false);
@@ -2050,6 +2472,10 @@ void createMenus(QMainWindow *window) {
     addAction(edit, QCoreApplication::translate("Menu", "Cu&t"), QKeySequence::keyBindings(QKeySequence::Cut), []() { invokeOnFocus("cut"); });
     addAction(edit, QCoreApplication::translate("Menu", "&Copy"), QKeySequence::keyBindings(QKeySequence::Copy), []() { invokeOnFocus("copy"); });
     addAction(edit, QCoreApplication::translate("Menu", "&Paste"), QKeySequence::keyBindings(QKeySequence::Paste), []() { invokeOnFocus("paste"); });
+    edit->addSeparator();
+    QAction *preferences = addAction(edit, QCoreApplication::translate("Menu", "Pre&ferences…"), QKeySequence::keyBindings(QKeySequence::Preferences),
+                                     []() { sendCommand({{"command", "show_preferences"}}); });
+    preferences->setMenuRole(QAction::PreferencesRole);
 
     QMenu *workspace = window->menuBar()->addMenu(QCoreApplication::translate("Menu", "&Workspace"));
     actions.newAPI = addAction(workspace, QCoreApplication::translate("Menu", "New &API…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A)}, []() {
@@ -2115,6 +2541,23 @@ Language languageFromName(const QString &name) {
     return Language::Text;
 }
 
+// alignEnvironmentSelector indents the label of the environment selector, so
+// that it starts where the text of the first menu starts. The offset depends
+// on the widget style and is therefore measured.
+void alignEnvironmentSelector(QMainWindow *window) {
+    QMenuBar *bar = window->menuBar();
+    const QList<QAction *> menus = bar->actions();
+    QWidget *row = views.environmentSelector->parentWidget();
+    if (menus.isEmpty() || row == nullptr) {
+        return;
+    }
+    const QRect item = bar->actionGeometry(menus.first());
+    const QString text = menus.first()->text().remove(QLatin1Char('&'));
+    const int textLeft = item.left() + (item.width() - bar->fontMetrics().horizontalAdvance(text)) / 2;
+    const int indent = bar->mapTo(window, QPoint(textLeft, 0)).x() - row->mapTo(window, QPoint(0, 0)).x();
+    views.environmentRow->setContentsMargins(qMax(0, indent), 0, 0, 0);
+}
+
 QMainWindow *createMainWindow(int width, int height) {
     auto *window = new MainWindow();
     window->setWindowTitle(QCoreApplication::translate("MainWindow", "Alviss"));
@@ -2139,7 +2582,57 @@ QMainWindow *createMainWindow(int width, int height) {
 
 void bridge_init(void) {
     application = new QApplication(argCount, argValues);
-    applyDarkAppearance();
+    applyAppearance();
+    // Where the appearance follows the system, a change of the system color
+    // scheme is applied at once (PLAT-010).
+    QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, application, []() {
+        if (appearanceMode == QLatin1String("system")) {
+            applyAppearance();
+        }
+    });
+}
+
+void bridge_set_appearance(const char *mode, size_t length) {
+    appearanceMode = QString::fromUtf8(mode, static_cast<qsizetype>(length));
+    applyAppearance();
+}
+
+void bridge_show_preferences(const char *data, size_t length) {
+    const QJsonObject settings = QJsonDocument::fromJson(QByteArray(data, static_cast<qsizetype>(length))).object();
+    auto *dialog = new QDialog(mainWindow);
+    dialog->setWindowTitle(QCoreApplication::translate("Preferences", "Preferences"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto *layout = new QVBoxLayout(dialog);
+    auto *form = new QFormLayout();
+    auto *appearance = new QComboBox();
+    appearance->addItem(QCoreApplication::translate("Preferences", "Dark"), QStringLiteral("dark"));
+    appearance->addItem(QCoreApplication::translate("Preferences", "Light"), QStringLiteral("light"));
+    appearance->addItem(QCoreApplication::translate("Preferences", "System"), QStringLiteral("system"));
+    appearance->setCurrentIndex(qMax(0, appearance->findData(settings[QStringLiteral("appearance")].toString())));
+    form->addRow(QCoreApplication::translate("Preferences", "Appearance:"), appearance);
+    auto *store = new QComboBox();
+    store->addItem(QCoreApplication::translate("Preferences", "Secret store of the system"), QStringLiteral("system"));
+    store->addItem(QCoreApplication::translate("Preferences", "Vault next to the workspace file"), QStringLiteral("vault"));
+    store->setCurrentIndex(qMax(0, store->findData(settings[QStringLiteral("secret_store")].toString())));
+    form->addRow(QCoreApplication::translate("Preferences", "Secret values:"), store);
+    auto *lock = new QSpinBox();
+    lock->setRange(1, 24 * 60);
+    lock->setSuffix(QCoreApplication::translate("Preferences", " min"));
+    lock->setValue(settings[QStringLiteral("vault_lock_minutes")].toInt());
+    form->addRow(QCoreApplication::translate("Preferences", "Lock the vault after:"), lock);
+    layout->addLayout(form);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, [dialog, appearance, store, lock]() {
+        QJsonObject state;
+        state[QStringLiteral("appearance")] = appearance->currentData().toString();
+        state[QStringLiteral("secret_store")] = store->currentData().toString();
+        state[QStringLiteral("vault_lock_minutes")] = lock->value();
+        sendCommand({{"command", "preferences"}, {"state", state}});
+        dialog->accept();
+    });
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    dialog->open();
 }
 
 void bridge_set_window_icon(const char *data, size_t length) {
@@ -2159,6 +2652,7 @@ void bridge_show_main_window(const char *geometry, size_t geometry_length,
         views.columns->restoreState(QByteArray(splitter_state, static_cast<qsizetype>(splitter_state_length)));
     }
     mainWindow->show();
+    QTimer::singleShot(0, mainWindow, []() { alignEnvironmentSelector(mainWindow); });
 }
 
 void bridge_measure_main_window(int width, int height, int *sizes, int count) {
@@ -2302,6 +2796,8 @@ void bridge_show_request(const char *data, size_t length) {
     views.editor->setEnabled(views.requestLoaded);
     views.method->setEditText(request[QStringLiteral("method")].toString());
     views.url->setText(request[QStringLiteral("url")].toString());
+    views.composedURL->setText(request[QStringLiteral("composed_url")].toString());
+    views.composedURL->setCursorPosition(0);
     setEditorRows(views.query, request[QStringLiteral("query")].toArray());
     setEditorRows(views.headers, request[QStringLiteral("headers")].toArray());
     setInheritedRows(views.requestInherited, request[QStringLiteral("inherited")].toArray());
@@ -2317,10 +2813,16 @@ void bridge_show_request(const char *data, size_t length) {
                    part[QStringLiteral("content_type")].toString(), part[QStringLiteral("enabled")].toBool());
     }
     views.binaryPath->setText(body[QStringLiteral("path")].toString());
+    views.requestAuth->setState(request[QStringLiteral("auth")].toObject());
     views.loadingRequest = false;
     const QByteArray name = request[QStringLiteral("name")].toString().toUtf8();
     bridge_set_editor_title(name.constData(), static_cast<size_t>(name.size()), request[QStringLiteral("modified")].toBool());
     updateActions();
+}
+
+void bridge_set_composed_url(const char *address, size_t length) {
+    views.composedURL->setText(QString::fromUtf8(address, static_cast<qsizetype>(length)));
+    views.composedURL->setCursorPosition(0);
 }
 
 void bridge_show_api(const char *data, size_t length) {
@@ -2345,7 +2847,16 @@ void bridge_show_api(const char *data, size_t length) {
         const QJsonObject variable = value.toObject();
         views.variableList->addItem(listItem(variable[QStringLiteral("name")].toString(), variable[QStringLiteral("id")].toString()));
     }
+    views.apiSecrets = api[QStringLiteral("secrets")].toArray();
+    views.secretsAvailable = api[QStringLiteral("secrets_available")].toBool();
+    views.secretStates = QJsonObject();
+    views.secretList->clear();
+    for (const QJsonValue &value : views.apiSecrets) {
+        const QJsonObject declaration = value.toObject();
+        views.secretList->addItem(listItem(declaration[QStringLiteral("name")].toString(), declaration[QStringLiteral("id")].toString()));
+    }
     setEditorRows(views.apiHeaders, api[QStringLiteral("headers")].toArray());
+    views.apiAuth->setState(api[QStringLiteral("auth")].toObject());
     views.loadingAPI = false;
     views.environmentList->setCurrentRow(current);
     loadEnvironment(current);
@@ -2362,6 +2873,7 @@ void bridge_show_group(const char *data, size_t length) {
     views.groupID = group[QStringLiteral("id")].toString();
     setEditorRows(views.groupHeaders, group[QStringLiteral("headers")].toArray());
     setInheritedRows(views.groupInherited, group[QStringLiteral("inherited")].toArray());
+    views.groupAuth->setState(group[QStringLiteral("auth")].toObject());
     views.loadingGroup = false;
     views.editors->setCurrentIndex(groupPage);
     const QByteArray name = group[QStringLiteral("name")].toString().toUtf8();
@@ -2388,6 +2900,28 @@ void bridge_set_environments(const char *data, size_t length) {
         view->viewport()->update();
     }
     updateActions();
+}
+
+void bridge_set_secret_states(const char *data, size_t length) {
+    const QJsonObject states = QJsonDocument::fromJson(QByteArray(data, static_cast<qsizetype>(length))).object();
+    if (states[QStringLiteral("api")].toString() != views.apiID) {
+        return;
+    }
+    views.secretStates = states[QStringLiteral("states")].toObject();
+    const QString error = states[QStringLiteral("error")].toString();
+    views.secretStatus->setText(error);
+    views.secretStatus->setVisible(!error.isEmpty());
+    views.revealedSecret.clear();
+    showEnvironmentSecrets();
+}
+
+void bridge_show_secret_value(const char *environment, size_t environment_length, const char *secret, size_t secret_length,
+                              const char *value, size_t value_length) {
+    if (QString::fromUtf8(environment, static_cast<qsizetype>(environment_length)) != views.apiEnvironmentID) {
+        return;
+    }
+    views.revealedSecret = QString::fromUtf8(secret, static_cast<qsizetype>(secret_length));
+    showEnvironmentSecrets(QString::fromUtf8(value, static_cast<qsizetype>(value_length)));
 }
 
 void bridge_set_editor_title(const char *name, size_t length, int modified) {
@@ -2425,6 +2959,48 @@ void bridge_confirm(const char *text, size_t length, uintptr_t handle) {
         bridgeConfirmed(handle, result == QMessageBox::Yes);
     });
     box->open();
+}
+
+void bridge_ask_password(const char *text, size_t length, int create, uintptr_t handle) {
+    auto *dialog = new QDialog(mainWindow);
+    dialog->setWindowTitle(QCoreApplication::translate("Vault", "Vault"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto *layout = new QVBoxLayout(dialog);
+    auto *label = new QLabel(QString::fromUtf8(text, static_cast<qsizetype>(length)));
+    label->setWordWrap(true);
+    layout->addWidget(label);
+    auto *password = new QLineEdit();
+    password->setEchoMode(QLineEdit::Password);
+    password->setPlaceholderText(QCoreApplication::translate("Vault", "Master password"));
+    layout->addWidget(password);
+    QLineEdit *repeated = nullptr;
+    if (create != 0) {
+        repeated = new QLineEdit();
+        repeated->setEchoMode(QLineEdit::Password);
+        repeated->setPlaceholderText(QCoreApplication::translate("Vault", "Repeat the master password"));
+        layout->addWidget(repeated);
+    }
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout->addWidget(buttons);
+    auto update = [password, repeated, buttons]() {
+        const bool valid = !password->text().isEmpty() && (repeated == nullptr || repeated->text() == password->text());
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(valid);
+    };
+    update();
+    QObject::connect(password, &QLineEdit::textChanged, dialog, update);
+    if (repeated != nullptr) {
+        QObject::connect(repeated, &QLineEdit::textChanged, dialog, update);
+    }
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    // The handle goes back exactly once, when the dialog finishes.
+    QObject::connect(dialog, &QDialog::finished, dialog, [handle, password](int result) {
+        QByteArray entered = result == QDialog::Accepted ? password->text().toUtf8() : QByteArray();
+        bridgePasswordEntered(handle, entered.data(), static_cast<size_t>(entered.size()), result == QDialog::Accepted);
+        entered.fill('\0');
+        password->clear();
+    });
+    dialog->open();
 }
 
 void bridge_appearance(unsigned int *colors, int count, char *style_name, size_t style_name_size) {

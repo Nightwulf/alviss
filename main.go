@@ -31,7 +31,11 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "alviss:", err)
 	}
-	presenter := ui.NewPresenter(transport.NewClient(version), saved)
+	settings, err := state.LoadSettings()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "alviss:", err)
+	}
+	presenter := ui.NewPresenter(transport.NewClient(version), saved, settings)
 	exitCode := bridge.Run(presenter.Handlers(), presenter.WindowState(), icon)
 	if err := state.Save(presenter.Shutdown()); err != nil {
 		fmt.Fprintln(os.Stderr, "alviss:", err)

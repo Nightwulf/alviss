@@ -37,6 +37,10 @@
             "value": "tester <\"quoted\"> & \\ \t ünïcödé"
           }
         ],
+        "headers": [
+          { "name": "X-Environment", "value": "base" },
+          { "name": "X-User", "value": "{{env.user@01JDX3K7Q4N9V8R2T6W5Y1Z003}}", "enabled": false }
+        ],
         "tls": {
           "verify": false,
           "ca_files": [
@@ -56,6 +60,9 @@
           "protected": true,
           "base_url": "https://shop.example.org",
           "values": [],
+          "headers": [
+            { "name": "X-Environment", "value": "production" }
+          ],
           "tls": {}
         }
       ],

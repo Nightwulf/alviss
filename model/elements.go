@@ -88,7 +88,9 @@ type EnvironmentValues struct {
 	Protected bool    `json:"protected,omitempty"`
 	BaseURL   string  `json:"base_url,omitempty"`
 	Values    []Value `json:"values,omitempty"`
-	TLS       *TLS    `json:"tls,omitempty"`
+	// Headers are the headers of the environment (ENV-010).
+	Headers []Header `json:"headers,omitempty"`
+	TLS     *TLS     `json:"tls,omitempty"`
 }
 
 // Value is the value of a declared variable in an environment.

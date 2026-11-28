@@ -18,7 +18,7 @@ Terms used in `SPECS.md` and the documents under `docs/`.
 
 ## Environments and secrets
 
-- **Environment** – A named set of base URL, variable values, secret values and TLS settings within an API.
+- **Environment** – A named set of base URL, variable values, secret values, headers and TLS settings within an API.
 - **Base environment** – The unnamed environment of an API whose values apply wherever the active environment supplies none.
 - **Active environment** – The environment currently used for all requests of an API.
 - **Protected environment** – An environment that requires confirmation before requests with methods other than GET, HEAD or OPTIONS are sent.

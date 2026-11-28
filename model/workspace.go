@@ -412,6 +412,14 @@ func (workspace *Workspace) Commit() {
 
 // Inherited returns what the group or request id inherits from its ancestors.
 func (workspace *Workspace) Inherited(id ULID) (Inheritance, bool) {
+	return workspace.InheritedIn(id, "")
+}
+
+// InheritedIn returns what the group or request id inherits from its
+// ancestors while the environment active is active. The headers of the
+// environments come first, so that every level of the API takes precedence
+// over them (ENV-012).
+func (workspace *Workspace) InheritedIn(id, active ULID) (Inheritance, bool) {
 	place, ok := workspace.find(id)
 	if !ok {
 		return Inheritance{}, false
@@ -421,7 +429,7 @@ func (workspace *Workspace) Inherited(id ULID) (Inheritance, bool) {
 	if apiValues.Auth != nil && apiValues.Auth.Type != AuthNone {
 		inheritance.Auth, inheritance.AuthFrom = apiValues.Auth, place.api.ID
 	}
-	inheritance.Headers = mergeHeaders(nil, apiValues.Headers, nil, place.api.ID)
+	inheritance.Headers = mergeHeaders(place.api.EnvironmentHeaders(active), apiValues.Headers, nil, place.api.ID)
 	for _, group := range workspace.ancestors(place.api, id) {
 		values := group.Values.Working()
 		if values.Auth != nil {
@@ -599,6 +607,19 @@ func renameCopies(item Item, copyName func(string, int) string, taken func(strin
 			}
 		}
 	})
+}
+
+// EffectiveAuth returns the authentication applied to an element that
+// defines own, whose identifier is id, and the identifier of the element
+// defining it (AUTH-003, AUTH-004). It returns nil for no authentication.
+func EffectiveAuth(inheritance Inheritance, own *Auth, id ULID) (*Auth, ULID) {
+	if own == nil {
+		return inheritance.Auth, inheritance.AuthFrom
+	}
+	if own.Type == AuthNone {
+		return nil, id
+	}
+	return own, id
 }
 
 // EffectiveHeaders returns the headers sent with a request that defines own

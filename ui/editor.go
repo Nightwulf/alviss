@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 
+	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/model"
 )
 
@@ -36,6 +37,8 @@ type editorState struct {
 	Headers         []editorRow `json:"headers"`
 	SuppressHeaders []string    `json:"suppress_headers"`
 	Body            bodyState   `json:"body"`
+	// Auth is nil if the editor sent no authentication.
+	Auth *authState `json:"auth"`
 }
 
 type editorRow struct {
@@ -75,15 +78,18 @@ type inheritedRow struct {
 // requestEditorView is a request as loaded into the request editor, see
 // bridge_show_request in bridge.h.
 type requestEditorView struct {
-	ID        string         `json:"id"`
-	Name      string         `json:"name,omitempty"`
-	Modified  bool           `json:"modified,omitempty"`
-	Method    string         `json:"method,omitempty"`
-	URL       string         `json:"url,omitempty"`
-	Query     []editorRow    `json:"query,omitempty"`
-	Headers   []editorRow    `json:"headers,omitempty"`
-	Inherited []inheritedRow `json:"inherited,omitempty"`
-	Body      bodyState      `json:"body"`
+	ID       string `json:"id"`
+	Name     string `json:"name,omitempty"`
+	Modified bool   `json:"modified,omitempty"`
+	Method   string `json:"method,omitempty"`
+	URL      string `json:"url,omitempty"`
+	// ComposedURL is the URL the request is sent to, shown read-only.
+	ComposedURL string         `json:"composed_url,omitempty"`
+	Query       []editorRow    `json:"query,omitempty"`
+	Headers     []editorRow    `json:"headers,omitempty"`
+	Inherited   []inheritedRow `json:"inherited,omitempty"`
+	Body        bodyState      `json:"body"`
+	Auth        authState      `json:"auth"`
 }
 
 // groupEditorView is a group as loaded into the group editor, see
@@ -94,12 +100,14 @@ type groupEditorView struct {
 	Modified  bool           `json:"modified,omitempty"`
 	Headers   []editorRow    `json:"headers"`
 	Inherited []inheritedRow `json:"inherited"`
+	Auth      authState      `json:"auth"`
 }
 
 // groupState holds the values of a group as edited in the group editor.
 type groupState struct {
 	Headers         []editorRow `json:"headers"`
 	SuppressHeaders []string    `json:"suppress_headers"`
+	Auth            *authState  `json:"auth"`
 }
 
 // treeEntries returns the workspace tree with the modification marks of its
@@ -132,7 +140,7 @@ func itemEntries(items []model.Item) []treeEntry {
 // templates in display form.
 func editorView(workspace *model.Workspace, request *model.Request, refs *references) requestEditorView {
 	values := request.Values.Working()
-	inheritance, _ := workspace.Inherited(request.ID)
+	inheritance, _ := workspace.InheritedIn(request.ID, refs.environment.ID)
 	view := requestEditorView{
 		ID:        string(request.ID),
 		Name:      request.Name,
@@ -153,6 +161,9 @@ func editorView(workspace *model.Workspace, request *model.Request, refs *refere
 	if view.Body.Type == "" {
 		view.Body.Type = model.BodyNone
 	}
+	view.Auth = authView(values.Auth, true, refs)
+	auth, from := model.EffectiveAuth(inheritance, values.Auth, request.ID)
+	view.Auth.Applied = appliedAuth(workspace, auth, from, request.ID)
 	for _, part := range values.Body.Parts {
 		row := partRow{Name: part.Name, Kind: part.Kind, Value: refs.display(part.Value), ContentType: part.ContentType, Enabled: part.Enabled}
 		if part.Kind == model.PartFile {
@@ -166,14 +177,18 @@ func editorView(workspace *model.Workspace, request *model.Request, refs *refere
 // groupView returns the working values of group for the group editor.
 func groupView(workspace *model.Workspace, group *model.Group, refs *references) groupEditorView {
 	values := group.Values.Working()
-	inheritance, _ := workspace.Inherited(group.ID)
-	return groupEditorView{
+	inheritance, _ := workspace.InheritedIn(group.ID, refs.environment.ID)
+	view := groupEditorView{
 		ID:        string(group.ID),
 		Name:      group.Name,
 		Modified:  group.Modified(),
 		Headers:   toRows(values.Headers, refs),
 		Inherited: inheritedRows(workspace, inheritance.Headers, values.SuppressHeaders, refs),
+		Auth:      authView(values.Auth, true, refs),
 	}
+	auth, from := model.EffectiveAuth(inheritance, values.Auth, group.ID)
+	view.Auth.Applied = appliedAuth(workspace, auth, from, group.ID)
+	return view
 }
 
 // applyEditor stores the editor state in values, converting templates to
@@ -185,6 +200,9 @@ func applyEditor(values *model.RequestValues, state editorState, refs *reference
 	values.Query = fromRows(state.Query, values.Query, refs)
 	values.Headers = fromRows(state.Headers, values.Headers, refs)
 	values.SuppressHeaders = applySuppressed(values.SuppressHeaders, state.SuppressHeaders)
+	if state.Auth != nil {
+		values.Auth = applyAuthState(*state.Auth, values.Auth, false, refs)
+	}
 	previous := values.Body
 	body := model.Body{Type: state.Body.Type}
 	switch state.Body.Type {
@@ -221,6 +239,9 @@ func applyEditor(values *model.RequestValues, state editorState, refs *reference
 func applyGroup(values *model.GroupValues, state groupState, refs *references) {
 	values.Headers = fromRows(state.Headers, values.Headers, refs)
 	values.SuppressHeaders = applySuppressed(values.SuppressHeaders, state.SuppressHeaders)
+	if state.Auth != nil {
+		values.Auth = applyAuthState(*state.Auth, values.Auth, false, refs)
+	}
 }
 
 // inheritedRows returns the inherited headers with whether they are sent,
@@ -236,7 +257,7 @@ func inheritedRows(workspace *model.Workspace, inherited []model.InheritedHeader
 		rows = append(rows, inheritedRow{
 			Name:  header.Name,
 			Value: refs.display(header.Value),
-			From:  workspace.ElementName(header.From),
+			From:  sourceLabel(workspace, header.From),
 			Sent:  !isSuppressed[strings.ToLower(header.Name)],
 		})
 		shown[strings.ToLower(header.Name)] = true
@@ -248,6 +269,18 @@ func inheritedRows(workspace *model.Workspace, inherited []model.InheritedHeader
 		}
 	}
 	return rows
+}
+
+// sourceLabel names the API, group or environment an inherited header comes
+// from.
+func sourceLabel(workspace *model.Workspace, id model.ULID) string {
+	if environment, api := workspace.Environment(id); environment != nil {
+		if environment == api.BaseEnvironment {
+			return i18n.Tr("Base environment")
+		}
+		return i18n.Tr("Environment %1", environment.Name)
+	}
+	return workspace.ElementName(id)
 }
 
 // applySuppressed returns the names to suppress as edited, keeping the order

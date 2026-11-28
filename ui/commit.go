@@ -26,7 +26,8 @@ func commitValid(workspace *model.Workspace) []string {
 		commit(api.Name, api.Values.Modified(), append(headerTexts(values.Headers), authTexts(values.Auth)...), api.Values.Commit)
 		for _, environment := range api.AllEnvironments() {
 			name := i18n.Tr("%1 of the API %2", environmentLabel(api, environment), api.Name)
-			commit(name, environment.Values.Modified(), []string{environment.Values.Working().BaseURL}, environment.Values.Commit)
+			values := environment.Values.Working()
+			commit(name, environment.Values.Modified(), append([]string{values.BaseURL}, headerTexts(values.Headers)...), environment.Values.Commit)
 		}
 		walkItems(api.Items, func(item model.Item) {
 			switch typed := item.(type) {
