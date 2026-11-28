@@ -22,6 +22,9 @@ const (
 	// DefaultVaultLockMinutes is the default period of inactivity after which
 	// the vault locks (SEC-009).
 	DefaultVaultLockMinutes = 15
+	// DefaultDisplayLimitMiB is the default size above which the response
+	// view shows only the beginning of a body (RSP-023).
+	DefaultDisplayLimitMiB = 10
 
 	settingsFileName = "settings.json"
 )
@@ -38,11 +41,15 @@ type Settings struct {
 	// SecretStore is SecretStoreSystem or SecretStoreVault (SEC-004,
 	// SEC-005).
 	SecretStore string `json:"secret_store"`
+	// DisplayLimitMiB is the size in MiB above which the response view
+	// shows only the beginning of a body (RSP-023).
+	DisplayLimitMiB int `json:"display_limit_mib"`
 }
 
 // DefaultSettings returns the settings used where none are stored.
 func DefaultSettings() Settings {
-	return Settings{Appearance: AppearanceDark, VaultLockMinutes: DefaultVaultLockMinutes, SecretStore: SecretStoreSystem}
+	return Settings{Appearance: AppearanceDark, VaultLockMinutes: DefaultVaultLockMinutes, SecretStore: SecretStoreSystem,
+		DisplayLimitMiB: DefaultDisplayLimitMiB}
 }
 
 // Normalized returns the settings with invalid values replaced by their
@@ -56,6 +63,9 @@ func (settings Settings) Normalized() Settings {
 	}
 	if settings.VaultLockMinutes <= 0 {
 		settings.VaultLockMinutes = defaults.VaultLockMinutes
+	}
+	if settings.DisplayLimitMiB <= 0 {
+		settings.DisplayLimitMiB = defaults.DisplayLimitMiB
 	}
 	switch settings.SecretStore {
 	case SecretStoreSystem, SecretStoreVault:

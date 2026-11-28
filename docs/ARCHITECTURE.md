@@ -97,7 +97,7 @@ The main window follows the layout established by Insomnia and Bruno:
 
 - **Left column – workspace tree:** APIs, groups and requests. Above the tree, the environment selector of the API owning the selected request (ENV-008).
 - **Middle column – request:** method, the URL the request is sent to, send and cancel in one row; the URL takes all remaining width. The URL is shown read-only, composed from the base URL of the active environment and the request path with variables resolved and secrets masked (HTTP-002). Below it, the editable request path, then tabs for query, headers, body and authentication.
-- **Right column – response:** status, duration and size in one row; below it tabs for body, headers, metrics and effective request. The body tab holds the response view with line numbers and fold markers in its margin, the *view all* checkbox above it, shown only when the body exceeds the configured size, and below it a status line with the JSONPath at the cursor.
+- **Right column – response:** status, duration and size in one row; below it tabs for body, headers, metrics and effective request. The body tab holds the response view with line numbers and fold markers in its margin, the *view all* checkbox above it, shown only when the body exceeds the configured size, next to the *save body* button, between them and the response view the search bar with search mode, search field, *match case*, the number of matches and buttons for the previous and next match, and below the response view a status line with the JSONPath at the cursor. A body that is not text is described by its media type and size instead of the response view.
 
 The three columns are separated by splitters with an initial ratio of 2:3:3 (25 % / 37.5 % / 37.5 %), implemented through stretch factors. Splitter positions are persisted in the state file.
 
@@ -108,9 +108,9 @@ The application uses the configured widget style and never forces a specific Qt 
 | Menu | Entries |
 |---|---|
 | File | New workspace, Open workspace, Save, Close workspace, Quit |
-| Edit | Undo, Redo, Cut, Copy, Paste, Find, Preferences |
+| Edit | Undo, Redo, Cut, Copy, Paste, Find, Find next, Find previous, Preferences |
 | Workspace | New API, New group, New request, Rename, Duplicate, Delete |
-| Request | Send, Cancel |
+| Request | Send, Cancel, Save response body |
 
 The context menu of the workspace tree offers New API, New group, New request, Rename, Duplicate and Delete, depending on the selected element. The context menu of the response view offers Copy and Select all, and from M7 Create extraction. All commands have platform-conventional keyboard shortcuts (PLAT-007). Menu entries for environments, secrets, import and export are added in the milestones that introduce these functions. Folding is operated with the mouse on the fold markers: left click toggles one fold region, right click collapses or expands all fold regions of the same fold level (RSP-019 to RSP-021).
 

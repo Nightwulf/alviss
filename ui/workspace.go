@@ -124,12 +124,16 @@ func (presenter *Presenter) Command(text string) {
 		presenter.editAPI(id, received.State)
 	case "edit_group":
 		presenter.editGroup(id, received.State)
+	case "save_body":
+		presenter.saveBody(received.Path)
 	case "response_path":
 		presenter.responsePath(received.Line, received.Column)
 	case "discard_token":
 		presenter.discardToken(id)
 	case "show_preferences":
 		presenter.screen.ShowPreferences(encodeJSON(presenter.settings))
+	case "search":
+		presenter.search(received.State)
 	case "preferences":
 		presenter.applySettings(received.State)
 	case "choose_file":

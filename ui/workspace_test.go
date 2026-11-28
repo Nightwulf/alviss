@@ -43,6 +43,8 @@ type fakeScreen struct {
 	messages          []string
 	questions         []string
 	responses         []responseView
+	searches          []searchSummary
+	results           []*searchResult
 	answer            bool
 }
 
@@ -315,6 +317,12 @@ func (screen *fakeScreen) ShowRequest(request string) {
 	var decoded requestEditorView
 	json.Unmarshal([]byte(request), &decoded)
 	screen.requests = append(screen.requests, decoded)
+}
+func (screen *fakeScreen) ShowSearch(summary string, result *searchResult) {
+	var decoded searchSummary
+	json.Unmarshal([]byte(summary), &decoded)
+	screen.searches = append(screen.searches, decoded)
+	screen.results = append(screen.results, result)
 }
 func (screen *fakeScreen) SetResponsePath(path string) {
 	screen.paths = append(screen.paths, path)

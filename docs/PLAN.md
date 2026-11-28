@@ -60,7 +60,7 @@ These apply to every ticket in addition to its own criteria:
 | M5 – Secrets & authentication | Secrets are stored safely, all authentication types work. |
 | M5.5 – Foldable response view | After this milestone you can read every JSON or XML response pretty-printed in a single response view and fold it: a left click on a fold marker collapses or expands one fold region, a right click collapses or expands all fold regions of the same level. Bodies above 10 MiB show their beginning, and *view all* shows them completely. The cursor position shows its JSONPath. |
 | M6 – Extractions & chaining | Values from responses feed other requests automatically. |
-| M7 – Response view & search | Configurable size limit, binary bodies, search, extraction from the response view. |
+| M7 – Response view & search | Configurable size limit, binary bodies, JSONPath evaluator, search. |
 | M8 – HTTP completeness & persistence | TLS options, proxy, redirects, cookies, retained responses, logging. |
 | M9 – Import & export | Export, import, Insomnia and Bruno importers. |
 | M10 – Platform integration & packaging | Native look, packages for Linux and macOS. |
@@ -503,17 +503,6 @@ Order of work: T-12, T-13, T-14, T-16, T-17, T-52, T-18.
 
 ## M6 – Extractions & chaining
 
-### T-32 JSONPath evaluator
-
-- **Milestone:** M6 – Extractions & chaining
-- **Labels:** `area/ext`, `type/feature`
-- **Requirements:** EXT-002 (JSONPath part)
-- **Depends on:** T-11
-- **Description:** Implement parser and evaluator for the JSONPath profile of SPECS Appendix D.1 in package `jsonpath`, with error positions for invalid expressions.
-- **Acceptance criteria:**
-  - Filter selectors and function extensions are rejected as invalid.
-  - The RFC 9535 compliance test cases for the supported constructs pass.
-
 ### T-33 Extraction definitions
 
 - **Milestone:** M6 – Extractions & chaining
@@ -525,11 +514,32 @@ Order of work: T-12, T-13, T-14, T-16, T-17, T-52, T-18.
   - A lifetime taken from a response field is honored.
   - Sensitive values are masked wherever they are displayed.
 
+### T-38 Create extraction from the response view
+
+- **Milestone:** M6 – Extractions & chaining
+- **Labels:** `area/rsp`, `type/feature`
+- **Requirements:** RSP-028
+- **Depends on:** T-33, T-56
+- **Description:** Offer *create extraction* in the context menu of the response view on JSON bodies. Create the extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference in display form to the clipboard.
+- **Acceptance criteria:**
+  - The created extraction yields exactly the value at the cursor.
+
 Chaining (T-34, T-35, T-36) is deferred; see `TODO.md`.
 
 ---
 
 ## M7 – Response view & search
+
+### T-32 JSONPath evaluator
+
+- **Milestone:** M7 – Response view & search
+- **Labels:** `area/ext`, `type/feature`
+- **Requirements:** EXT-002 (JSONPath part)
+- **Depends on:** T-11
+- **Description:** Implement parser and evaluator for the JSONPath profile of SPECS Appendix D.1 in package `jsonpath`, with error positions for invalid expressions.
+- **Acceptance criteria:**
+  - Filter selectors and function extensions are rejected as invalid.
+  - The RFC 9535 compliance test cases for the supported constructs pass.
 
 ### T-37 Large and binary bodies
 
@@ -540,16 +550,6 @@ Chaining (T-34, T-35, T-36) is deferred; see `TODO.md`.
 - **Description:** Make the size above which the response view shows only the beginning of a body configurable in the preferences dialog (default 10 MiB), show size and media type of non-text bodies, and allow saving any body to a file.
 - **Acceptance criteria:**
   - A saved body is byte-identical to the received (decoded) body.
-
-### T-38 Create extraction from the response view
-
-- **Milestone:** M7 – Response view & search
-- **Labels:** `area/rsp`, `type/feature`
-- **Requirements:** RSP-028
-- **Depends on:** T-33, T-56
-- **Description:** Offer *create extraction* in the context menu of the response view on JSON bodies. Create the extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference in display form to the clipboard.
-- **Acceptance criteria:**
-  - The created extraction yields exactly the value at the cursor.
 
 ### T-39 Search
 

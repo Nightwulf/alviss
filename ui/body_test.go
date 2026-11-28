@@ -10,7 +10,7 @@ import (
 
 func TestResponseText(test *testing.T) {
 	test.Run("RSP-016/JSON is pretty-printed and divided into fold regions with levels", func(test *testing.T) {
-		text := newResponseText(`{"a":[{"b":1},{"c":[2]}],"d":{"e":3},"f":[]}`, languageJSON)
+		text := newResponseText(`{"a":[{"b":1},{"c":[2]}],"d":{"e":3},"f":[]}`, languageJSON, defaultDisplayLimit)
 		want := []foldRegion{{0, 15, 0}, {1, 10, 1}, {2, 4, 2}, {5, 9, 2}, {6, 8, 3}, {11, 13, 1}}
 		if len(text.folds) != len(want) {
 			test.Fatalf("folds = %v, want %v\n%s", text.folds, want, text.text)
@@ -23,7 +23,7 @@ func TestResponseText(test *testing.T) {
 	})
 
 	test.Run("RSP-016/XML is pretty-printed and divided into fold regions with levels", func(test *testing.T) {
-		text := newResponseText(`<a><b><c/></b><d>text</d><e><f><g/></f></e></a>`, languageXML)
+		text := newResponseText(`<a><b><c/></b><d>text</d><e><f><g/></f></e></a>`, languageXML, defaultDisplayLimit)
 		want := []foldRegion{{0, 10, 0}, {1, 3, 1}, {5, 9, 1}, {6, 8, 2}}
 		if len(text.folds) != len(want) {
 			test.Fatalf("folds = %v, want %v\n%s", text.folds, want, text.text)
@@ -37,7 +37,7 @@ func TestResponseText(test *testing.T) {
 
 	test.Run("RSP-017/invalid JSON and other bodies are shown unchanged without fold regions", func(test *testing.T) {
 		for body, language := range map[string]string{`{"a": [1,`: languageJSON, "<a><b": languageXML, "line one\n{\n}": languageText} {
-			text := newResponseText(body, language)
+			text := newResponseText(body, language, defaultDisplayLimit)
 			if text.text != body || len(text.folds) != 0 || text.json {
 				test.Errorf("%q: text = %q, folds = %v", body, text.text, text.folds)
 			}
@@ -45,7 +45,7 @@ func TestResponseText(test *testing.T) {
 	})
 
 	test.Run("RSP-018/a fold region is found by its first line only", func(test *testing.T) {
-		text := newResponseText(`{"a":{"b":1}}`, languageJSON)
+		text := newResponseText(`{"a":{"b":1}}`, languageJSON, defaultDisplayLimit)
 		if last, level, ok := text.FoldAt(1, false); !ok || last != 3 || level != 1 {
 			test.Errorf("FoldAt(1) = %d, %d, %v", last, level, ok)
 		}
@@ -59,9 +59,9 @@ func TestResponseText(test *testing.T) {
 
 	test.Run("RSP-023/RSP-024/only the beginning is displayed unless view all is enabled", func(test *testing.T) {
 		element := `{"id":1,"name":"element"},`
-		body := "[" + strings.Repeat(element, displayLimit/len(element)+10) + `{"id":2}]`
-		text := newResponseText(body, languageJSON)
-		if !text.Truncated() || text.Size(false) > displayLimit || text.Size(true) != int64(len(text.text)) {
+		body := "[" + strings.Repeat(element, defaultDisplayLimit/len(element)+10) + `{"id":2}]`
+		text := newResponseText(body, languageJSON, defaultDisplayLimit)
+		if !text.Truncated() || text.Size(false) > defaultDisplayLimit || text.Size(true) != int64(len(text.text)) {
 			test.Fatalf("size = %d of %d, truncated %v", text.Size(false), len(text.text), text.Truncated())
 		}
 		if text.text[text.Size(false)-1] != '\n' {
@@ -70,15 +70,15 @@ func TestResponseText(test *testing.T) {
 		if text.LineCount(false) >= text.LineCount(true) {
 			test.Errorf("lines = %d of %d", text.LineCount(false), text.LineCount(true))
 		}
-		if small := newResponseText(`{"a":1}`, languageJSON); small.Truncated() {
+		if small := newResponseText(`{"a":1}`, languageJSON, defaultDisplayLimit); small.Truncated() {
 			test.Error("a small body is truncated")
 		}
 	})
 
 	test.Run("RSP-026/a fold region reaching beyond the displayed beginning ends with it", func(test *testing.T) {
 		element := `{"id":1,"name":"element"},`
-		body := "[" + strings.Repeat(element, displayLimit/len(element)+10) + `{"id":2}]`
-		text := newResponseText(body, languageJSON)
+		body := "[" + strings.Repeat(element, defaultDisplayLimit/len(element)+10) + `{"id":2}]`
+		text := newResponseText(body, languageJSON, defaultDisplayLimit)
 		lastShown := int64(text.LineCount(false) - 1)
 		if last, level, ok := text.FoldAt(0, false); !ok || last != lastShown || level != 0 {
 			test.Errorf("FoldAt(0) without view all = %d, %d, %v, want %d", last, level, ok, lastShown)
@@ -89,7 +89,7 @@ func TestResponseText(test *testing.T) {
 	})
 
 	test.Run("RSP-015/portions end at character boundaries", func(test *testing.T) {
-		text := newResponseText("ä€😀x", languageText)
+		text := newResponseText("ä€😀x", languageText, defaultDisplayLimit)
 		var read string
 		for offset := int64(0); offset < text.Size(true); {
 			portion := text.Read(offset, 2)
@@ -108,7 +108,7 @@ func TestResponseText(test *testing.T) {
 	})
 
 	test.Run("RSP-027/the JSONPath of the innermost value at the cursor follows Appendix D.2", func(test *testing.T) {
-		text := newResponseText(`{"items":[{"id":7,"tags":["a","b"]}],"a b":{"x":null}}`, languageJSON)
+		text := newResponseText(`{"items":[{"id":7,"tags":["a","b"]}],"a b":{"x":null}}`, languageJSON, defaultDisplayLimit)
 		cases := []struct {
 			line, column int
 			want         string
@@ -129,13 +129,13 @@ func TestResponseText(test *testing.T) {
 				test.Errorf("pathAt(%d, %d) = %q, want %q\n%s", testCase.line, testCase.column, got, testCase.want, text.text)
 			}
 		}
-		if _, ok := newResponseText("<a/>", languageXML).pathAt(0, 0); ok {
+		if _, ok := newResponseText("<a/>", languageXML, defaultDisplayLimit).pathAt(0, 0); ok {
 			test.Error("an XML body has paths")
 		}
 	})
 
 	test.Run("RSP-027/columns count UTF-16 code units", func(test *testing.T) {
-		text := newResponseText(`{"😀":"x","b":1}`, languageJSON)
+		text := newResponseText(`{"😀":"x","b":1}`, languageJSON, defaultDisplayLimit)
 		if got, _ := text.pathAt(2, 3); got != "$.b" {
 			test.Errorf("pathAt = %q\n%s", got, text.text)
 		}

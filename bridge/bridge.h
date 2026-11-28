@@ -246,11 +246,16 @@ void bridge_set_sending(int sending);
 //                "response_header_bytes", "response_body_transferred_bytes",
 //                "response_body_decoded_bytes": int},
 //    "effective_request": string, "language": "json" | "xml" | "text",
-//    "notice": string, "truncated": bool, "paths": bool}
+//    "notice": string, "truncated": bool, "paths": bool, "has_body": bool,
+//    "binary": bool, "media_type": string, "body_size": int}
 // Absent keys hold their zero value. truncated tells whether the body is
 // longer than its displayed beginning, so that view all is offered; paths
-// tells whether the JSONPath at the cursor is available. view belongs to the
-// caller and is copied before the function returns.
+// tells whether the JSONPath at the cursor is available. has_body enables
+// saving the body, which the bridge requests with
+//   {"command": "save_body", "path": string}
+// binary marks a body that is not text; it is described by media_type and
+// body_size instead of being shown. view belongs to the caller and is copied
+// before the function returns.
 //
 // source references the Go response source with the displayed text and its
 // fold regions, or is 0 if the response has no body. The text stays in Go:
@@ -269,6 +274,48 @@ void bridge_show_response(const char *view, size_t view_length, uintptr_t source
 // view below it (RSP-027). path holds length bytes of UTF-8, belongs to the
 // caller and is copied. It must be called on the UI thread.
 void bridge_set_response_path(const char *path, size_t length);
+
+// bridge_show_search shows the result of a search in the response view
+// (SRCH-001 to SRCH-011). summary holds view_length bytes of JSON
+//   {"serial": int, "count": int, "total": int, "error": string,
+//    "error_offset": int, "folds": [int]}
+// where serial is the one of the search command, count the number of
+// matches in the displayed text, total the number of JSONPath results in the
+// complete body if it differs, error_offset the position of an error in
+// UTF-16 code units of the expression and folds the first lines of the fold
+// regions to expand. The bridge requests searches with
+//   {"command": "search", "state": {"mode": "text" | "regexp" | "jsonpath",
+//    "expression": string, "case_sensitive": bool, "all": bool,
+//    "serial": int}}
+// and ignores results whose serial is not the one of its latest search.
+// source, which may be 0, provides the matches through bridgeSearchSegments,
+// bridgeSearchMatch and bridgeSearchFolds; its ownership passes to the
+// bridge, which hands it back exactly once through bridgeSearchRelease. It
+// must be called on the UI thread.
+void bridge_show_search(const char *summary, size_t length, uintptr_t source);
+
+// bridge_search sets the search bar as if the user typed expression in mode
+// and searches. It exists for tests only. It must be called on the UI thread.
+void bridge_search(const char *mode, const char *expression, int case_sensitive);
+
+// bridge_search_count returns the number of matches shown, or -1 while a
+// search is running. It exists for tests only. It must be called on the UI
+// thread.
+int bridge_search_count(void);
+
+// bridge_search_status copies the text of the search status into status, at
+// most size bytes including the terminating NUL. It exists for tests only.
+// It must be called on the UI thread.
+void bridge_search_status(char *status, size_t size);
+
+// bridge_search_next moves to the next match, or the previous one if
+// backwards is set, and returns the line of the match it moved to, or -1. It
+// exists for tests only. It must be called on the UI thread.
+int bridge_search_next(int backwards);
+
+// bridge_response_render paints the response view into an image. It exists
+// for tests only. It must be called on the UI thread.
+void bridge_response_render(void);
 
 // bridge_response_set_view_all enables or disables view all, as if the user
 // toggled it. It exists for tests only. It must be called on the UI thread.
@@ -294,7 +341,7 @@ void bridge_set_appearance(const char *mode, size_t length);
 // bridge_show_preferences shows the preferences dialog and returns
 // immediately. data holds length bytes of UTF-8 encoded JSON:
 //   {"appearance": "dark" | "light" | "system", "secret_store": "system" |
-//    "vault", "vault_lock_minutes": int}
+//    "vault", "vault_lock_minutes": int, "display_limit_mib": int}
 // When the user accepts, the bridge calls bridgeCommand with
 //   {"command": "preferences", "state": settings as above}
 // The menu entry calls bridgeCommand with {"command": "show_preferences"}.
