@@ -46,6 +46,23 @@ type ResponseSource interface {
 	FoldsOfLevel(level int, all bool) []int64
 }
 
+// SearchResult provides the matches of a search in the displayed text of a
+// response body on demand (SRCH-008 to SRCH-010). Its methods are called on
+// the UI thread and must return quickly. Lines are counted from 0, columns
+// in UTF-16 code units.
+type SearchResult interface {
+	// Segments returns the parts of matches on the lines from firstLine to
+	// lastLine as quadruples of line, start column, end column and match
+	// index, sorted by line. An end column of -1 means the end of the line.
+	Segments(firstLine, lastLine int64) []int64
+	// Match returns the start and end of the match at index, or false if
+	// there is none.
+	Match(index int64) (line, column, endLine, endColumn int64, ok bool)
+	// FoldsContaining returns the first lines of the fold regions that hide
+	// the match at index.
+	FoldsContaining(index int64, all bool) []int64
+}
+
 // Handlers receive the user's actions. They are called on the UI thread and
 // must return immediately.
 type Handlers struct {
@@ -243,6 +260,17 @@ func ShowResponse(responseView string, source ResponseSource) {
 		handle = C.uintptr_t(cgo.NewHandle(source))
 	}
 	C.bridge_show_response(stringData(responseView), C.size_t(len(responseView)), handle)
+}
+
+// ShowSearch shows the result of a search in the response view, described by
+// summary as in bridge_show_search in bridge.h. result may be nil. It must be
+// called on the UI thread.
+func ShowSearch(summary string, result SearchResult) {
+	var handle C.uintptr_t
+	if result != nil {
+		handle = C.uintptr_t(cgo.NewHandle(result))
+	}
+	C.bridge_show_search(stringData(summary), C.size_t(len(summary)), handle)
 }
 
 // SetResponsePath shows the JSONPath at the cursor of the response view
@@ -457,14 +485,7 @@ func bridgeResponseFoldAt(handle C.uintptr_t, line C.int64_t, all C.int, last *C
 //
 //export bridgeResponseFoldsOfLevel
 func bridgeResponseFoldsOfLevel(handle C.uintptr_t, level C.int, all C.int, count *C.size_t) *C.int64_t {
-	lines := responseSource(handle).FoldsOfLevel(int(level), all != 0)
-	*count = C.size_t(len(lines))
-	if len(lines) == 0 {
-		return nil
-	}
-	buffer := (*C.int64_t)(C.malloc(C.size_t(len(lines)) * 8))
-	copy(unsafe.Slice((*int64)(unsafe.Pointer(buffer)), len(lines)), lines)
-	return buffer
+	return int64Buffer(responseSource(handle).FoldsOfLevel(int(level), all != 0), count)
 }
 
 // bridgeResponseRelease releases the response source referenced by handle.
@@ -474,6 +495,49 @@ func bridgeResponseFoldsOfLevel(handle C.uintptr_t, level C.int, all C.int, coun
 //
 //export bridgeResponseRelease
 func bridgeResponseRelease(handle C.uintptr_t) {
+	cgo.Handle(handle).Delete()
+}
+
+// bridgeSearchSegments returns the match segments on the lines from first to
+// last of the search result referenced by handle as array of int64
+// quadruples and stores the number of values in count. Ownership of the
+// returned buffer, allocated with malloc, passes to the bridge, which must
+// release it with free. It is called on the UI thread.
+//
+//export bridgeSearchSegments
+func bridgeSearchSegments(handle C.uintptr_t, first, last C.int64_t, count *C.size_t) *C.int64_t {
+	return int64Buffer(searchResult(handle).Segments(int64(first), int64(last)), count)
+}
+
+// bridgeSearchMatch stores the start and end of the match at index of the
+// search result referenced by handle. It returns 0 if there is none. It is
+// called on the UI thread.
+//
+//export bridgeSearchMatch
+func bridgeSearchMatch(handle C.uintptr_t, index C.int64_t, line, column, endLine, endColumn *C.int64_t) C.int {
+	startLine, startColumn, lastLine, lastColumn, ok := searchResult(handle).Match(int64(index))
+	if !ok {
+		return 0
+	}
+	*line, *column, *endLine, *endColumn = C.int64_t(startLine), C.int64_t(startColumn), C.int64_t(lastLine), C.int64_t(lastColumn)
+	return 1
+}
+
+// bridgeSearchFolds returns the first lines of the fold regions hiding the
+// match at index of the search result referenced by handle, like
+// bridgeSearchSegments. It is called on the UI thread.
+//
+//export bridgeSearchFolds
+func bridgeSearchFolds(handle C.uintptr_t, index C.int64_t, all C.int, count *C.size_t) *C.int64_t {
+	return int64Buffer(searchResult(handle).FoldsContaining(int64(index), all != 0), count)
+}
+
+// bridgeSearchRelease releases the search result referenced by handle. The
+// bridge calls it exactly once for every handle passed to bridge_show_search.
+// It is called on the UI thread.
+//
+//export bridgeSearchRelease
+func bridgeSearchRelease(handle C.uintptr_t) {
 	cgo.Handle(handle).Delete()
 }
 
@@ -542,6 +606,35 @@ func lineVisible(line int) bool {
 	return C.bridge_response_line_visible(C.int(line)) != 0
 }
 
+// searchFor sets the search bar to mode and expression and searches. It
+// must be called on the UI thread.
+func searchFor(mode, expression string, caseSensitive bool) {
+	modeText, expressionText := C.CString(mode), C.CString(expression)
+	defer C.free(unsafe.Pointer(modeText))
+	defer C.free(unsafe.Pointer(expressionText))
+	C.bridge_search(modeText, expressionText, boolValue(caseSensitive))
+}
+
+// searchState returns the number of matches shown, -1 while searching, and
+// the search status. It must be called on the UI thread.
+func searchState() (int, string) {
+	buffer := make([]byte, 256)
+	C.bridge_search_status((*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer)))
+	return int(C.bridge_search_count()), C.GoString((*C.char)(unsafe.Pointer(&buffer[0])))
+}
+
+// searchNext moves to the next or previous match and returns its line, or
+// -1. It must be called on the UI thread.
+func searchNext(backwards bool) int {
+	return int(C.bridge_search_next(boolValue(backwards)))
+}
+
+// renderResponse paints the response view into an image. It must be called
+// on the UI thread.
+func renderResponse() {
+	C.bridge_response_render()
+}
+
 // responseLoading reports whether the response view is still loading a body.
 // It must be called on the UI thread.
 func responseLoading() bool {
@@ -563,6 +656,22 @@ func appearance() ([]uint32, string) {
 
 func responseSource(handle C.uintptr_t) ResponseSource {
 	return cgo.Handle(handle).Value().(ResponseSource)
+}
+
+func searchResult(handle C.uintptr_t) SearchResult {
+	return cgo.Handle(handle).Value().(SearchResult)
+}
+
+// int64Buffer copies values into a buffer allocated with malloc, or returns
+// nil if there are none, and stores their number in count.
+func int64Buffer(values []int64, count *C.size_t) *C.int64_t {
+	*count = C.size_t(len(values))
+	if len(values) == 0 {
+		return nil
+	}
+	buffer := (*C.int64_t)(C.malloc(C.size_t(len(values)) * 8))
+	copy(unsafe.Slice((*int64)(unsafe.Pointer(buffer)), len(values)), values)
+	return buffer
 }
 
 // allocate copies data into a buffer allocated with malloc and stores its

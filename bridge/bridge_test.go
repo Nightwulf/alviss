@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -36,6 +37,13 @@ type textSource struct {
 	// folds hold the first line, the last line and the level of every fold
 	// region.
 	folds [][3]int64
+}
+
+// matchResult is a search result with fixed matches, each given as line,
+// column, end line and end column on one line.
+type matchResult struct {
+	matches [][4]int64
+	folds   []int64
 }
 
 func init() {
@@ -457,4 +465,183 @@ func runOnUIThread(task func()) {
 		close(done)
 	})
 	<-done
+}
+
+func TestSearch(test *testing.T) {
+	text := strings.Join([]string{
+		`{`,
+		`  "a": [`,
+		`    {`,
+		`      "b": 1`,
+		`    },`,
+		`    {`,
+		`      "c": [`,
+		`        2`,
+		`      ]`,
+		`    }`,
+		`  ],`,
+		`  "d": {`,
+		`    "e": 3`,
+		`  }`,
+		`}`,
+	}, "\n")
+	folds := [][3]int64{{0, 14, 0}, {1, 10, 1}, {2, 4, 2}, {5, 9, 2}, {6, 8, 3}, {11, 13, 1}}
+	var commands []string
+	runOnUIThread(func() {
+		handlers.Command = func(command string) { commands = append(commands, command) }
+	})
+	test.Cleanup(func() { runOnUIThread(func() { handlers.Command = nil }) })
+	show := func(test *testing.T) {
+		test.Helper()
+		runOnUIThread(func() {
+			showMainWindow()
+			searchFor("text", "", false)
+			ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text), folds: folds})
+		})
+		for loading := true; loading; {
+			runOnUIThread(func() { loading = responseLoading() })
+		}
+		runOnUIThread(func() {
+			clickFold(1, false)
+			clickFold(5, false)
+		})
+	}
+	// search searches and returns the serial of the search command sent.
+	search := func(test *testing.T, mode, expression string) int {
+		test.Helper()
+		commands = nil
+		runOnUIThread(func() { searchFor(mode, expression, false) })
+		if len(commands) != 1 {
+			test.Fatalf("commands = %v", commands)
+		}
+		var command struct {
+			Command string
+			State   struct {
+				Mode       string
+				Expression string
+				Serial     int
+			}
+		}
+		json.Unmarshal([]byte(commands[0]), &command)
+		if command.Command != "search" || command.State.Mode != mode || command.State.Expression != expression {
+			test.Fatalf("command = %s", commands[0])
+		}
+		return command.State.Serial
+	}
+	state := func() (int, string) {
+		var count int
+		var status string
+		runOnUIThread(func() { count, status = searchState() })
+		return count, status
+	}
+
+	test.Run("SRCH-009/matches are highlighted and the fold regions containing them expanded", func(test *testing.T) {
+		show(test)
+		serial := search(test, "text", `"c"`)
+		if count, status := state(); count != -1 || status != "Searching…" {
+			test.Errorf("while searching: %d, %q", count, status)
+		}
+		var visible bool
+		runOnUIThread(func() {
+			ShowSearch(fmt.Sprintf(`{"serial":%d,"count":1,"folds":[0,1,5]}`, serial), &matchResult{matches: [][4]int64{{6, 6, 6, 9}}})
+			renderResponse()
+			visible = lineVisible(6)
+		})
+		if !visible {
+			test.Error("line 6 stays hidden")
+		}
+		if count, status := state(); count != 1 || status != "1 match" {
+			test.Errorf("after searching: %d, %q", count, status)
+		}
+	})
+
+	test.Run("SRCH-008/navigation selects the matches in turn and expands their fold regions", func(test *testing.T) {
+		show(test)
+		serial := search(test, "text", "2")
+		result := &matchResult{matches: [][4]int64{{3, 11, 3, 12}, {7, 8, 7, 9}}, folds: []int64{1, 5}}
+		var lines []int
+		var visible bool
+		runOnUIThread(func() {
+			ShowSearch(fmt.Sprintf(`{"serial":%d,"count":2}`, serial), result)
+			lines = append(lines, searchNext(false), searchNext(false), searchNext(false), searchNext(true))
+			renderResponse()
+			visible = lineVisible(7)
+		})
+		if fmt.Sprint(lines) != "[3 7 3 7]" || !visible {
+			test.Errorf("lines = %v, line 7 visible = %v", lines, visible)
+		}
+		if _, status := state(); status != "2 of 2" {
+			test.Errorf("status = %q", status)
+		}
+	})
+
+	test.Run("SRCH-011/the total number of JSONPath results is shown", func(test *testing.T) {
+		show(test)
+		serial := search(test, "jsonpath", "$..b")
+		runOnUIThread(func() {
+			ShowSearch(fmt.Sprintf(`{"serial":%d,"count":1,"total":5}`, serial), &matchResult{matches: [][4]int64{{3, 11, 3, 12}}})
+		})
+		if _, status := state(); status != "1 match (5 in the complete body)" {
+			test.Errorf("status = %q", status)
+		}
+	})
+
+	test.Run("SRCH-004/an invalid expression is reported with its position", func(test *testing.T) {
+		show(test)
+		serial := search(test, "regexp", "a(b")
+		runOnUIThread(func() {
+			ShowSearch(fmt.Sprintf(`{"serial":%d,"error":"missing closing )","error_offset":3}`, serial), nil)
+		})
+		if count, status := state(); count != 0 || status != "Invalid at position 4: missing closing )" {
+			test.Errorf("%d, %q", count, status)
+		}
+	})
+
+	test.Run("SRCH-001/results of an earlier search are ignored", func(test *testing.T) {
+		show(test)
+		serial := search(test, "text", "x")
+		runOnUIThread(func() {
+			ShowSearch(fmt.Sprintf(`{"serial":%d,"count":4}`, serial-1), &matchResult{})
+		})
+		if count, _ := state(); count != -1 {
+			test.Errorf("count = %d", count)
+		}
+	})
+
+	test.Run("SRCH-001/a new response is searched again", func(test *testing.T) {
+		show(test)
+		search(test, "text", "x")
+		commands = nil
+		runOnUIThread(func() {
+			ShowResponse(`{"state":"ok","language":"text"}`, &textSource{text: "x", limit: 1})
+		})
+		if len(commands) != 1 || !strings.Contains(commands[0], `"search"`) {
+			test.Errorf("commands = %v", commands)
+		}
+	})
+}
+
+// Segments implements SearchResult.
+func (result *matchResult) Segments(firstLine, lastLine int64) []int64 {
+	var values []int64
+	for idx, match := range result.matches {
+		if match[0] >= firstLine && match[0] <= lastLine {
+			values = append(values, match[0], match[1], match[3], int64(idx))
+		}
+	}
+	return values
+}
+
+// Match implements SearchResult.
+func (result *matchResult) Match(index int64) (int64, int64, int64, int64, bool) {
+	if index < 0 || index >= int64(len(result.matches)) {
+		return 0, 0, 0, 0, false
+	}
+	match := result.matches[index]
+	return match[0], match[1], match[2], match[3], true
+}
+
+// FoldsContaining implements SearchResult.
+func (result *matchResult) FoldsContaining(index int64, all bool) []int64 {
+	return result.folds
 }

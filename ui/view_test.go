@@ -15,21 +15,21 @@ import (
 
 func TestBuildView(test *testing.T) {
 	test.Run("a cancelled request is shown as cancelled", func(test *testing.T) {
-		view := buildView(nil, fmt.Errorf("get: %w", context.Canceled), failingDecoder)
+		view := buildView(nil, fmt.Errorf("get: %w", context.Canceled), failingDecoder, defaultDisplayLimit)
 		if view.State != stateCancelled {
 			test.Errorf("state = %q, want %q", view.State, stateCancelled)
 		}
 	})
 
 	test.Run("a timed out request is shown as error", func(test *testing.T) {
-		view := buildView(nil, fmt.Errorf("get: %w", context.DeadlineExceeded), failingDecoder)
+		view := buildView(nil, fmt.Errorf("get: %w", context.DeadlineExceeded), failingDecoder, defaultDisplayLimit)
 		if view.State != stateError || view.Error == "" {
 			test.Errorf("state = %q, error = %q, want an error", view.State, view.Error)
 		}
 	})
 
 	test.Run("a failed request shows the cause", func(test *testing.T) {
-		view := buildView(nil, errors.New("connection refused"), failingDecoder)
+		view := buildView(nil, errors.New("connection refused"), failingDecoder, defaultDisplayLimit)
 		if view.State != stateError || view.Error != "The request failed: connection refused" {
 			test.Errorf("state = %q, error = %q", view.State, view.Error)
 		}
@@ -44,7 +44,7 @@ func TestBuildView(test *testing.T) {
 			Decoded:    true,
 			Metrics:    transport.Metrics{Total: 1500 * time.Microsecond, Reused: true, RequestBodySize: 7},
 		}
-		view := buildView(response, nil, failingDecoder)
+		view := buildView(response, nil, failingDecoder, defaultDisplayLimit)
 		if view.State != stateOK || view.Status != 201 || view.Reason != "Created" {
 			test.Errorf("state = %q, status = %d %q", view.State, view.Status, view.Reason)
 		}
@@ -66,7 +66,7 @@ func TestBuildView(test *testing.T) {
 			Headers:    http.Header{"Content-Encoding": {"br"}},
 			Body:       []byte("opaque"),
 		}
-		view := buildView(response, nil, failingDecoder)
+		view := buildView(response, nil, failingDecoder, defaultDisplayLimit)
 		if view.Notice == "" || view.Body != "opaque" {
 			test.Errorf("notice = %q, body = %q", view.Notice, view.Body)
 		}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 
 	"nightwulf.org/alviss/auth"
 	"nightwulf.org/alviss/bridge"
@@ -24,6 +25,7 @@ type screen interface {
 	SetSending(sending bool)
 	ShowResponse(view responseView, encodedView string)
 	SetResponsePath(path string)
+	ShowSearch(summary string, result *searchResult)
 	SetWorkspace(snapshot string)
 	ShowRequest(request string)
 	SetComposedURL(address string)
@@ -65,6 +67,7 @@ type Presenter struct {
 	// shown is the text of the response shown; shownGeneration changes with
 	// every response and pathRequest with every request for a path.
 	shown           *responseText
+	shownBody       []byte
 	shownGeneration int
 	pathRequest     int
 
@@ -208,6 +211,7 @@ func (presenter *Presenter) send(ctx context.Context, workspace *model.Workspace
 		presenter.finish(view, encodeView(view))
 		return
 	}
+	limit := presenter.settings.DisplayLimitMiB << 20
 	masked := append(fetched.used, prepared.Sensitive...)
 	key := auth.TokenKey{API: api.ID, Environment: refs.Environment.ID}
 	go func() {
@@ -217,10 +221,10 @@ func (presenter *Presenter) send(ctx context.Context, workspace *model.Workspace
 		var failedToken *auth.TokenError
 		if errors.As(err, &failedToken) {
 			// The response of the token endpoint is shown (AUTH-011).
-			view = buildView(failedToken.Response, nil, bridge.DecodeText)
+			view = buildView(failedToken.Response, nil, bridge.DecodeText, limit)
 			view.State, view.Error = stateError, failedToken.Error()
 		} else {
-			view = buildView(response, err, bridge.DecodeText)
+			view = buildView(response, err, bridge.DecodeText, limit)
 		}
 		view.EffectiveRequest = maskSecrets(view.EffectiveRequest, masked, prepared.Replacements)
 		view.Error = maskSecrets(view.Error, masked, prepared.Replacements)
@@ -234,8 +238,45 @@ func (presenter *Presenter) finish(view responseView, encodedView string) {
 	presenter.cancel = nil
 	presenter.screen.SetSending(false)
 	presenter.shown = view.text
+	presenter.shownBody = view.received
 	presenter.shownGeneration++
 	presenter.screen.ShowResponse(view, encodedView)
+}
+
+// saveBody writes the body of the shown response as received, after content
+// decoding, to path in a goroutine (RSP-014).
+func (presenter *Presenter) saveBody(path string) {
+	body := presenter.shownBody
+	if body == nil || path == "" {
+		return
+	}
+	go func() {
+		if err := os.WriteFile(path, body, 0o644); err != nil {
+			presenter.screen.Dispatch(func() {
+				presenter.screen.ShowMessage(i18n.Tr("The body cannot be saved: %1", err))
+			})
+		}
+	}()
+}
+
+// search searches the shown response in a goroutine (SRCH-001 to
+// SRCH-011). The bridge ignores results of searches it no longer waits for.
+func (presenter *Presenter) search(state json.RawMessage) {
+	var query searchQuery
+	if err := json.Unmarshal(state, &query); err != nil {
+		return
+	}
+	text := presenter.shown
+	if text == nil || query.Expression == "" {
+		presenter.screen.ShowSearch(encodeJSON(searchSummary{Serial: query.Serial}), nil)
+		return
+	}
+	go func() {
+		result, summary := text.search(query)
+		presenter.screen.Dispatch(func() {
+			presenter.screen.ShowSearch(encodeJSON(summary), result)
+		})
+	}()
 }
 
 // responsePath computes the JSONPath of the innermost value at a position of
@@ -298,6 +339,15 @@ func (bridgeScreen) ShowResponse(view responseView, encodedView string) {
 }
 
 func (bridgeScreen) SetResponsePath(path string) { bridge.SetResponsePath(path) }
+
+// ShowSearch shows a search result, whose JSON description is summary.
+func (bridgeScreen) ShowSearch(summary string, result *searchResult) {
+	var source bridge.SearchResult
+	if result != nil {
+		source = result
+	}
+	bridge.ShowSearch(summary, source)
+}
 
 // encodeJSON encodes a view for the bridge. Views are plain data whose
 // encoding cannot fail.

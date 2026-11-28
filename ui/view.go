@@ -8,6 +8,7 @@ import (
 	"mime"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/transport"
@@ -42,10 +43,19 @@ type responseView struct {
 	// Paths reports whether the JSONPath at the cursor is available
 	// (RSP-027).
 	Paths bool `json:"paths,omitempty"`
+	// HasBody reports whether there is a body to save (RSP-014). Binary
+	// reports a body that is not text, which is described by its media type
+	// and size instead of being displayed (RSP-009).
+	HasBody   bool   `json:"has_body,omitempty"`
+	Binary    bool   `json:"binary,omitempty"`
+	MediaType string `json:"media_type,omitempty"`
+	BodySize  int    `json:"body_size,omitempty"`
 
-	// Body is the decoded body, text the body as displayed.
-	Body string        `json:"-"`
-	text *responseText `json:"-"`
+	// Body is the decoded body as text, text the body as displayed and
+	// received the body as received, after content decoding.
+	Body     string        `json:"-"`
+	text     *responseText `json:"-"`
+	received []byte        `json:"-"`
 }
 
 type viewHeader struct {
@@ -72,8 +82,9 @@ type viewMetrics struct {
 // reports false if the character set is unknown.
 type textDecoder func(charset string, data []byte) (string, bool)
 
-// buildView prepares the result of a request for the response view.
-func buildView(response *transport.Response, err error, decode textDecoder) responseView {
+// buildView prepares the result of a request for the response view. Text
+// bodies above limit bytes are displayed shortened (RSP-023).
+func buildView(response *transport.Response, err error, decode textDecoder, limit int) responseView {
 	switch {
 	case errors.Is(err, context.Canceled):
 		return responseView{State: stateCancelled}
@@ -95,12 +106,22 @@ func buildView(response *transport.Response, err error, decode textDecoder) resp
 		view.Notice = i18n.Tr("The content encoding %1 could not be decoded. The body is shown as transferred.",
 			strings.Join(response.Headers.Values("Content-Encoding"), ", "))
 	}
+	view.received, view.HasBody, view.BodySize = response.Body, len(response.Body) > 0, len(response.Body)
+	mediaType, parameters, _ := mime.ParseMediaType(response.Headers.Get("Content-Type"))
+	if view.HasBody && !isText(mediaType, parameters, response.Body) {
+		view.Binary = true
+		view.MediaType = mediaType
+		if view.MediaType == "" {
+			view.MediaType = "application/octet-stream"
+		}
+		return view
+	}
 	var notice string
 	view.Body, view.Language, notice = decodeBody(response.Body, response.Headers.Get("Content-Type"), decode)
 	if notice != "" {
 		view.Notice = strings.TrimSpace(view.Notice + " " + notice)
 	}
-	view.text = newResponseText(view.Body, view.Language)
+	view.text = newResponseText(view.Body, view.Language, limit)
 	if view.text != nil {
 		view.Truncated, view.Paths = view.text.Truncated(), view.text.json
 	}
@@ -126,6 +147,21 @@ func decodeBody(body []byte, contentType string, decode textDecoder) (text, lang
 	}
 	return strings.ToValidUTF8(string(body), "�"), language,
 		i18n.Tr("The charset %1 is not supported. The body is shown as UTF-8.", parameters["charset"])
+}
+
+// isText reports whether a body of mediaType is text and can be displayed
+// (RSP-009). Text media types, JSON and XML and bodies declaring a charset are
+// text; a body without media type is text if it is valid UTF-8 without NUL
+// bytes.
+func isText(mediaType string, parameters map[string]string, body []byte) bool {
+	switch mediaType {
+	case "application/javascript", "application/ecmascript", "application/x-www-form-urlencoded",
+		"application/yaml", "application/x-yaml", "application/x-ndjson", "application/graphql":
+		return true
+	case "":
+		return utf8.Valid(body) && !bytes.Contains(body, []byte{0})
+	}
+	return strings.HasPrefix(mediaType, "text/") || languageOf(mediaType) != languageText || parameters["charset"] != ""
 }
 
 func languageOf(mediaType string) string {

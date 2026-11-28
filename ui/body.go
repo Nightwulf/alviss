@@ -9,10 +9,10 @@ import (
 	"nightwulf.org/alviss/jsonpath"
 )
 
-// displayLimit is the size of the displayed text above which the response
-// view shows only its beginning, unless view all is enabled (RSP-023). T-37
-// makes it configurable.
-const displayLimit = 10 << 20
+// defaultDisplayLimit is the default size of the displayed text above which
+// the response view shows only its beginning, unless view all is enabled
+// (RSP-023).
+const defaultDisplayLimit = 10 << 20
 
 // foldRegion is a fold region of the displayed text: its first and last line,
 // counted from 0, and its fold level, 0 for the outermost region.
@@ -43,9 +43,10 @@ type responseText struct {
 
 // newResponseText prepares the decoded body of the language for display:
 // JSON and XML are pretty-printed and divided into fold regions, other bodies
-// and invalid JSON or XML stay unchanged (RSP-016, RSP-017). It returns nil
+// and invalid JSON or XML stay unchanged (RSP-016, RSP-017). Without view
+// all, the displayed text is limited to limit bytes (RSP-023). It returns nil
 // for an empty body.
-func newResponseText(body, language string) *responseText {
+func newResponseText(body, language string, limit int) *responseText {
 	if body == "" {
 		return nil
 	}
@@ -64,7 +65,7 @@ func newResponseText(body, language string) *responseText {
 	if text.json {
 		text.folds = jsonFolds(text.text, text.lineStarts)
 	}
-	text.limit = cut(text.text, displayLimit)
+	text.limit = cut(text.text, limit)
 	return text
 }
 

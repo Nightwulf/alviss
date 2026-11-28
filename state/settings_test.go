@@ -14,7 +14,7 @@ func TestSettings(test *testing.T) {
 		if loaded, err := LoadSettings(); err != nil || loaded != DefaultSettings() {
 			test.Fatalf("LoadSettings() without file = %+v, %v", loaded, err)
 		}
-		saved := Settings{Appearance: AppearanceSystem, VaultLockMinutes: 5, SecretStore: SecretStoreVault}
+		saved := Settings{Appearance: AppearanceSystem, VaultLockMinutes: 5, SecretStore: SecretStoreVault, DisplayLimitMiB: 20}
 		if err := SaveSettings(saved); err != nil {
 			test.Fatal(err)
 		}
@@ -26,14 +26,15 @@ func TestSettings(test *testing.T) {
 		}
 	})
 
-	test.Run("PLAT-008/the default appearance is dark", func(test *testing.T) {
-		if defaults := DefaultSettings(); defaults.Appearance != AppearanceDark || defaults.VaultLockMinutes != 15 || defaults.SecretStore != SecretStoreSystem {
+	test.Run("PLAT-008/RSP-023/the default appearance is dark and the display limit 10 MiB", func(test *testing.T) {
+		if defaults := DefaultSettings(); defaults.Appearance != AppearanceDark || defaults.VaultLockMinutes != 15 || defaults.SecretStore != SecretStoreSystem ||
+			defaults.DisplayLimitMiB != 10 {
 			test.Errorf("defaults = %+v", defaults)
 		}
 	})
 
 	test.Run("invalid values take their defaults", func(test *testing.T) {
-		normalized := Settings{Appearance: "purple", VaultLockMinutes: -1, SecretStore: "cloud"}.Normalized()
+		normalized := Settings{Appearance: "purple", VaultLockMinutes: -1, SecretStore: "cloud", DisplayLimitMiB: -3}.Normalized()
 		if normalized != DefaultSettings() {
 			test.Errorf("Normalized() = %+v", normalized)
 		}

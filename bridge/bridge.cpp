@@ -20,6 +20,7 @@
 #include <QHeaderView>
 #include <QHelpEvent>
 #include <QInputDialog>
+#include <QInputMethodEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -64,6 +65,7 @@
 #include <QTextLayout>
 #include <QThread>
 #include <QTimer>
+#include <QToolButton>
 #include <QToolTip>
 #include <QTreeView>
 #include <QVBoxLayout>
@@ -663,6 +665,7 @@ public:
 
     ~ResponseView() override {
         release();
+        releaseSearch();
     }
 
     // show shows the text of source, which may be 0, all fold regions
@@ -678,6 +681,7 @@ public:
     // load loads the displayed text again, completely if all holds (RSP-024).
     void load(bool all) {
         ++generation;
+        releaseSearch();
         viewAll = all;
         collapsed.clear();
         foldsReady = false;
@@ -806,6 +810,67 @@ public:
         }
     }
 
+    // setSearch highlights the matches of source, which may be 0, and expands
+    // the fold regions starting at the lines of folds (SRCH-009, SRCH-010).
+    // Ownership of source passes to the view, which releases the previous
+    // one.
+    void setSearch(uintptr_t source, const std::vector<int> &folds) {
+        releaseSearch();
+        searchHandle = source;
+        bool expanded = false;
+        for (const int first : folds) {
+            int last = 0;
+            int level = 0;
+            if (isCollapsed(first) && foldAt(first, &last, &level)) {
+                expandRegion(first, last);
+                expanded = true;
+            }
+        }
+        if (expanded) {
+            refresh();
+        }
+        viewport()->update();
+    }
+
+    // goToMatch selects the match at index, expanding the fold regions that
+    // hide it, and returns its line, or -1 if there is none. A match not yet
+    // loaded is selected once loading finished.
+    int goToMatch(int index) {
+        pendingMatch = -1;
+        int64_t line = 0;
+        int64_t column = 0;
+        int64_t endLine = 0;
+        int64_t endColumn = 0;
+        if (searchHandle == 0 || bridgeSearchMatch(searchHandle, index, &line, &column, &endLine, &endColumn) == 0) {
+            return -1;
+        }
+        currentMatch = index;
+        if (endLine >= document()->blockCount() && loading) {
+            pendingMatch = index;
+            viewport()->update();
+            return static_cast<int>(line);
+        }
+        size_t count = 0;
+        int64_t *folds = bridgeSearchFolds(searchHandle, index, viewAll ? 1 : 0, &count);
+        for (size_t idx = 0; idx < count; ++idx) {
+            int last = 0;
+            int level = 0;
+            const int first = static_cast<int>(folds[idx]);
+            if (isCollapsed(first) && foldAt(first, &last, &level)) {
+                expandRegion(first, last);
+            }
+        }
+        std::free(folds);
+        refresh();
+        QTextCursor cursor(document());
+        cursor.setPosition(positionAt(static_cast<int>(line), static_cast<int>(column)));
+        cursor.setPosition(positionAt(static_cast<int>(endLine), static_cast<int>(endColumn)), QTextCursor::KeepAnchor);
+        setTextCursor(cursor);
+        centerCursor();
+        viewport()->update();
+        return static_cast<int>(line);
+    }
+
     // lineAt returns the line shown at the vertical position y of the
     // viewport.
     int lineAt(int y) const {
@@ -813,6 +878,58 @@ public:
     }
 
 protected:
+    // paintEvent paints the text and then the matches of the search on the
+    // visible lines over it, so that only those are asked for.
+    void paintEvent(QPaintEvent *event) override {
+        QPlainTextEdit::paintEvent(event);
+        if (searchHandle == 0) {
+            return;
+        }
+        QTextBlock block = firstVisibleBlock();
+        if (!block.isValid()) {
+            return;
+        }
+        const QPointF offset = contentOffset();
+        const int height = viewport()->height();
+        QTextBlock last = block;
+        while (last.next().isValid() && blockBoundingGeometry(last.next()).translated(offset).top() <= height) {
+            last = last.next();
+        }
+        size_t count = 0;
+        int64_t *segments = bridgeSearchSegments(searchHandle, block.blockNumber(), last.blockNumber(), &count);
+        QPainter painter(viewport());
+        QColor color = darkPalette() ? QColor(0xe0, 0xc0, 0x40) : QColor(0xff, 0xd0, 0x00);
+        color.setAlpha(110);
+        QColor current = darkPalette() ? QColor(0xff, 0x80, 0x20) : QColor(0xff, 0x8c, 0x00);
+        current.setAlpha(150);
+        for (size_t idx = 0; idx + 3 < count; idx += 4) {
+            while (block.isValid() && block.blockNumber() < segments[idx]) {
+                block = block.next();
+            }
+            if (!block.isValid() || !block.isVisible() || block.layout() == nullptr) {
+                continue;
+            }
+            const int length = block.length() - 1;
+            const int start = static_cast<int>(qMin<int64_t>(segments[idx + 1], length));
+            const int end = segments[idx + 2] < 0 ? length : static_cast<int>(qMin<int64_t>(segments[idx + 2], length));
+            const QRectF bounds = blockBoundingGeometry(block).translated(offset);
+            const QTextLayout *layout = block.layout();
+            for (int number = 0; number < layout->lineCount(); ++number) {
+                const QTextLine textLine = layout->lineAt(number);
+                const int from = qMax(start, textLine.textStart());
+                const int to = qMin(end, textLine.textStart() + textLine.textLength());
+                if (from >= to && !(start == end && from == to)) {
+                    continue;
+                }
+                const qreal left = textLine.cursorToX(from);
+                const qreal right = from < to ? textLine.cursorToX(to) : left + 2;
+                const QRectF area(bounds.left() + left, bounds.top() + textLine.y(), right - left, textLine.height());
+                painter.fillRect(area, segments[idx + 3] == currentMatch ? current : color);
+            }
+        }
+        std::free(segments);
+    }
+
     void resizeEvent(QResizeEvent *event) override {
         QPlainTextEdit::resizeEvent(event);
         const QRect area = contentsRect();
@@ -820,6 +937,26 @@ protected:
     }
 
 private:
+    // positionAt returns the document position of a column of a line,
+    // limited to the line.
+    int positionAt(int line, int column) const {
+        const QTextBlock block = document()->findBlockByNumber(line);
+        if (!block.isValid()) {
+            return document()->characterCount() - 1;
+        }
+        return block.position() + qBound(0, column, block.length() - 1);
+    }
+
+    void releaseSearch() {
+        if (searchHandle != 0) {
+            bridgeSearchRelease(searchHandle);
+            searchHandle = 0;
+        }
+        currentMatch = -1;
+        pendingMatch = -1;
+        viewport()->update();
+    }
+
     void release() {
         ++generation;
         if (handle != 0) {
@@ -870,6 +1007,9 @@ private:
         loading = false;
         foldsReady = true;
         margin->update();
+        if (pendingMatch >= 0) {
+            goToMatch(pendingMatch);
+        }
     }
 
     // replaceDocument shows a new, empty document. A large old document would
@@ -979,6 +1119,11 @@ private:
     qint64 chunkSize = initialChunkSize;
     // collapsed holds the first lines of the collapsed fold regions.
     std::unordered_set<int> collapsed;
+    // searchHandle references the search result shown, currentMatch the
+    // selected match and pendingMatch a match to select once loaded.
+    uintptr_t searchHandle = 0;
+    int currentMatch = -1;
+    int pendingMatch = -1;
 };
 
 FoldMargin::FoldMargin(ResponseView *view) : QWidget(view), view(view) {}
@@ -1013,6 +1158,7 @@ struct Actions {
     QAction *newEnvironment = nullptr;
     QAction *send = nullptr;
     QAction *cancel = nullptr;
+    QAction *saveBody = nullptr;
 };
 
 class AuthEditor;
@@ -1092,12 +1238,32 @@ struct Views {
     // viewAll shows the complete body; it is shown only for a body longer
     // than the displayed beginning (RSP-023 to RSP-025).
     QCheckBox *viewAll = nullptr;
+    // saveBody saves the received body (RSP-014); binaryBody describes a
+    // body that is not text instead of the response view (RSP-009).
+    QPushButton *saveBody = nullptr;
+    QLabel *binaryBody = nullptr;
+    bool hasBody = false;
     ResponseView *responseView = nullptr;
     // responsePath shows the JSONPath at the cursor where paths is set
     // (RSP-027); pathTimer delays asking Go while the cursor moves.
     QLineEdit *responsePath = nullptr;
     QTimer *pathTimer = nullptr;
     bool paths = false;
+    // The search bar (SRCH-001 to SRCH-011). searchSerial counts the
+    // searches, searchCount is the number of matches or -1 while searching,
+    // searchTotal the number of JSONPath results in the complete body if it
+    // differs, searchCurrent the selected match.
+    QComboBox *searchMode = nullptr;
+    QLineEdit *searchField = nullptr;
+    QCheckBox *matchCase = nullptr;
+    QLabel *searchStatus = nullptr;
+    QToolButton *previousMatch = nullptr;
+    QToolButton *nextMatch = nullptr;
+    QTimer *searchTimer = nullptr;
+    int searchSerial = 0;
+    int searchCount = 0;
+    int searchTotal = 0;
+    int searchCurrent = -1;
     QTableWidget *responseHeaders = nullptr;
     QTableWidget *metrics = nullptr;
     QPlainTextEdit *effectiveRequest = nullptr;
@@ -1184,6 +1350,7 @@ void updateActions() {
     actions.newEnvironment->setEnabled(writable && !views.environmentAPI.isEmpty());
     actions.send->setEnabled(views.requestLoaded && !views.sending);
     actions.cancel->setEnabled(views.sending);
+    actions.saveBody->setEnabled(views.hasBody);
 }
 
 // confirmDiscard asks how to handle unsaved changes before the workspace is
@@ -2292,6 +2459,147 @@ QTableWidget *createReadOnlyTable(const QStringList &labels) {
     return table;
 }
 
+// markSearchError underlines the character of the search field at offset,
+// or removes the mark if offset is negative (SRCH-004).
+void markSearchError(int offset) {
+    QList<QInputMethodEvent::Attribute> attributes;
+    if (offset >= 0 && !views.searchField->text().isEmpty()) {
+        const int position = qMin(offset, static_cast<int>(views.searchField->text().length()) - 1);
+        QTextCharFormat format;
+        format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+        format.setUnderlineColor(QColor(0xe0, 0x30, 0x30));
+        format.setBackground(QColor(0xe0, 0x30, 0x30, 80));
+        attributes.append(QInputMethodEvent::Attribute(QInputMethodEvent::TextFormat, position - views.searchField->cursorPosition(), 1, format));
+    }
+    QInputMethodEvent event(QString(), attributes);
+    QCoreApplication::sendEvent(views.searchField, &event);
+}
+
+// updateSearchStatus shows the number of matches and the selected one
+// (SRCH-008, SRCH-011).
+void updateSearchStatus() {
+    QString status;
+    if (views.searchCount < 0) {
+        status = QCoreApplication::translate("Search", "Searching…");
+    } else if (views.searchField->text().isEmpty()) {
+        status.clear();
+    } else if (views.searchCount == 0) {
+        status = QCoreApplication::translate("Search", "No matches");
+    } else if (views.searchCurrent < 0) {
+        status = views.searchCount == 1 ? QCoreApplication::translate("Search", "1 match")
+                                         : QCoreApplication::translate("Search", "%1 matches").arg(views.searchCount);
+    } else {
+        status = QCoreApplication::translate("Search", "%1 of %2").arg(views.searchCurrent + 1).arg(views.searchCount);
+    }
+    if (views.searchCount >= 0 && views.searchTotal > 0) {
+        status += QCoreApplication::translate("Search", " (%1 in the complete body)").arg(views.searchTotal);
+    }
+    views.searchStatus->setText(status);
+    views.previousMatch->setEnabled(views.searchCount > 0);
+    views.nextMatch->setEnabled(views.searchCount > 0);
+}
+
+// startSearch searches the shown response with the state of the search bar,
+// or removes the highlighting if the search field is empty.
+void startSearch() {
+    views.searchTimer->stop();
+    ++views.searchSerial;
+    views.searchCurrent = -1;
+    views.searchTotal = 0;
+    views.searchField->setToolTip(QString());
+    markSearchError(-1);
+    views.responseView->setSearch(0, {});
+    const QString mode = views.searchMode->currentData().toString();
+    views.matchCase->setEnabled(mode == QLatin1String("text"));
+    if (views.searchField->text().isEmpty()) {
+        views.searchCount = 0;
+        updateSearchStatus();
+        return;
+    }
+    views.searchCount = -1;
+    updateSearchStatus();
+    sendCommand({{"command", "search"},
+                 {"state", QJsonObject{{"mode", mode},
+                                       {"expression", views.searchField->text()},
+                                       {"case_sensitive", views.matchCase->isChecked()},
+                                       {"all", views.viewAll->isChecked()},
+                                       {"serial", views.searchSerial}}}});
+}
+
+// moveToMatch selects the next match, or the previous one if backwards is
+// set, and returns its line, or -1 (SRCH-008).
+int moveToMatch(bool backwards) {
+    if (views.searchCount <= 0) {
+        return -1;
+    }
+    if (views.searchCurrent < 0) {
+        views.searchCurrent = backwards ? views.searchCount - 1 : 0;
+    } else {
+        views.searchCurrent = (views.searchCurrent + (backwards ? views.searchCount - 1 : 1)) % views.searchCount;
+    }
+    updateSearchStatus();
+    return views.responseView->goToMatch(views.searchCurrent);
+}
+
+QHBoxLayout *createSearchBar(QWidget *parent) {
+    views.searchMode = new QComboBox();
+    views.searchMode->addItem(QCoreApplication::translate("Search", "Text"), QStringLiteral("text"));
+    views.searchMode->addItem(QCoreApplication::translate("Search", "Regex"), QStringLiteral("regexp"));
+    views.searchMode->addItem(QCoreApplication::translate("Search", "JSONPath"), QStringLiteral("jsonpath"));
+    views.searchMode->setToolTip(QCoreApplication::translate("Search", "Search mode"));
+    views.searchField = new QLineEdit();
+    views.searchField->setPlaceholderText(QCoreApplication::translate("Search", "Search the body"));
+    views.searchField->setClearButtonEnabled(true);
+    views.searchField->setMinimumWidth(60);
+    views.matchCase = new QCheckBox(QCoreApplication::translate("Search", "Aa"));
+    views.matchCase->setToolTip(QCoreApplication::translate("Search", "Match case"));
+    views.searchStatus = new QLabel();
+    views.previousMatch = new QToolButton();
+    views.previousMatch->setArrowType(Qt::UpArrow);
+    views.previousMatch->setToolTip(QCoreApplication::translate("Search", "Previous match"));
+    views.nextMatch = new QToolButton();
+    views.nextMatch->setArrowType(Qt::DownArrow);
+    views.nextMatch->setToolTip(QCoreApplication::translate("Search", "Next match"));
+    views.searchTimer = new QTimer(parent);
+    views.searchTimer->setSingleShot(true);
+    views.searchTimer->setInterval(250);
+    auto *bar = new QHBoxLayout();
+    bar->addWidget(views.searchMode);
+    bar->addWidget(views.searchField, 1);
+    bar->addWidget(views.matchCase);
+    bar->addWidget(views.searchStatus);
+    bar->addWidget(views.previousMatch);
+    bar->addWidget(views.nextMatch);
+    QObject::connect(views.searchField, &QLineEdit::textChanged, parent, []() { views.searchTimer->start(); });
+    QObject::connect(views.searchTimer, &QTimer::timeout, parent, startSearch);
+    QObject::connect(views.searchMode, &QComboBox::currentIndexChanged, parent, startSearch);
+    QObject::connect(views.matchCase, &QCheckBox::toggled, parent, startSearch);
+    QObject::connect(views.searchField, &QLineEdit::returnPressed, parent, []() {
+        if (views.searchTimer->isActive()) {
+            startSearch();
+            return;
+        }
+        moveToMatch(QApplication::keyboardModifiers().testFlag(Qt::ShiftModifier));
+    });
+    QObject::connect(views.previousMatch, &QToolButton::clicked, parent, []() { moveToMatch(true); });
+    QObject::connect(views.nextMatch, &QToolButton::clicked, parent, []() { moveToMatch(false); });
+    updateSearchStatus();
+    return bar;
+}
+
+// saveResponseBody asks for a file and lets Go save the received body there
+// (RSP-014).
+void saveResponseBody() {
+    if (!views.hasBody) {
+        return;
+    }
+    const QString path = QFileDialog::getSaveFileName(mainWindow, QCoreApplication::translate("ResponseView", "Save body"), QString(), QString(),
+                                                      nullptr, QFileDialog::DontUseNativeDialog);
+    if (!path.isEmpty()) {
+        sendCommand({{"command", "save_body"}, {"path", path}});
+    }
+}
+
 QWidget *createResponseView() {
     auto *view = new QWidget();
     auto *layout = new QVBoxLayout(view);
@@ -2320,13 +2628,29 @@ QWidget *createResponseView() {
     views.responsePath->setReadOnly(true);
     views.responsePath->setPlaceholderText(QCoreApplication::translate("ResponseView", "Place the cursor on a value to see its JSONPath"));
     views.responsePath->hide();
-    bodyLayout->addWidget(views.viewAll);
+    views.saveBody = new QPushButton(QCoreApplication::translate("ResponseView", "Save body…"));
+    views.saveBody->setEnabled(false);
+    views.binaryBody = new QLabel();
+    views.binaryBody->setWordWrap(true);
+    views.binaryBody->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    views.binaryBody->hide();
+    auto *bodyActions = new QHBoxLayout();
+    bodyActions->addWidget(views.viewAll);
+    bodyActions->addStretch();
+    bodyActions->addWidget(views.saveBody);
+    bodyLayout->addLayout(bodyActions);
+    bodyLayout->addLayout(createSearchBar(view));
+    bodyLayout->addWidget(views.binaryBody);
     bodyLayout->addWidget(views.responseView, 1);
     bodyLayout->addWidget(views.responsePath);
     views.pathTimer = new QTimer(view);
     views.pathTimer->setSingleShot(true);
     views.pathTimer->setInterval(150);
-    QObject::connect(views.viewAll, &QCheckBox::toggled, view, [](bool all) { views.responseView->load(all); });
+    QObject::connect(views.viewAll, &QCheckBox::toggled, view, [](bool all) {
+        views.responseView->load(all);
+        startSearch();
+    });
+    QObject::connect(views.saveBody, &QPushButton::clicked, view, saveResponseBody);
     QObject::connect(views.responseView, &QPlainTextEdit::cursorPositionChanged, view, []() {
         if (views.paths) {
             views.pathTimer->start();
@@ -2597,6 +2921,13 @@ void createMenus(QMainWindow *window) {
     addAction(edit, QCoreApplication::translate("Menu", "&Copy"), QKeySequence::keyBindings(QKeySequence::Copy), []() { invokeOnFocus("copy"); });
     addAction(edit, QCoreApplication::translate("Menu", "&Paste"), QKeySequence::keyBindings(QKeySequence::Paste), []() { invokeOnFocus("paste"); });
     edit->addSeparator();
+    addAction(edit, QCoreApplication::translate("Menu", "&Find…"), QKeySequence::keyBindings(QKeySequence::Find), []() {
+        views.searchField->setFocus(Qt::ShortcutFocusReason);
+        views.searchField->selectAll();
+    });
+    addAction(edit, QCoreApplication::translate("Menu", "Find &next"), QKeySequence::keyBindings(QKeySequence::FindNext), []() { moveToMatch(false); });
+    addAction(edit, QCoreApplication::translate("Menu", "Find pre&vious"), QKeySequence::keyBindings(QKeySequence::FindPrevious), []() { moveToMatch(true); });
+    edit->addSeparator();
     QAction *preferences = addAction(edit, QCoreApplication::translate("Menu", "Pre&ferences…"), QKeySequence::keyBindings(QKeySequence::Preferences),
                                      []() { sendCommand({{"command", "show_preferences"}}); });
     preferences->setMenuRole(QAction::PreferencesRole);
@@ -2652,6 +2983,9 @@ void createMenus(QMainWindow *window) {
     actions.send = addAction(request, QCoreApplication::translate("Menu", "&Send"), {QKeySequence(Qt::CTRL | Qt::Key_Return)}, requestSend);
     actions.cancel = addAction(request, QCoreApplication::translate("Menu", "&Cancel"), {QKeySequence(Qt::Key_Escape)},
                                []() { bridgeCancelRequested(); });
+    request->addSeparator();
+    actions.saveBody = addAction(request, QCoreApplication::translate("Menu", "Save response &body…"), QKeySequence::keyBindings(QKeySequence::SaveAs),
+                                 saveResponseBody);
     updateActions();
 }
 
@@ -2739,6 +3073,12 @@ void bridge_show_preferences(const char *data, size_t length) {
     store->addItem(QCoreApplication::translate("Preferences", "Vault next to the workspace file"), QStringLiteral("vault"));
     store->setCurrentIndex(qMax(0, store->findData(settings[QStringLiteral("secret_store")].toString())));
     form->addRow(QCoreApplication::translate("Preferences", "Secret values:"), store);
+    auto *limit = new QSpinBox();
+    limit->setRange(1, 1024);
+    limit->setSuffix(QCoreApplication::translate("Preferences", " MiB"));
+    limit->setValue(settings[QStringLiteral("display_limit_mib")].toInt());
+    limit->setToolTip(QCoreApplication::translate("Preferences", "Longer bodies are shown shortened unless View all is enabled."));
+    form->addRow(QCoreApplication::translate("Preferences", "Shorten bodies above:"), limit);
     auto *lock = new QSpinBox();
     lock->setRange(1, 24 * 60);
     lock->setSuffix(QCoreApplication::translate("Preferences", " min"));
@@ -2747,11 +3087,12 @@ void bridge_show_preferences(const char *data, size_t length) {
     layout->addLayout(form);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     layout->addWidget(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, [dialog, appearance, store, lock]() {
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, [dialog, appearance, store, lock, limit]() {
         QJsonObject state;
         state[QStringLiteral("appearance")] = appearance->currentData().toString();
         state[QStringLiteral("secret_store")] = store->currentData().toString();
         state[QStringLiteral("vault_lock_minutes")] = lock->value();
+        state[QStringLiteral("display_limit_mib")] = limit->value();
         sendCommand({{"command", "preferences"}, {"state", state}});
         dialog->accept();
     });
@@ -2858,7 +3199,16 @@ void bridge_show_response(const char *view, size_t view_length, uintptr_t source
     views.pathTimer->stop();
     views.responsePath->clear();
     views.responsePath->setVisible(views.paths);
+    views.hasBody = response[QStringLiteral("has_body")].toBool();
+    views.saveBody->setEnabled(views.hasBody);
+    const bool binary = response[QStringLiteral("binary")].toBool();
+    views.binaryBody->setText(QCoreApplication::translate("ResponseView", "The body is not text: %1, %2. Save it to look at it.")
+                                  .arg(response[QStringLiteral("media_type")].toString(), formatSize(response[QStringLiteral("body_size")].toInteger())));
+    views.binaryBody->setVisible(binary);
+    views.responseView->setVisible(!binary);
     views.responseView->show(source, languageFromName(response[QStringLiteral("language")].toString()));
+    startSearch();
+    updateActions();
 
     QList<QStringList> headerRows;
     for (const QJsonValue &header : response[QStringLiteral("headers")].toArray()) {
@@ -3148,6 +3498,72 @@ int bridge_response_loading(void) {
 
 void bridge_set_response_path(const char *path, size_t length) {
     views.responsePath->setText(QString::fromUtf8(path, static_cast<qsizetype>(length)));
+}
+
+void bridge_show_search(const char *summary, size_t length, uintptr_t source) {
+    const QJsonObject result = QJsonDocument::fromJson(QByteArray(summary, static_cast<qsizetype>(length))).object();
+    if (result[QStringLiteral("serial")].toInt() != views.searchSerial) {
+        if (source != 0) {
+            bridgeSearchRelease(source);
+        }
+        return;
+    }
+    const QString error = result[QStringLiteral("error")].toString();
+    if (!error.isEmpty()) {
+        const int offset = result[QStringLiteral("error_offset")].toInt();
+        views.searchCount = 0;
+        views.responseView->setSearch(source, {});
+        markSearchError(offset);
+        const QString message = QCoreApplication::translate("Search", "Invalid at position %1: %2").arg(offset + 1).arg(error);
+        views.searchField->setToolTip(message);
+        updateSearchStatus();
+        views.searchStatus->setText(message);
+        return;
+    }
+    std::vector<int> folds;
+    for (const QJsonValue &line : result[QStringLiteral("folds")].toArray()) {
+        folds.push_back(line.toInt());
+    }
+    views.searchCount = result[QStringLiteral("count")].toInt();
+    views.searchTotal = result[QStringLiteral("total")].toInt();
+    views.searchCurrent = -1;
+    views.responseView->setSearch(source, folds);
+    updateSearchStatus();
+}
+
+void bridge_search(const char *mode, const char *expression, int case_sensitive) {
+    {
+        const QSignalBlocker modeBlocker(views.searchMode);
+        const QSignalBlocker caseBlocker(views.matchCase);
+        const QSignalBlocker fieldBlocker(views.searchField);
+        views.searchMode->setCurrentIndex(qMax(0, views.searchMode->findData(QString::fromUtf8(mode))));
+        views.matchCase->setChecked(case_sensitive != 0);
+        views.searchField->setText(QString::fromUtf8(expression));
+    }
+    startSearch();
+}
+
+int bridge_search_count(void) {
+    return views.searchCount;
+}
+
+void bridge_search_status(char *status, size_t size) {
+    const QByteArray text = views.searchStatus->text().toUtf8();
+    if (size == 0) {
+        return;
+    }
+    const size_t length = qMin(size - 1, static_cast<size_t>(text.size()));
+    std::memcpy(status, text.constData(), length);
+    status[length] = '\0';
+}
+
+int bridge_search_next(int backwards) {
+    return moveToMatch(backwards != 0);
+}
+
+void bridge_response_render(void) {
+    views.responseView->resize(600, 400);
+    views.responseView->viewport()->grab();
 }
 
 void bridge_response_set_view_all(int all) {
