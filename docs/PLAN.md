@@ -52,14 +52,15 @@ These apply to every ticket in addition to its own criteria:
 |---|---|
 | M0 – Foundation | Repository, build of the Qt bridge, UI threading, CI. |
 | M1 – First request | A single request can be edited, sent and its response inspected. |
-| M2 – Response tree | JSON responses can be explored in a collapsible tree. |
+| M2 – Response tree | JSON responses can be explored in a collapsible tree. Superseded by M5.5. |
 | M2.5 – Usable baseline | After this milestone you can create a workspace, create APIs, groups and requests through menus and the context menu of the workspace tree, edit and send requests, inspect responses in the raw view and the response tree, save, close and reopen the workspace. From then on, every behavior can be verified against real APIs created in Alviss. |
 | M2.6 – Dark appearance | After this milestone you can use Alviss entirely in a dark color scheme. |
 | M3 – Schema migration | Workspace files of older schema versions are migrated. |
 | M4 – Environments & templates | Environments, variables and templates work. |
 | M5 – Secrets & authentication | Secrets are stored safely, all authentication types work. |
+| M5.5 – Foldable response view | After this milestone you can read every JSON or XML response pretty-printed in a single response view and fold it: a left click on a fold marker collapses or expands one fold region, a right click collapses or expands all fold regions of the same level. Bodies above 10 MiB show their beginning, and *view all* shows them completely. The cursor position shows its JSONPath. |
 | M6 – Extractions & chaining | Values from responses feed other requests automatically. |
-| M7 – Response view & search | Large and binary bodies, search, extraction from the response tree. |
+| M7 – Response view & search | Configurable size limit, binary bodies, search, extraction from the response view. |
 | M8 – HTTP completeness & persistence | TLS options, proxy, redirects, cookies, retained responses, logging. |
 | M9 – Import & export | Export, import, Insomnia and Bruno importers. |
 | M10 – Platform integration & packaging | Native look, packages for Linux and macOS. |
@@ -188,6 +189,8 @@ These apply to every ticket in addition to its own criteria:
 ---
 
 ## M2 – Response tree
+
+Superseded by M5.5: the response tree is removed and replaced by the foldable response view (T-56).
 
 ### T-11 Response tree
 
@@ -480,6 +483,24 @@ Order of work: T-12, T-13, T-14, T-16, T-17, T-52, T-18.
 
 ---
 
+## M5.5 – Foldable response view
+
+### T-56 Foldable response view
+
+- **Milestone:** M5.5 – Foldable response view
+- **Labels:** `area/rsp`, `area/bridge`, `type/feature`
+- **Requirements:** RSP-003, RSP-015, RSP-016, RSP-017, RSP-018, RSP-019, RSP-020, RSP-021, RSP-022, RSP-023 (fixed size of 10 MiB), RSP-024, RSP-025, RSP-026, RSP-027
+- **Depends on:** T-10, T-11
+- **Description:** Replace the raw view and the response tree by a single response view. Remove the response tree completely: the `QAbstractItemModel` subclass in the bridge, the tree source in Go and the switch between original and pretty-printed form. Go pretty-prints JSON and XML bodies and computes the fold regions in the goroutine that prepares the response; other bodies stay unchanged and get no fold regions. The text stays in Go, and the response view fetches it in portions while loading (ARCHITECTURE §3). The bridge draws a margin with line numbers and fold markers and hides and shows text blocks; Qt only, no KDE Frameworks. Bodies whose displayed text exceeds 10 MiB show their beginning, and the *view all* checkbox shows them completely; T-37 makes the size configurable. A status line below the view shows the JSONPath of the innermost value at the cursor, computed in Go.
+- **Acceptance criteria:**
+  - Pretty-printing never changes the content, only whitespace.
+  - A right click on the fold marker of a level-2 fold region collapses every level-2 fold region of the body and leaves levels 0 and 1 expanded; a right click on the marker of the outermost region collapses the whole body to one line.
+  - Invalid JSON is shown unchanged and without fold markers.
+  - Showing a 50 MiB JSON response never blocks the UI thread for more than 250 ms, neither with nor without view all, also on the CI machine.
+  - Manual verification: send a request against a real API with a nested JSON response, fold with left and right clicks, place the cursor on a value and read its JSONPath in the status line.
+
+---
+
 ## M6 – Extractions & chaining
 
 ### T-32 JSONPath evaluator
@@ -544,32 +565,33 @@ Order of work: T-12, T-13, T-14, T-16, T-17, T-52, T-18.
 
 - **Milestone:** M7 – Response view & search
 - **Labels:** `area/rsp`, `type/feature`
-- **Requirements:** RSP-009, RSP-010, RSP-014
-- **Depends on:** T-11
-- **Description:** Show only the beginning of bodies above the size configured in the preferences dialog (default 10 MiB) in the raw view, show size and media type of non-text bodies, and allow saving any body to a file.
+- **Requirements:** RSP-009, RSP-014, RSP-023 (configurable size)
+- **Depends on:** T-55, T-56
+- **Description:** Make the size above which the response view shows only the beginning of a body configurable in the preferences dialog (default 10 MiB), show size and media type of non-text bodies, and allow saving any body to a file.
 - **Acceptance criteria:**
   - A saved body is byte-identical to the received (decoded) body.
 
-### T-38 Create extraction from the response tree
+### T-38 Create extraction from the response view
 
 - **Milestone:** M7 – Response view & search
 - **Labels:** `area/rsp`, `type/feature`
-- **Requirements:** RSP-013
-- **Depends on:** T-11, T-33
-- **Description:** Offer *create extraction* on nodes of the response tree. Create the extraction with the node's path in the producing request and copy a reference in display form to the clipboard.
+- **Requirements:** RSP-028
+- **Depends on:** T-33, T-56
+- **Description:** Offer *create extraction* in the context menu of the response view on JSON bodies. Create the extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference in display form to the clipboard.
 - **Acceptance criteria:**
-  - The created extraction yields exactly the selected node.
+  - The created extraction yields exactly the value at the cursor.
 
 ### T-39 Search
 
 - **Milestone:** M7 – Response view & search
 - **Labels:** `area/srch`, `type/feature`
-- **Requirements:** SRCH-001, SRCH-002, SRCH-003, SRCH-004, SRCH-005, SRCH-006, SRCH-007, SRCH-008
-- **Depends on:** T-11, T-32
-- **Description:** Implement search in plain text, regular expression and JSONPath mode in the raw view and the response tree, with match count and navigation.
+- **Requirements:** SRCH-001, SRCH-002, SRCH-003, SRCH-004, SRCH-008, SRCH-009, SRCH-010, SRCH-011
+- **Depends on:** T-32, T-56
+- **Description:** Implement search in plain text, regular expression and JSONPath mode in the response view, with match count and navigation. Plain text and regular expressions search the displayed text; JSONPath is evaluated against the complete body.
 - **Acceptance criteria:**
   - Invalid expressions are marked at the error position.
-  - The response tree expands to every match.
+  - Every fold region containing a match is expanded.
+  - With a shortened body, JSONPath mode shows the matches within the displayed text and the total number.
 
 ---
 

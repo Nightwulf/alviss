@@ -200,20 +200,34 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 
 ### 2.10 RSP – Response view
 
-- **RSP-001** The client shall display the response body in a raw view and, where the body is JSON, additionally in a *response tree*.
-- **RSP-002** The client shall pretty-print JSON and XML bodies in the raw view and allow switching to the original form.
-- **RSP-003** The client shall highlight the syntax of JSON and XML bodies in the raw view.
-- **RSP-004** When the user invokes *collapse all*, the client shall collapse all nodes of the response tree.
-- **RSP-005** When the user invokes *expand to level n* for n of 1 or 2, the client shall expand all nodes of the response tree up to depth n and collapse all deeper nodes.
-- **RSP-006** When the user invokes *expand all*, the client shall expand all nodes of the response tree.
+- **RSP-001** *(withdrawn, replaced by RSP-015)* The client shall display the response body in a raw view and, where the body is JSON, additionally in a *response tree*.
+- **RSP-002** *(withdrawn, replaced by RSP-016 and RSP-017)* The client shall pretty-print JSON and XML bodies in the raw view and allow switching to the original form.
+- **RSP-003** The client shall highlight the syntax of JSON and XML bodies in the response view.
+- **RSP-004** *(withdrawn, replaced by RSP-019 to RSP-021)* When the user invokes *collapse all*, the client shall collapse all nodes of the response tree.
+- **RSP-005** *(withdrawn, replaced by RSP-019 to RSP-021)* When the user invokes *expand to level n* for n of 1 or 2, the client shall expand all nodes of the response tree up to depth n and collapse all deeper nodes.
+- **RSP-006** *(withdrawn, replaced by RSP-019 to RSP-021)* When the user invokes *expand all*, the client shall expand all nodes of the response tree.
 - **RSP-007** The client shall display the response headers and the metrics of the response.
 - **RSP-008** The client shall decode text bodies according to the declared charset, and as UTF-8 where a JSON body declares none.
 - **RSP-009** Where the response body is not text, the client shall display its size and media type and offer to save it to a file.
-- **RSP-010** Where the response body exceeds a configurable size, by default 10 MiB, the client shall display only its beginning in the raw view.
-- **RSP-011** The client shall create the nodes of the response tree on demand when they are expanded.
-- **RSP-012** When the user selects a node in the response tree, the client shall display the node's JSONPath in the form defined in Appendix D.
-- **RSP-013** When the user invokes *create extraction* on a node of the response tree, the client shall create an extraction with the node's JSONPath in the producing request and copy a reference to it to the clipboard.
+- **RSP-010** *(withdrawn, replaced by RSP-023 to RSP-026)* Where the response body exceeds a configurable size, by default 10 MiB, the client shall display only its beginning in the raw view.
+- **RSP-011** *(withdrawn, no response tree since RSP-015)* The client shall create the nodes of the response tree on demand when they are expanded.
+- **RSP-012** *(withdrawn, replaced by RSP-027)* When the user selects a node in the response tree, the client shall display the node's JSONPath in the form defined in Appendix D.
+- **RSP-013** *(withdrawn, replaced by RSP-028)* When the user invokes *create extraction* on a node of the response tree, the client shall create an extraction with the node's JSONPath in the producing request and copy a reference to it to the clipboard.
 - **RSP-014** When the user invokes *save body*, the client shall save the response body to a file chosen by the user.
+- **RSP-015** The client shall display the response body in a single *response view*.
+- **RSP-016** Where the response body is valid JSON or XML, the client shall display it pretty-printed and divide it into *fold regions*.
+- **RSP-017** Where the response body is neither valid JSON nor valid XML, the client shall display it unchanged and without fold regions.
+- **RSP-018** The client shall display line numbers and, at the first line of every fold region, a *fold marker* in the margin of the response view.
+- **RSP-019** When the user clicks a fold marker with the left mouse button, the client shall collapse the fold region if it is expanded and expand it if it is collapsed.
+- **RSP-020** When the user clicks the fold marker of an expanded fold region with the right mouse button, the client shall collapse all fold regions of the same *fold level*.
+- **RSP-021** When the user clicks the fold marker of a collapsed fold region with the right mouse button, the client shall expand all fold regions of the same fold level.
+- **RSP-022** When the client displays a new response, the client shall show all fold regions expanded.
+- **RSP-023** Where the displayed text of the response body exceeds a configurable size, by default 10 MiB, the client shall display only its beginning in the response view, unless *view all* is enabled.
+- **RSP-024** While view all is enabled, the client shall display the complete response body.
+- **RSP-025** When the client displays a new response, the client shall disable view all.
+- **RSP-026** Where a fold region begins in the displayed beginning of a body and ends beyond it, the client shall treat the end of the displayed text as the end of the fold region.
+- **RSP-027** While the cursor of the response view is placed in a JSON body, the client shall display the JSONPath of the innermost value at the cursor in the form defined in Appendix D.
+- **RSP-028** When the user invokes *create extraction* in the context menu of the response view on a JSON body, the client shall create an extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference to it to the clipboard.
 
 ### 2.11 SRCH – Search
 
@@ -221,10 +235,13 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **SRCH-002** In plain text mode, the client shall search case-insensitively unless the user enables case sensitivity.
 - **SRCH-003** In regular expression mode, the client shall use RE2 syntax.
 - **SRCH-004** If a regular expression or JSONPath expression is invalid, then the client shall mark the error position in the search field.
-- **SRCH-005** While the raw view is active, the client shall highlight all plain text and regular expression matches in it.
-- **SRCH-006** While the response tree is active, the client shall match plain text and regular expressions against keys and scalar values, expand the tree to every matching node and highlight it.
-- **SRCH-007** In JSONPath mode, the client shall evaluate the expression against the response body, expand the response tree to every resulting node and highlight it.
+- **SRCH-005** *(withdrawn, replaced by SRCH-009)* While the raw view is active, the client shall highlight all plain text and regular expression matches in it.
+- **SRCH-006** *(withdrawn, replaced by SRCH-009)* While the response tree is active, the client shall match plain text and regular expressions against keys and scalar values, expand the tree to every matching node and highlight it.
+- **SRCH-007** *(withdrawn, replaced by SRCH-010 and SRCH-011)* In JSONPath mode, the client shall evaluate the expression against the response body, expand the response tree to every resulting node and highlight it.
 - **SRCH-008** The client shall display the number of matches and allow navigating to the next and previous match.
+- **SRCH-009** In plain text and regular expression mode, the client shall highlight all matches in the displayed text of the response view and expand every fold region that contains a match.
+- **SRCH-010** In JSONPath mode, the client shall evaluate the expression against the complete response body, highlight every resulting value within the displayed text and expand every fold region that contains one.
+- **SRCH-011** Where the response view displays only the beginning of the body, in JSONPath mode the client shall display the number of resulting values within the displayed text together with their total number.
 
 ### 2.12 XCH – Export and import
 
@@ -663,7 +680,7 @@ Not supported: filter selectors (`[?…]`) and function extensions. An expressio
 
 ### D.2 Path display form
 
-Paths displayed by the client (RSP-012, RSP-013) are normalized paths with the following simplifications:
+Paths displayed by the client (RSP-027, RSP-028) are normalized paths with the following simplifications:
 
 - A member name matching `[A-Za-z_][A-Za-z0-9_]*` is written in shorthand: `.name`.
 - Any other member name is written bracketed with single quotes: `['offer id']`.

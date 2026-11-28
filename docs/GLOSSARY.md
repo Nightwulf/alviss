@@ -48,5 +48,10 @@ Terms used in `SPECS.md` and the documents under `docs/`.
 - **Structural change** – Creating, deleting, renaming, moving, duplicating or reordering an element.
 - **Effective request** – The request as actually transmitted, after template resolution and including headers added by the client.
 - **Retained response** – The last response of a request, kept together with its metrics and effective request.
-- **Response tree** – The structured view of a JSON response body, with collapsible nodes.
-- **Raw view** – The textual view of a response body.
+- **Response view** – The single textual view of a response body. JSON and XML bodies are pretty-printed, highlighted and divided into fold regions.
+- **Fold region** – A JSON object or array, or an XML element, that spans more than one line of the response view and can be collapsed to its first line.
+- **Fold level** – The nesting depth of a fold region. The outermost fold region has level 0, each nested fold region has the level of its enclosing region plus one.
+- **Fold marker** – The symbol in the margin of the response view at the first line of a fold region, showing whether the region is expanded or collapsed.
+- **View all** – The switch that makes the response view display a body completely even though it exceeds the configured size.
+- **Response tree** – No longer used; replaced by the response view. Appears only in withdrawn requirements.
+- **Raw view** – No longer used; replaced by the response view. Appears only in withdrawn requirements.
