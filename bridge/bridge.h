@@ -13,6 +13,12 @@ extern "C" {
 // bridge.
 void bridge_init(void);
 
+// bridge_set_window_icon sets the icon of all windows of the application.
+// data holds length bytes of an image in a format Qt reads, such as PNG; it
+// belongs to the caller and is copied. It must be called on the UI thread
+// after bridge_init.
+void bridge_set_window_icon(const char *data, size_t length);
+
 // bridge_show_main_window creates and shows the main window with the menu bar
 // and three columns separated by splitters: the workspace tree, the request
 // editor and the response view. geometry and splitter_state hold the window

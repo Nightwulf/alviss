@@ -2,6 +2,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"runtime"
@@ -11,6 +12,11 @@ import (
 	"nightwulf.org/alviss/transport"
 	"nightwulf.org/alviss/ui"
 )
+
+// icon is the application icon shown for every window.
+//
+//go:embed media/alviss.png
+var icon []byte
 
 // version is the version of Alviss. Release builds set it with
 // -ldflags "-X main.version=<version>".
@@ -26,7 +32,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "alviss:", err)
 	}
 	presenter := ui.NewPresenter(transport.NewClient(version), saved)
-	exitCode := bridge.Run(presenter.Handlers(), presenter.WindowState())
+	exitCode := bridge.Run(presenter.Handlers(), presenter.WindowState(), icon)
 	if err := state.Save(presenter.Shutdown()); err != nil {
 		fmt.Fprintln(os.Stderr, "alviss:", err)
 	}
