@@ -246,23 +246,43 @@ void bridge_set_sending(int sending);
 //                "response_header_bytes", "response_body_transferred_bytes",
 //                "response_body_decoded_bytes": int},
 //    "effective_request": string, "language": "json" | "xml" | "text",
-//    "notice": string}
-// Absent keys hold their zero value. body and pretty_body hold the UTF-8
-// encoded original and pretty-printed body; pretty_body is empty if the body
-// cannot be pretty-printed. view, body and pretty_body belong to the caller
-// and are copied before the function returns. The raw view then loads the
-// body in portions through the event loop.
+//    "notice": string, "truncated": bool, "paths": bool}
+// Absent keys hold their zero value. truncated tells whether the body is
+// longer than its displayed beginning, so that view all is offered; paths
+// tells whether the JSONPath at the cursor is available. view belongs to the
+// caller and is copied before the function returns.
 //
-// tree_handle references the Go tree source of the response tree, or is 0 if
-// the body is no JSON. Ownership of tree_handle passes to the bridge, which
-// asks Go for nodes through bridgeTreeChildCount, bridgeTreeChildren and
-// bridgeTreePath, and hands the handle back exactly once through
-// bridgeTreeRelease when the response is replaced. It must be called on the
-// UI thread.
-void bridge_show_response(const char *view, size_t view_length,
-                          const char *body, size_t body_length,
-                          const char *pretty_body, size_t pretty_body_length,
-                          uintptr_t tree_handle);
+// source references the Go response source with the displayed text and its
+// fold regions, or is 0 if the response has no body. The text stays in Go:
+// the response view asks for its size and number of lines through
+// bridgeResponseSize and bridgeResponseLineCount, loads it in
+// portions through the event loop with bridgeResponseRead and asks for fold
+// regions through bridgeResponseFoldAt and bridgeResponseFoldsOfLevel.
+// Ownership of source passes to the bridge, which hands it back exactly once
+// through bridgeResponseRelease when the response is replaced. While paths is
+// set, the bridge reports the cursor position with
+//   {"command": "response_path", "line": int, "column": int}
+// where column counts UTF-16 code units. It must be called on the UI thread.
+void bridge_show_response(const char *view, size_t view_length, uintptr_t source);
+
+// bridge_set_response_path shows the JSONPath at the cursor of the response
+// view below it (RSP-027). path holds length bytes of UTF-8, belongs to the
+// caller and is copied. It must be called on the UI thread.
+void bridge_set_response_path(const char *path, size_t length);
+
+// bridge_response_set_view_all enables or disables view all, as if the user
+// toggled it. It exists for tests only. It must be called on the UI thread.
+void bridge_response_set_view_all(int all);
+
+// bridge_response_click_fold clicks the fold marker at line with the left or,
+// if right is not 0, the right mouse button. It reports whether a fold region
+// starts at line. It exists for tests only. It must be called on the UI
+// thread.
+int bridge_response_click_fold(int line, int right);
+
+// bridge_response_line_visible reports whether line of the response view is
+// shown. It exists for tests only. It must be called on the UI thread.
+int bridge_response_line_visible(int line);
 
 // bridge_set_appearance applies the appearance mode, which holds length
 // bytes of UTF-8: "dark", "light" or "system". With "system", the client
@@ -300,7 +320,7 @@ void bridge_ask_password(const char *text, size_t length, int create, uintptr_t 
 // caller. It must be called on the UI thread.
 void bridge_appearance(unsigned int *colors, int count, char *style_name, size_t style_name_size);
 
-// bridge_response_loading reports whether the raw view is still loading a
+// bridge_response_loading reports whether the response view is still loading a
 // body. It must be called on the UI thread. The returned value is copied.
 int bridge_response_loading(void);
 

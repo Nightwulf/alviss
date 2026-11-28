@@ -37,6 +37,7 @@ type fakeScreen struct {
 	passwordQuestions []string
 	appearances       []string
 	composed          []string
+	paths             []string
 	preferences       []string
 	titles            []string
 	messages          []string
@@ -314,6 +315,9 @@ func (screen *fakeScreen) ShowRequest(request string) {
 	var decoded requestEditorView
 	json.Unmarshal([]byte(request), &decoded)
 	screen.requests = append(screen.requests, decoded)
+}
+func (screen *fakeScreen) SetResponsePath(path string) {
+	screen.paths = append(screen.paths, path)
 }
 func (screen *fakeScreen) SetComposedURL(address string) {
 	screen.composed = append(screen.composed, address)

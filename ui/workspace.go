@@ -35,6 +35,8 @@ type command struct {
 	Environment string          `json:"environment"`
 	Target      string          `json:"target"`
 	Value       string          `json:"value"`
+	Line        int             `json:"line"`
+	Column      int             `json:"column"`
 	State       json.RawMessage `json:"state"`
 }
 
@@ -122,6 +124,8 @@ func (presenter *Presenter) Command(text string) {
 		presenter.editAPI(id, received.State)
 	case "edit_group":
 		presenter.editGroup(id, received.State)
+	case "response_path":
+		presenter.responsePath(received.Line, received.Column)
 	case "discard_token":
 		presenter.discardToken(id)
 	case "show_preferences":

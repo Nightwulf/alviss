@@ -21,13 +21,21 @@ const (
 	// observationPeriod is how long the UI thread is observed while the
 	// large body loads.
 	observationPeriod = 5 * time.Second
+	// displayLimit is the size of the displayed beginning of a long body.
+	displayLimit = 10 << 20
 
 	configuredStyle = "windows"
 )
 
-// flatTree is a tree source with many top-level scalars.
-type flatTree struct {
-	count int64
+// textSource is a response source with a fixed text and fold regions, as
+// the presenter prepares them.
+type textSource struct {
+	text string
+	// limit is the length of the beginning displayed without view all.
+	limit int
+	// folds hold the first line, the last line and the level of every fold
+	// region.
+	folds [][3]int64
 }
 
 func init() {
@@ -216,61 +224,208 @@ func TestShowLargeResponse(test *testing.T) {
 	if testing.Short() {
 		test.Skip("skipped in short mode")
 	}
-	element := `{"id":123456,"name":"element name","tags":["alpha","beta"],"price":12.5},`
-	count := largeBodySize / len(element)
-	body := "[" + strings.Repeat(element, count-1) + strings.TrimSuffix(element, ",") + "]"
-	prettyElement := "  {\n    \"id\": 123456,\n    \"name\": \"element name\",\n    \"tags\": [\n      \"alpha\",\n      \"beta\"\n    ],\n    \"price\": 12.5\n  },\n"
-	pretty := "[\n" + strings.Repeat(prettyElement, count) + "]"
-	view := `{"state":"ok","status":200,"reason":"OK","language":"json"}`
-
+	element := "  {\n    \"id\": 123456,\n    \"name\": \"element name\",\n    \"tags\": [\n      \"alpha\",\n      \"beta\"\n    ],\n    \"price\": 12.5\n  },\n"
+	text := "[\n" + strings.Repeat(element, largeBodySize/len(element)) + "]"
+	limit := strings.LastIndexByte(text[:displayLimit], '\n') + 1
+	view := `{"state":"ok","status":200,"reason":"OK","language":"json","truncated":true,"paths":true}`
 	runOnUIThread(showMainWindow)
-	var showDuration time.Duration
-	runOnUIThread(func() {
+
+	observe := func(test *testing.T, name string, action func()) {
+		test.Helper()
+		var actionDuration time.Duration
+		runOnUIThread(func() {
+			started := time.Now()
+			action()
+			actionDuration = time.Since(started)
+		})
+		// Only the responsiveness of the UI thread while loading matters,
+		// not how long loading takes, so the UI thread is observed for a
+		// fixed period.
 		started := time.Now()
-		ShowResponse(view, body, pretty, &flatTree{count: int64(count)})
-		showDuration = time.Since(started)
+		maxDelay := time.Duration(0)
+		loading := true
+		for loading && time.Since(started) < observationPeriod {
+			sent := time.Now()
+			runOnUIThread(func() { loading = responseLoading() })
+			maxDelay = max(maxDelay, time.Since(sent))
+			time.Sleep(5 * time.Millisecond)
+		}
+		test.Logf("%s: %d MiB text, action took %v, observed for %v, still loading %v, longest UI thread delay %v",
+			name, len(text)>>20, actionDuration, time.Since(started), loading, maxDelay)
+		if actionDuration > freezeLimit {
+			test.Errorf("%s blocked the UI thread for %v, want at most %v", name, actionDuration, freezeLimit)
+		}
+		if maxDelay > freezeLimit {
+			test.Errorf("the UI thread was blocked for %v while loading after %s, want at most %v", maxDelay, name, freezeLimit)
+		}
+	}
+	observe(test, "showing the response", func() { ShowResponse(view, &textSource{text: text, limit: limit}) })
+	observe(test, "enabling view all", func() { setViewAll(true) })
+	observe(test, "showing another response", func() { ShowResponse(view, &textSource{text: text, limit: limit}) })
+	// An empty response stops loading the large one.
+	runOnUIThread(func() { ShowResponse(view, nil) })
+}
+
+func TestFolding(test *testing.T) {
+	// The fold regions of this text have the levels 0 to 3.
+	text := strings.Join([]string{
+		`{`,
+		`  "a": [`,
+		`    {`,
+		`      "b": 1`,
+		`    },`,
+		`    {`,
+		`      "c": [`,
+		`        2`,
+		`      ]`,
+		`    }`,
+		`  ],`,
+		`  "d": {`,
+		`    "e": 3`,
+		`  }`,
+		`}`,
+	}, "\n")
+	folds := [][3]int64{{0, 14, 0}, {1, 10, 1}, {2, 4, 2}, {5, 9, 2}, {6, 8, 3}, {11, 13, 1}}
+	show := func(test *testing.T) {
+		test.Helper()
+		runOnUIThread(func() {
+			showMainWindow()
+			ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text), folds: folds})
+		})
+		for loading := true; loading; {
+			runOnUIThread(func() { loading = responseLoading() })
+		}
+	}
+	visible := func() string {
+		var lines strings.Builder
+		runOnUIThread(func() {
+			for line := range 15 {
+				if lineVisible(line) {
+					lines.WriteByte('+')
+				} else {
+					lines.WriteByte('-')
+				}
+			}
+		})
+		return lines.String()
+	}
+	click := func(test *testing.T, line int, right bool) {
+		test.Helper()
+		var found bool
+		runOnUIThread(func() { found = clickFold(line, right) })
+		if !found {
+			test.Fatalf("no fold region starts at line %d", line)
+		}
+	}
+
+	test.Run("RSP-022/a new response is shown with all fold regions expanded", func(test *testing.T) {
+		show(test)
+		if got := visible(); got != "+++++++++++++++" {
+			test.Errorf("visible lines = %s", got)
+		}
 	})
 
-	// Only the responsiveness of the UI thread while loading matters, not how
-	// long loading takes, so the UI thread is observed for a fixed period.
-	started := time.Now()
-	maxDelay := time.Duration(0)
-	loading := true
-	for loading && time.Since(started) < observationPeriod {
-		sent := time.Now()
-		runOnUIThread(func() { loading = responseLoading() })
-		maxDelay = max(maxDelay, time.Since(sent))
-		time.Sleep(5 * time.Millisecond)
-	}
-	// An empty response stops loading the large one.
-	runOnUIThread(func() { ShowResponse(view, "", "", nil) })
-	test.Logf("%d MiB body: shown in %v, observed for %v, still loading %v, longest UI thread delay %v",
-		len(body)>>20, showDuration, time.Since(started), loading, maxDelay)
-	if showDuration > freezeLimit {
-		test.Errorf("showing the response blocked the UI thread for %v, want at most %v", showDuration, freezeLimit)
-	}
-	if maxDelay > freezeLimit {
-		test.Errorf("the UI thread was blocked for %v while loading, want at most %v", maxDelay, freezeLimit)
-	}
+	test.Run("RSP-019/a left click toggles one fold region", func(test *testing.T) {
+		show(test)
+		click(test, 11, false)
+		if got := visible(); got != "++++++++++++--+" {
+			test.Errorf("after collapsing: %s", got)
+		}
+		click(test, 11, false)
+		if got := visible(); got != "+++++++++++++++" {
+			test.Errorf("after expanding: %s", got)
+		}
+	})
+
+	test.Run("RSP-019/nested collapsed fold regions stay collapsed when their parent expands", func(test *testing.T) {
+		show(test)
+		click(test, 6, false)
+		click(test, 5, false)
+		if got := visible(); got != "++++++----+++++" {
+			test.Errorf("after collapsing both: %s", got)
+		}
+		click(test, 5, false)
+		if got := visible(); got != "+++++++--++++++" {
+			test.Errorf("after expanding the parent: %s", got)
+		}
+	})
+
+	test.Run("RSP-020/a right click on a level-2 marker collapses every level-2 fold region", func(test *testing.T) {
+		show(test)
+		click(test, 2, true)
+		if got := visible(); got != "+++--+----+++++" {
+			test.Errorf("visible lines = %s, want levels 0 and 1 expanded", got)
+		}
+	})
+
+	test.Run("RSP-021/a right click on a collapsed marker expands every fold region of its level", func(test *testing.T) {
+		show(test)
+		click(test, 2, true)
+		click(test, 5, true)
+		if got := visible(); got != "+++++++++++++++" {
+			test.Errorf("visible lines = %s", got)
+		}
+	})
+
+	test.Run("RSP-020/a right click on the outermost marker collapses the body to one line", func(test *testing.T) {
+		show(test)
+		click(test, 0, true)
+		if got := visible(); got != "+--------------" {
+			test.Errorf("visible lines = %s", got)
+		}
+	})
+
+	test.Run("RSP-018/lines without fold region have no marker", func(test *testing.T) {
+		show(test)
+		var found bool
+		runOnUIThread(func() { found = clickFold(3, false) })
+		if found {
+			test.Error("line 3 has a fold region")
+		}
+	})
 }
 
-func (tree *flatTree) ChildCount(parent int64) int64 {
-	if parent == -1 {
-		return tree.count
+// Size implements ResponseSource.
+func (source *textSource) Size(all bool) int64 {
+	if all {
+		return int64(len(source.text))
 	}
-	return 0
+	return int64(source.limit)
 }
 
-func (tree *flatTree) Children(parent, first, count int64) []TreeNode {
-	var nodes []TreeNode
-	for id := first; id < min(first+count, tree.ChildCount(parent)); id++ {
-		nodes = append(nodes, TreeNode{ID: id, Label: fmt.Sprint(id), Value: "1", Kind: KindNumber})
-	}
-	return nodes
+// LineCount implements ResponseSource.
+func (source *textSource) LineCount(all bool) int64 {
+	return int64(strings.Count(source.text[:source.Size(all)], "\n") + 1)
 }
 
-func (tree *flatTree) Path(node int64) string {
-	return fmt.Sprintf("$[%d]", node)
+// Read implements ResponseSource. The test texts are ASCII.
+func (source *textSource) Read(offset, count int64) []byte {
+	end := min(offset+count, int64(len(source.text)))
+	if offset >= end {
+		return nil
+	}
+	return []byte(source.text[offset:end])
+}
+
+// FoldAt implements ResponseSource.
+func (source *textSource) FoldAt(line int64, all bool) (int64, int, bool) {
+	for _, region := range source.folds {
+		if region[0] == line {
+			return region[1], int(region[2]), true
+		}
+	}
+	return 0, 0, false
+}
+
+// FoldsOfLevel implements ResponseSource.
+func (source *textSource) FoldsOfLevel(level int, all bool) []int64 {
+	var lines []int64
+	for _, region := range source.folds {
+		if region[2] == int64(level) {
+			lines = append(lines, region[0], region[1])
+		}
+	}
+	return lines
 }
 
 // luminance returns the relative luminance of an sRGB color as defined by

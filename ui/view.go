@@ -24,8 +24,8 @@ const (
 )
 
 // responseView is the response as shown by the bridge, see
-// bridge_show_response in bridge.h. Body, PrettyBody and Tree are passed to
-// the bridge separately from the JSON description.
+// bridge_show_response in bridge.h. The displayed text is passed to the
+// bridge separately from the JSON description.
 type responseView struct {
 	State            string       `json:"state"`
 	Error            string       `json:"error,omitempty"`
@@ -36,10 +36,16 @@ type responseView struct {
 	EffectiveRequest string       `json:"effective_request,omitempty"`
 	Language         string       `json:"language,omitempty"`
 	Notice           string       `json:"notice,omitempty"`
+	// Truncated reports whether the response view displays only the
+	// beginning of the text unless view all is enabled (RSP-023).
+	Truncated bool `json:"truncated,omitempty"`
+	// Paths reports whether the JSONPath at the cursor is available
+	// (RSP-027).
+	Paths bool `json:"paths,omitempty"`
 
-	Body       string        `json:"-"`
-	PrettyBody string        `json:"-"`
-	Tree       *responseTree `json:"-"`
+	// Body is the decoded body, text the body as displayed.
+	Body string        `json:"-"`
+	text *responseText `json:"-"`
 }
 
 type viewHeader struct {
@@ -94,14 +100,9 @@ func buildView(response *transport.Response, err error, decode textDecoder) resp
 	if notice != "" {
 		view.Notice = strings.TrimSpace(view.Notice + " " + notice)
 	}
-	switch view.Language {
-	case languageJSON:
-		if tree, ok := newResponseTree([]byte(view.Body)); ok {
-			view.Tree = tree
-			view.PrettyBody, _ = prettyJSON(view.Body)
-		}
-	case languageXML:
-		view.PrettyBody, _ = prettyXML(view.Body)
+	view.text = newResponseText(view.Body, view.Language)
+	if view.text != nil {
+		view.Truncated, view.Paths = view.text.Truncated(), view.text.json
 	}
 	return view
 }

@@ -23,6 +23,7 @@ type screen interface {
 	Dispatch(task func())
 	SetSending(sending bool)
 	ShowResponse(view responseView, encodedView string)
+	SetResponsePath(path string)
 	SetWorkspace(snapshot string)
 	ShowRequest(request string)
 	SetComposedURL(address string)
@@ -61,6 +62,11 @@ type Presenter struct {
 	settings     state.Settings
 	// tokens caches OAuth 2.0 access tokens; it is used by goroutines too.
 	tokens *auth.TokenCache
+	// shown is the text of the response shown; shownGeneration changes with
+	// every response and pathRequest with every request for a path.
+	shown           *responseText
+	shownGeneration int
+	pathRequest     int
 
 	workspace *model.Workspace
 	path      string
@@ -227,7 +233,29 @@ func (presenter *Presenter) finish(view responseView, encodedView string) {
 	presenter.cancel()
 	presenter.cancel = nil
 	presenter.screen.SetSending(false)
+	presenter.shown = view.text
+	presenter.shownGeneration++
 	presenter.screen.ShowResponse(view, encodedView)
+}
+
+// responsePath computes the JSONPath of the innermost value at a position of
+// the shown response in a goroutine, because it scans the text, and shows it
+// (RSP-027). Results for an older position or response are ignored.
+func (presenter *Presenter) responsePath(line, column int) {
+	text := presenter.shown
+	if text == nil {
+		return
+	}
+	presenter.pathRequest++
+	request, shown := presenter.pathRequest, presenter.shownGeneration
+	go func() {
+		path, ok := text.pathAt(line, column)
+		presenter.screen.Dispatch(func() {
+			if ok && request == presenter.pathRequest && shown == presenter.shownGeneration {
+				presenter.screen.SetResponsePath(path)
+			}
+		})
+	}()
 }
 
 func (bridgeScreen) Dispatch(task func())    { bridge.Dispatch(task) }
@@ -262,12 +290,14 @@ func (bridgeScreen) Confirm(question string, answered func(bool)) {
 
 // ShowResponse shows view, whose JSON description is encodedView.
 func (bridgeScreen) ShowResponse(view responseView, encodedView string) {
-	var tree bridge.TreeSource
-	if view.Tree != nil {
-		tree = view.Tree
+	var source bridge.ResponseSource
+	if view.text != nil {
+		source = view.text
 	}
-	bridge.ShowResponse(encodedView, view.Body, view.PrettyBody, tree)
+	bridge.ShowResponse(encodedView, source)
 }
+
+func (bridgeScreen) SetResponsePath(path string) { bridge.SetResponsePath(path) }
 
 // encodeJSON encodes a view for the bridge. Views are plain data whose
 // encoding cannot fail.
