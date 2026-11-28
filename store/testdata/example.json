@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AB",
+  "name": "Example workspace",
+  "apis": [
+    {
+      "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AC",
+      "name": "ExampleAPI",
+      "auth": {
+        "type": "bearer",
+        "token": "{{ref.getToken@01JDX3K7Q4N9V8R2T6W5Y1Z0AJ.token@01JDX3K7Q4N9V8R2T6W5Y1Z0AK}}"
+      },
+      "headers": [
+        { "name": "Accept", "value": "application/json" }
+      ],
+      "variables": [
+        { "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AD", "name": "api_version" }
+      ],
+      "secrets": [
+        { "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AE", "name": "client_secret" }
+      ],
+      "base_environment": {
+        "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AF",
+        "values": [
+          { "variable": "api_version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD", "value": "v1" }
+        ]
+      },
+      "environments": [
+        {
+          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AG",
+          "name": "staging",
+          "base_url": "https://staging.api.example.org",
+          "values": []
+        }
+      ],
+      "items": [
+        {
+          "kind": "group",
+          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AH",
+          "name": "Authentication",
+          "items": [
+            {
+              "kind": "request",
+              "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AJ",
+              "name": "getToken",
+              "method": "POST",
+              "url": "/{{env.api_version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD}}/auth/token",
+              "auth": { "type": "none" },
+              "body": {
+                "type": "json",
+                "lines": [
+                  "{",
+                  "  \"secret\": \"{{secret.client_secret@01JDX3K7Q4N9V8R2T6W5Y1Z0AE}}\"",
+                  "}"
+                ]
+              },
+              "auto_execute": true,
+              "extractions": [
+                {
+                  "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AK",
+                  "name": "token",
+                  "source": "body",
+                  "expression": "$.access_token",
+                  "sensitive": true,
+                  "lifetime": { "field": "$.expires_in" },
+                  "retry_on_401": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

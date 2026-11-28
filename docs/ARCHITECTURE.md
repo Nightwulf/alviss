@@ -96,8 +96,24 @@ A Gitea Actions workflow under `.gitea/workflows/` runs on every push on the run
 The main window follows the layout established by Insomnia and Bruno:
 
 - **Left column – workspace tree:** APIs, groups and requests. Above the tree, the environment selector of the API owning the selected request (ENV-008).
-- **Middle column – request:** method, URL, send and cancel in one row; below it tabs for query, headers, body and authentication.
+- **Middle column – request:** method, URL, send and cancel in one row; the URL field takes all remaining width. Below it, tabs for query, headers, body and authentication.
 - **Right column – response:** status, duration and size in one row; below it tabs for body (raw view and response tree), headers, metrics and effective request.
 
-All three columns are separated by splitters. Splitter positions are persisted in the state file. Until the workspace tree exists (M3), the left column holds a placeholder.
+The three columns are separated by splitters with an initial ratio of 2:3:3 (25 % / 37.5 % / 37.5 %), implemented through stretch factors. Splitter positions are persisted in the state file.
 
+The application uses the configured widget style and never forces a specific Qt style. Its colors follow the appearance setting, dark by default (PLAT-008 to PLAT-010).
+
+### 11.1 Menus
+
+| Menu | Entries |
+|---|---|
+| File | New workspace, Open workspace, Save, Close workspace, Quit |
+| Edit | Undo, Redo, Cut, Copy, Paste, Find, Preferences |
+| Workspace | New API, New group, New request, Rename, Duplicate, Delete |
+| Request | Send, Cancel |
+
+The context menu of the workspace tree offers New API, New group, New request, Rename, Duplicate and Delete, depending on the selected element. All commands have platform-conventional keyboard shortcuts (PLAT-007). Menu entries for environments, secrets, import and export are added in the milestones that introduce these functions.
+
+### 11.2 Manual verification
+
+Every behavior the maintainer is asked to verify manually must be verifiable with the current state of the application, through its user interface and against real APIs created in Alviss. Every manual check names the action in Alviss and the expected result.

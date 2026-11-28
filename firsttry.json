@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "01M8FY70QPJ94XKCWK5GXCKMHQ",
+  "name": "firsttry",
+  "apis": [
+    {
+      "id": "01M8FY7C9K2DJZSGK1RHCVKK5Y",
+      "name": "vx3",
+      "variables": [],
+      "secrets": [],
+      "base_environment": {
+        "id": "01M8FY7C9K2DJZSGK1RHCVKK5Z",
+        "values": []
+      },
+      "environments": [],
+      "items": [
+        {
+          "kind": "request",
+          "id": "01M8FYD291YRZSTWQJNSMZXC2J",
+          "name": "live",
+          "method": "GET",
+          "url": ""
+        }
+      ]
+    }
+  ]
+}

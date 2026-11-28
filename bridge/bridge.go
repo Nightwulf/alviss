@@ -13,9 +13,20 @@ package bridge
 import "C"
 
 import (
+	"encoding/json"
 	"runtime/cgo"
 	"sync/atomic"
 	"unsafe"
+)
+
+// Kinds of tree nodes.
+const (
+	KindObject  = "object"
+	KindArray   = "array"
+	KindString  = "string"
+	KindNumber  = "number"
+	KindBoolean = "boolean"
+	KindNull    = "null"
 )
 
 var (
@@ -25,6 +36,30 @@ var (
 	handlers Handlers
 )
 
+// TreeSource provides the nodes of a response tree on demand. Its methods are
+// called on the UI thread and must return quickly.
+type TreeSource interface {
+	// ChildCount returns the number of children of parent, where -1 denotes
+	// the top level.
+	ChildCount(parent int64) int64
+	// Children returns at most count children of parent, starting with the
+	// child at position first.
+	Children(parent, first, count int64) []TreeNode
+	// Path returns the path of node in display form.
+	Path(node int64) string
+}
+
+// TreeNode describes a node of a response tree.
+type TreeNode struct {
+	ID    int64  `json:"id"`
+	Label string `json:"label"`
+	// Value is the display text of a scalar. It is empty for containers.
+	Value string `json:"value,omitempty"`
+	Kind  string `json:"kind"`
+	// Empty reports whether a container has no children.
+	Empty bool `json:"empty,omitempty"`
+}
+
 // Handlers receive the user's actions. They are called on the UI thread and
 // must return immediately.
 type Handlers struct {
@@ -33,17 +68,68 @@ type Handlers struct {
 	SendRequested func(editorState string)
 	// CancelRequested is called when the user cancels the running request.
 	CancelRequested func()
+	// EditorChanged receives the editor state as JSON whenever the user
+	// changes it.
+	EditorChanged func(editorState string)
+	// Command receives a command of the user as JSON, as described at
+	// bridge_show_main_window in bridge.h.
+	Command func(command string)
+	// WindowClosing receives the window geometry and the splitter state when
+	// the main window closes.
+	WindowClosing func(geometry, splitterState []byte)
+}
+
+// WindowState is the saved state of the main window, as produced by
+// Handlers.WindowClosing. Empty values select the defaults.
+type WindowState struct {
+	Geometry      []byte
+	SplitterState []byte
 }
 
 // Run creates the application, shows the main window and blocks until the
 // last window is closed. It returns the exit code of the event loop. Run must
 // be called from the main goroutine, which must have been locked to the main
 // OS thread by calling runtime.LockOSThread in an init function.
-func Run(eventHandlers Handlers) int {
+func Run(eventHandlers Handlers, window WindowState) int {
 	handlers = eventHandlers
 	startApplication()
-	C.bridge_show_main_window()
+	C.bridge_show_main_window(
+		bytesData(window.Geometry), C.size_t(len(window.Geometry)),
+		bytesData(window.SplitterState), C.size_t(len(window.SplitterState)))
 	return exec()
+}
+
+// SetWorkspace shows the workspace described by snapshot, given as JSON as
+// described at bridge_set_workspace in bridge.h. It must be called on the UI
+// thread.
+func SetWorkspace(snapshot string) {
+	C.bridge_set_workspace(stringData(snapshot), C.size_t(len(snapshot)))
+}
+
+// ShowRequest loads a request into the request editor, given as JSON as
+// described at bridge_show_request in bridge.h. It must be called on the UI
+// thread.
+func ShowRequest(request string) {
+	C.bridge_show_request(stringData(request), C.size_t(len(request)))
+}
+
+// SetRequestTitle shows the name of the edited request and whether it is
+// modified. It must be called on the UI thread.
+func SetRequestTitle(name string, modified bool) {
+	C.bridge_set_request_title(stringData(name), C.size_t(len(name)), boolValue(modified))
+}
+
+// ShowMessage informs the user with text. It returns immediately. It must be
+// called on the UI thread.
+func ShowMessage(text string) {
+	C.bridge_show_message(stringData(text), C.size_t(len(text)))
+}
+
+// Confirm asks the user a yes-or-no question and returns immediately. The
+// answer is passed to answered on the UI thread. It must be called on the UI
+// thread.
+func Confirm(question string, answered func(accepted bool)) {
+	C.bridge_confirm(stringData(question), C.size_t(len(question)), C.uintptr_t(cgo.NewHandle(answered)))
 }
 
 // Dispatch schedules task to run on the UI thread and returns immediately. It
@@ -68,10 +154,21 @@ func SetSending(sending bool) {
 	C.bridge_set_sending(value)
 }
 
-// ShowResponse shows a response, given as JSON as described at
-// bridge_show_response in bridge.h. It must be called on the UI thread.
-func ShowResponse(responseView string) {
-	C.bridge_show_response(stringData(responseView), C.size_t(len(responseView)))
+// ShowResponse shows a response, described as JSON as at bridge_show_response
+// in bridge.h. body and prettyBody are the original and the pretty-printed
+// body; prettyBody is empty if the body cannot be pretty-printed. tree
+// provides the response tree, or is nil if the body is no JSON. It must be
+// called on the UI thread.
+func ShowResponse(responseView, body, prettyBody string, tree TreeSource) {
+	var treeHandle C.uintptr_t
+	if tree != nil {
+		treeHandle = C.uintptr_t(cgo.NewHandle(tree))
+	}
+	C.bridge_show_response(
+		stringData(responseView), C.size_t(len(responseView)),
+		stringData(body), C.size_t(len(body)),
+		stringData(prettyBody), C.size_t(len(prettyBody)),
+		treeHandle)
 }
 
 // DecodeText converts data from the named character set to UTF-8. It reports
@@ -125,6 +222,96 @@ func bridgeCancelRequested() {
 	}
 }
 
+// bridgeEditorChanged copies the editor state, which belongs to the bridge,
+// and passes it to the EditorChanged handler. It is called on the UI thread.
+//
+//export bridgeEditorChanged
+func bridgeEditorChanged(data *C.char, length C.size_t) {
+	editorState := C.GoStringN(data, C.int(length))
+	if handlers.EditorChanged != nil {
+		handlers.EditorChanged(editorState)
+	}
+}
+
+// bridgeCommand copies the command, which belongs to the bridge, and passes
+// it to the Command handler. It is called on the UI thread.
+//
+//export bridgeCommand
+func bridgeCommand(data *C.char, length C.size_t) {
+	command := C.GoStringN(data, C.int(length))
+	if handlers.Command != nil {
+		handlers.Command(command)
+	}
+}
+
+// bridgeWindowClosing copies the window geometry and the splitter state,
+// which belong to the bridge, and passes them to the WindowClosing handler.
+// It is called on the UI thread.
+//
+//export bridgeWindowClosing
+func bridgeWindowClosing(geometry *C.char, geometryLength C.size_t, splitter *C.char, splitterLength C.size_t) {
+	geometryData := C.GoBytes(unsafe.Pointer(geometry), C.int(geometryLength))
+	splitterData := C.GoBytes(unsafe.Pointer(splitter), C.int(splitterLength))
+	if handlers.WindowClosing != nil {
+		handlers.WindowClosing(geometryData, splitterData)
+	}
+}
+
+// bridgeConfirmed passes the answer to the question asked with the callback
+// referenced by handle and releases the handle. The bridge calls it on the UI
+// thread exactly once for every handle passed to bridge_confirm, which
+// transfers ownership of handle back to Go.
+//
+//export bridgeConfirmed
+func bridgeConfirmed(handle C.uintptr_t, accepted C.int) {
+	callbackHandle := cgo.Handle(handle)
+	answered := callbackHandle.Value().(func(bool))
+	callbackHandle.Delete()
+	answered(accepted != 0)
+}
+
+// bridgeTreeChildCount returns the number of children of parent in the tree
+// referenced by handle. It is called on the UI thread.
+//
+//export bridgeTreeChildCount
+func bridgeTreeChildCount(handle C.uintptr_t, parent C.int64_t) C.int64_t {
+	return C.int64_t(treeSource(handle).ChildCount(int64(parent)))
+}
+
+// bridgeTreeChildren returns children of parent in the tree referenced by
+// handle as JSON array of TreeNode and stores its length in length. Ownership
+// of the returned buffer, allocated with malloc, passes to the bridge, which
+// must release it with free. It is called on the UI thread.
+//
+//export bridgeTreeChildren
+func bridgeTreeChildren(handle C.uintptr_t, parent, first, count C.int64_t, length *C.size_t) *C.char {
+	children := treeSource(handle).Children(int64(parent), int64(first), int64(count))
+	encoded, err := json.Marshal(children)
+	if err != nil {
+		encoded = []byte("[]")
+	}
+	return allocate(encoded, length)
+}
+
+// bridgeTreePath returns the display path of node in the tree referenced by
+// handle and stores its length in length. Ownership of the returned buffer,
+// allocated with malloc, passes to the bridge, which must release it with
+// free. It is called on the UI thread.
+//
+//export bridgeTreePath
+func bridgeTreePath(handle C.uintptr_t, node C.int64_t, length *C.size_t) *C.char {
+	return allocate([]byte(treeSource(handle).Path(int64(node))), length)
+}
+
+// bridgeTreeRelease releases the tree referenced by handle. The bridge calls
+// it exactly once for every tree handle passed to bridge_show_response, which
+// transfers ownership of handle back to Go. It is called on the UI thread.
+//
+//export bridgeTreeRelease
+func bridgeTreeRelease(handle C.uintptr_t) {
+	cgo.Handle(handle).Delete()
+}
+
 func startApplication() {
 	C.bridge_init()
 	started.Store(true)
@@ -148,6 +335,58 @@ func measureMainWindow(width, height int) [3]int {
 	var sizes [3]C.int
 	C.bridge_measure_main_window(C.int(width), C.int(height), &sizes[0], C.int(len(sizes)))
 	return [3]int{int(sizes[0]), int(sizes[1]), int(sizes[2])}
+}
+
+// showMainWindow creates and shows a main window. It must be called on the UI
+// thread.
+func showMainWindow() {
+	C.bridge_show_main_window(nil, 0, nil, 0)
+}
+
+func boolValue(value bool) C.int {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+// bytesData returns a pointer to data for the duration of a C call. The C
+// side must not keep it.
+func bytesData(data []byte) *C.char {
+	if len(data) == 0 {
+		return nil
+	}
+	return (*C.char)(unsafe.Pointer(&data[0]))
+}
+
+// responseLoading reports whether the response view is still loading a body.
+// It must be called on the UI thread.
+func responseLoading() bool {
+	return C.bridge_response_loading() != 0
+}
+
+// appearance returns the colors reported by bridge_appearance and the name of
+// the widget style. It must be called on the UI thread.
+func appearance() ([]uint32, string) {
+	var colors [17]C.uint
+	var name [64]C.char
+	C.bridge_appearance(&colors[0], C.int(len(colors)), &name[0], C.size_t(len(name)))
+	result := make([]uint32, len(colors))
+	for idx, color := range colors {
+		result[idx] = uint32(color)
+	}
+	return result, C.GoString(&name[0])
+}
+
+func treeSource(handle C.uintptr_t) TreeSource {
+	return cgo.Handle(handle).Value().(TreeSource)
+}
+
+// allocate copies data into a buffer allocated with malloc and stores its
+// length in length.
+func allocate(data []byte, length *C.size_t) *C.char {
+	*length = C.size_t(len(data))
+	return (*C.char)(C.CBytes(data))
 }
 
 // stringData returns a pointer to the bytes of text for the duration of a C

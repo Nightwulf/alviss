@@ -24,7 +24,8 @@ const (
 )
 
 // responseView is the response as shown by the bridge, see
-// bridge_show_response in bridge.h.
+// bridge_show_response in bridge.h. Body, PrettyBody and Tree are passed to
+// the bridge separately from the JSON description.
 type responseView struct {
 	State            string       `json:"state"`
 	Error            string       `json:"error,omitempty"`
@@ -34,9 +35,11 @@ type responseView struct {
 	Metrics          *viewMetrics `json:"metrics,omitempty"`
 	EffectiveRequest string       `json:"effective_request,omitempty"`
 	Language         string       `json:"language,omitempty"`
-	Body             string       `json:"body"`
-	PrettyBody       string       `json:"pretty_body,omitempty"`
 	Notice           string       `json:"notice,omitempty"`
+
+	Body       string        `json:"-"`
+	PrettyBody string        `json:"-"`
+	Tree       *responseTree `json:"-"`
 }
 
 type viewHeader struct {
@@ -93,7 +96,10 @@ func buildView(response *transport.Response, err error, decode textDecoder) resp
 	}
 	switch view.Language {
 	case languageJSON:
-		view.PrettyBody, _ = prettyJSON(view.Body)
+		if tree, ok := newResponseTree([]byte(view.Body)); ok {
+			view.Tree = tree
+			view.PrettyBody, _ = prettyJSON(view.Body)
+		}
 	case languageXML:
 		view.PrettyBody, _ = prettyXML(view.Body)
 	}
