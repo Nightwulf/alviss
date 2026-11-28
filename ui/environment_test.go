@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/secret"
 	"nightwulf.org/alviss/state"
 )
 
@@ -102,13 +104,14 @@ func TestEnvironmentPresenter(test *testing.T) {
 		}
 	})
 
-	test.Run("WS-005/WS-007/edited environment values are marked and saved", func(test *testing.T) {
+	test.Run("WS-005/WS-007/ENV-010/edited environment values and headers are marked and saved", func(test *testing.T) {
 		presenter, screen, path := newOpenPresenter(test)
 		addRequest(test, presenter, "list")
 		api := presenter.workspace.APIs[0]
 		presenter.Command(`{"command":"new_variable","id":"` + string(api.ID) + `","name":"version"}`)
 		variable := api.Variables[0]
-		state := environmentState{BaseURL: "https://api.example.org", Values: []valueRow{{Variable: string(variable.ID), Set: true, Value: "v1"}}}
+		state := environmentState{BaseURL: "https://api.example.org", Values: []valueRow{{Variable: string(variable.ID), Set: true, Value: "v1"}},
+			Headers: []editorRow{{Name: "X-Version", Value: "{{env.version}}", Enabled: true}}}
 		editEnvironment(presenter, api.BaseEnvironment.ID, state)
 		if !screen.marked[string(api.BaseEnvironment.ID)] || !screen.lastSnapshot().Nodes[0].Modified {
 			test.Error("the edited environment is not marked as modified")
@@ -116,7 +119,8 @@ func TestEnvironmentPresenter(test *testing.T) {
 		presenter.Command(`{"command":"save"}`)
 		flush(test, presenter)
 		saved := readWorkspace(test, path).APIs[0].BaseEnvironment.Values.Saved()
-		if saved.BaseURL != "https://api.example.org" || len(saved.Values) != 1 || saved.Values[0].Value != "v1" || saved.Values[0].Variable.Name != "version" {
+		if saved.BaseURL != "https://api.example.org" || len(saved.Values) != 1 || saved.Values[0].Value != "v1" || saved.Values[0].Variable.Name != "version" ||
+			len(saved.Headers) != 1 || saved.Headers[0].Value != "{{env.version@"+string(variable.ID)+"}}" {
 			test.Errorf("saved = %+v", saved)
 		}
 	})
@@ -247,11 +251,10 @@ func TestTemplateAssistance(test *testing.T) {
 		api := presenter.workspace.APIs[0]
 		presenter.Command(`{"command":"new_variable","id":"` + string(api.ID) + `","name":"version"}`)
 		presenter.Command(`{"command":"new_variable","id":"` + string(api.ID) + `","name":"unset value"}`)
-		secret, _ := presenter.workspace.AddSecret(api.ID, "password")
+		password, _ := presenter.workspace.AddSecret(api.ID, "password")
 		api.BaseEnvironment.Values.SetWorking(model.EnvironmentValues{Values: []model.Value{{Variable: model.Reference{ID: api.Variables[0].ID}, Value: "v1"}}})
-		presenter.secrets = func(_ *model.API, environment *model.Environment, declaration *model.Declaration) (string, bool, error) {
-			return "hunter2", declaration.ID == secret.ID, nil
-		}
+		address := secret.Address{Workspace: presenter.workspace.ID, API: api.ID, Environment: api.BaseEnvironment.ID, Secret: password.ID}
+		presenter.store.Set(context.Background(), address, secret.Label{}, "hunter2")
 		presenter.Command(`{"command":"select","id":"` + string(requestID) + `"}`)
 		return presenter, api
 	}

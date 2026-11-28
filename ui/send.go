@@ -31,6 +31,11 @@ const (
 type outgoing struct {
 	request transport.Request
 	body    func() ([]byte, error)
+	// oauth is set if the request needs an OAuth 2.0 access token.
+	oauth *oauthRequest
+	// sensitive holds further values to mask in the effective request, such
+	// as Basic credentials made of secrets (SEC-012).
+	sensitive []string
 }
 
 // preparation evaluates the templates of one request.
@@ -39,6 +44,10 @@ type preparation struct {
 	// directory is the directory of the workspace file, against which file
 	// paths are resolved (HTTP-005).
 	directory string
+	// markers is set when a URL is composed for display only. Secrets and
+	// references that cannot be resolved are then replaced by markers, which
+	// map to the text shown instead.
+	markers map[string]string
 }
 
 // url composes the request URL from the base URL of the active environment
@@ -245,8 +254,33 @@ func (work preparation) parse(stored, what string) (*template.Template, error) {
 func (work preparation) evaluate(parsed *template.Template, context template.Context) (string, error) {
 	return parsed.Evaluate(context, func(expression *template.Expression) (string, error) {
 		value, err := work.refs.value(expression)
+		if work.markers != nil && (err != nil || value.secret) {
+			marker := fmt.Sprintf("ALVISSMARKER%dX", len(work.markers))
+			work.markers[marker] = work.refs.label(expression)
+			if err == nil {
+				work.markers[marker] = secretMask
+			}
+			return marker, nil
+		}
 		return value.value, err
 	})
+}
+
+// composedURL returns the URL request is sent to, for display: the base URL
+// of the active environment joined with the request path, variables resolved
+// and secrets masked (HTTP-002). References that cannot be resolved are shown
+// as written.
+func composedURL(request *model.Request, refs *references, workspacePath string) string {
+	values := request.Values.Working()
+	work := preparation{refs: refs, directory: filepath.Dir(workspacePath), markers: map[string]string{}}
+	address, err := work.url(values)
+	if err != nil {
+		return refs.display(values.URL)
+	}
+	for marker, text := range work.markers {
+		address = strings.ReplaceAll(address, marker, text)
+	}
+	return address
 }
 
 // file resolves a path stored relative to the directory of the workspace
@@ -273,7 +307,7 @@ func prepare(workspace *model.Workspace, request *model.Request, refs *reference
 	if err != nil {
 		return outgoing{}, err
 	}
-	inheritance, _ := workspace.Inherited(request.ID)
+	inheritance, _ := workspace.InheritedIn(request.ID, refs.environment.ID)
 	headers, err := work.headers(model.EffectiveHeaders(inheritance.Headers, values.Headers, values.SuppressHeaders))
 	if err != nil {
 		return outgoing{}, err
@@ -285,7 +319,12 @@ func prepare(workspace *model.Workspace, request *model.Request, refs *reference
 	if contentType != "" && !hasHeader(headers, "Content-Type") {
 		headers = append(headers, transport.Header{Name: "Content-Type", Value: contentType})
 	}
-	return outgoing{request: transport.Request{Method: values.Method, URL: address, Headers: headers}, body: body}, nil
+	prepared := outgoing{request: transport.Request{Method: values.Method, URL: address, Headers: headers}, body: body}
+	auth, _ := model.EffectiveAuth(inheritance, values.Auth, request.ID)
+	if err := work.applyAuth(auth, &prepared); err != nil {
+		return outgoing{}, err
+	}
+	return prepared, nil
 }
 
 // relativePath returns path relative to the directory of the workspace file,

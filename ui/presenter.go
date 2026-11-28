@@ -9,6 +9,7 @@ import (
 	"nightwulf.org/alviss/bridge"
 	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/secret"
 	"nightwulf.org/alviss/state"
 	"nightwulf.org/alviss/store"
 	"nightwulf.org/alviss/transport"
@@ -22,13 +23,19 @@ type screen interface {
 	ShowResponse(view responseView, encodedView string)
 	SetWorkspace(snapshot string)
 	ShowRequest(request string)
+	SetComposedURL(address string)
 	ShowAPI(api string)
 	ShowGroup(group string)
 	SetEnvironments(selector string)
 	SetEditorTitle(name string, modified bool)
 	SetEnvironmentModified(id string, modified bool)
+	SetSecretStates(states string)
+	AskPassword(text string, create bool, answered func(password string, accepted bool))
+	ShowSecretValue(environment, secret, value string)
 	ShowMessage(text string)
 	Confirm(question string, answered func(accepted bool))
+	SetAppearance(mode string)
+	ShowPreferences(settings string)
 }
 
 // bridgeScreen implements screen through the bridge.
@@ -42,8 +49,16 @@ type Presenter struct {
 	client *transport.Client
 	// cancel is set while a request is running.
 	cancel context.CancelFunc
-	// secrets supplies the values of secrets.
-	secrets secretSource
+	// stores provides the secret store of a workspace; store is the one of
+	// the open workspace, or nil if none is available.
+	stores SecretStores
+	store  secret.Store
+	// storeProblem explains why the secret store of the open workspace
+	// cannot be used, or is empty.
+	storeProblem string
+	settings     state.Settings
+	// tokens caches OAuth 2.0 access tokens; it is used by goroutines too.
+	tokens *tokenCache
 
 	workspace *model.Workspace
 	path      string
@@ -60,16 +75,19 @@ type Presenter struct {
 }
 
 // NewPresenter returns a presenter that executes requests with client and
-// starts with the user interface state saved.
-func NewPresenter(client *transport.Client, saved state.State) *Presenter {
-	return newPresenter(bridgeScreen{}, client, saved)
+// starts with the user interface state saved and the settings of the user.
+func NewPresenter(client *transport.Client, saved state.State, settings state.Settings) *Presenter {
+	presenter := newPresenter(bridgeScreen{}, client, saved, nil)
+	presenter.settings = settings.Normalized()
+	presenter.stores = presenter.settingsStore
+	return presenter
 }
 
-func newPresenter(view screen, client *transport.Client, saved state.State) *Presenter {
+func newPresenter(view screen, client *transport.Client, saved state.State, stores SecretStores) *Presenter {
 	if saved.ExpandedNodes == nil {
 		saved.ExpandedNodes = map[string][]string{}
 	}
-	return &Presenter{screen: view, client: client, saves: newSaver(), state: saved, secrets: noSecretStore}
+	return &Presenter{screen: view, client: client, saves: newSaver(), state: saved, stores: stores, settings: state.DefaultSettings(), tokens: newTokenCache()}
 }
 
 // Handlers returns the handlers that connect the bridge to the presenter.
@@ -80,15 +98,25 @@ func (presenter *Presenter) Handlers() bridge.Handlers {
 		EditorChanged:       presenter.EditorChanged,
 		Command:             presenter.Command,
 		WindowClosing:       presenter.WindowClosing,
+		Started:             presenter.Started,
 		TemplateSpans:       presenter.TemplateSpans,
 		TemplateHover:       presenter.TemplateHover,
 		TemplateCompletions: presenter.TemplateCompletions,
 	}
 }
 
-// WindowState returns the saved state of the main window.
+// WindowState returns the initial state of the main window.
 func (presenter *Presenter) WindowState() bridge.WindowState {
-	return bridge.WindowState{Geometry: presenter.state.WindowGeometry, SplitterState: presenter.state.SplitterState}
+	return bridge.WindowState{Geometry: presenter.state.WindowGeometry, SplitterState: presenter.state.SplitterState, Appearance: presenter.settings.Appearance}
+}
+
+// Started reopens the workspace that was open when the client was last
+// closed (WS-022). If it cannot be opened, the client stays without
+// workspace and the user is informed (WS-023).
+func (presenter *Presenter) Started() {
+	if path := presenter.state.LastWorkspace; path != "" && presenter.workspace == nil {
+		presenter.openWorkspace(path)
+	}
 }
 
 // WindowClosing records the state of the main window.
@@ -142,29 +170,52 @@ func (presenter *Presenter) Cancel() {
 	}
 }
 
-// start evaluates the request and sends it in a goroutine.
+// start reads the secret values the request needs in a goroutine, because
+// the secret store may block, and then sends the request.
 func (presenter *Presenter) start(request *model.Request, api *model.API) {
-	refs := newReferences(presenter.workspace, api, presenter.activeEnvironment(api), presenter.secrets)
-	prepared, err := prepare(presenter.workspace, request, refs, presenter.path)
-	if err != nil {
-		view := responseView{State: stateError, Error: i18n.Tr("The request cannot be sent: %1", err)}
-		presenter.screen.ShowResponse(view, encodeView(view))
-		return
-	}
+	addresses := presenter.secretAddresses(request, api)
 	ctx, cancel := context.WithCancel(context.Background())
 	presenter.cancel = cancel
 	presenter.screen.SetSending(true)
+	store := presenter.store
+	workspace := presenter.workspace
 	go func() {
-		var response *transport.Response
-		body, err := prepared.body()
-		if err == nil {
-			outgoing := prepared.request
-			outgoing.Body = body
-			response, err = presenter.client.Do(ctx, outgoing)
+		fetched := fetchSecrets(ctx, store, workspace.ID, addresses)
+		presenter.screen.Dispatch(func() { presenter.send(ctx, workspace, request, api, fetched) })
+	}()
+}
+
+// send evaluates the request with the secret values read and sends it in a
+// goroutine. Secret values are masked in the effective request (SEC-012).
+func (presenter *Presenter) send(ctx context.Context, workspace *model.Workspace, request *model.Request, api *model.API, fetched *fetchedSecrets) {
+	if ctx.Err() != nil || workspace != presenter.workspace {
+		view := responseView{State: stateCancelled}
+		presenter.finish(view, encodeView(view))
+		return
+	}
+	refs := newReferences(presenter.workspace, api, presenter.activeEnvironment(api), fetched.source)
+	prepared, err := prepare(presenter.workspace, request, refs, presenter.path)
+	if err != nil {
+		view := responseView{State: stateError, Error: i18n.Tr("The request cannot be sent: %1", err)}
+		presenter.finish(view, encodeView(view))
+		return
+	}
+	masked := append(fetched.used, prepared.sensitive...)
+	key := tokenKey{api: api.ID, environment: refs.environment.ID}
+	go func() {
+		response, tokens, err := presenter.execute(ctx, prepared, key)
+		masked = append(masked, tokens...)
+		var view responseView
+		var failedToken *tokenError
+		if errors.As(err, &failedToken) {
+			// The response of the token endpoint is shown (AUTH-011).
+			view = buildView(failedToken.response, nil, bridge.DecodeText)
+			view.State, view.Error = stateError, failedToken.Error()
 		} else {
-			err = errors.New(i18n.Tr("The body cannot be read: %1", err))
+			view = buildView(response, err, bridge.DecodeText)
 		}
-		view := buildView(response, err, bridge.DecodeText)
+		view.EffectiveRequest = maskSecrets(view.EffectiveRequest, masked)
+		view.Error = maskSecrets(view.Error, masked)
 		encoded := encodeView(view)
 		presenter.screen.Dispatch(func() { presenter.finish(view, encoded) })
 	}()
@@ -183,6 +234,7 @@ func (bridgeScreen) SetWorkspace(snapshot string) {
 	bridge.SetWorkspace(snapshot)
 }
 func (bridgeScreen) ShowRequest(request string)      { bridge.ShowRequest(request) }
+func (bridgeScreen) SetComposedURL(address string)   { bridge.SetComposedURL(address) }
 func (bridgeScreen) ShowAPI(api string)              { bridge.ShowAPI(api) }
 func (bridgeScreen) ShowGroup(group string)          { bridge.ShowGroup(group) }
 func (bridgeScreen) SetEnvironments(selector string) { bridge.SetEnvironments(selector) }
@@ -192,7 +244,16 @@ func (bridgeScreen) SetEditorTitle(name string, modified bool) {
 func (bridgeScreen) SetEnvironmentModified(id string, modified bool) {
 	bridge.SetEnvironmentModified(id, modified)
 }
-func (bridgeScreen) ShowMessage(text string) { bridge.ShowMessage(text) }
+func (bridgeScreen) SetSecretStates(states string) { bridge.SetSecretStates(states) }
+func (bridgeScreen) AskPassword(text string, create bool, answered func(string, bool)) {
+	bridge.AskPassword(text, create, answered)
+}
+func (bridgeScreen) ShowSecretValue(environment, secret, value string) {
+	bridge.ShowSecretValue(environment, secret, value)
+}
+func (bridgeScreen) ShowMessage(text string)         { bridge.ShowMessage(text) }
+func (bridgeScreen) SetAppearance(mode string)       { bridge.SetAppearance(mode) }
+func (bridgeScreen) ShowPreferences(settings string) { bridge.ShowPreferences(settings) }
 func (bridgeScreen) Confirm(question string, answered func(bool)) {
 	bridge.Confirm(question, answered)
 }
@@ -204,11 +265,6 @@ func (bridgeScreen) ShowResponse(view responseView, encodedView string) {
 		tree = view.Tree
 	}
 	bridge.ShowResponse(encodedView, view.Body, view.PrettyBody, tree)
-}
-
-// noSecretStore is the secret source while no secret store exists.
-func noSecretStore(*model.API, *model.Environment, *model.Declaration) (string, bool, error) {
-	return "", false, errors.New(i18n.Tr("no secret store is available yet"))
 }
 
 // encodeJSON encodes a view for the bridge. Views are plain data whose

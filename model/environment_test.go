@@ -205,6 +205,50 @@ func TestHeaderInheritance(test *testing.T) {
 	})
 }
 
+func TestEnvironmentHeaders(test *testing.T) {
+	enabled := func(name, value string) Header { return Header{Name: name, Value: value, Enabled: true} }
+
+	test.Run("ENV-010/ENV-011/the active environment replaces headers of the base environment", func(test *testing.T) {
+		workspace := newTestWorkspace(test)
+		api := mustAPI(test, workspace, "API")
+		staging, _ := workspace.AddEnvironment(api.ID, "staging")
+		local, _ := workspace.AddEnvironment(api.ID, "local")
+		api.BaseEnvironment.Values.SetWorking(EnvironmentValues{Headers: []Header{enabled("X-Tenant", "base"), enabled("X-Base", "1"), {Name: "X-Off", Value: "x"}}})
+		staging.Values.SetWorking(EnvironmentValues{Headers: []Header{enabled("x-tenant", "staging"), enabled("X-Staging", "1")}})
+		request := mustRequest(test, workspace, api.ID, "request")
+		cases := map[ULID][]Header{
+			staging.ID:             {enabled("X-Base", "1"), enabled("x-tenant", "staging"), enabled("X-Staging", "1")},
+			local.ID:               {enabled("X-Tenant", "base"), enabled("X-Base", "1")},
+			api.BaseEnvironment.ID: {enabled("X-Tenant", "base"), enabled("X-Base", "1")},
+		}
+		for active, want := range cases {
+			inheritance, _ := workspace.InheritedIn(request.ID, active)
+			if headers := EffectiveHeaders(inheritance.Headers, nil, nil); !reflect.DeepEqual(headers, want) {
+				test.Errorf("headers in %s = %v, want %v", active, headers, want)
+			}
+		}
+	})
+
+	test.Run("ENV-012/API, group and request headers take precedence and environment headers can be suppressed", func(test *testing.T) {
+		workspace := newTestWorkspace(test)
+		api := mustAPI(test, workspace, "API")
+		api.BaseEnvironment.Values.SetWorking(EnvironmentValues{Headers: []Header{enabled("Accept", "environment"), enabled("X-Env", "1"), enabled("X-Trace", "1")}})
+		api.Values.SetWorking(APIValues{Headers: []Header{enabled("accept", "api")}})
+		group := mustGroup(test, workspace, api.ID, "group")
+		group.Values.SetWorking(GroupValues{SuppressHeaders: []string{"x-trace"}})
+		request := mustRequest(test, workspace, group.ID, "request")
+		inheritance, _ := workspace.InheritedIn(request.ID, api.BaseEnvironment.ID)
+		headers := EffectiveHeaders(inheritance.Headers, []Header{enabled("X-Env", "request")}, nil)
+		want := []Header{enabled("accept", "api"), enabled("X-Env", "request")}
+		if !reflect.DeepEqual(headers, want) {
+			test.Errorf("headers = %v, want %v", headers, want)
+		}
+		if inheritance.Headers[0].From != api.BaseEnvironment.ID {
+			test.Errorf("source = %s, want the base environment", inheritance.Headers[0].From)
+		}
+	})
+}
+
 func mustVariable(test *testing.T, workspace *Workspace, api *API, name string) *Declaration {
 	test.Helper()
 	declaration, err := workspace.AddVariable(api.ID, name)

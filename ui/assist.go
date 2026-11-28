@@ -105,7 +105,7 @@ func (presenter *Presenter) TemplateHover(text string, position int) string {
 		case err != nil:
 			return err.Error()
 		case value.secret:
-			return i18n.Tr("%1 = %2 (from %3)", refs.label(expression), secretMask, value.source)
+			return i18n.Tr("%1 = %2 (secret)", refs.label(expression), secretMask)
 		default:
 			return i18n.Tr("%1 = %2 (from %3)", refs.label(expression), value.value, value.source)
 		}
@@ -156,7 +156,7 @@ func (presenter *Presenter) selectionReferences() *references {
 	if api == nil {
 		return nil
 	}
-	return newReferences(presenter.workspace, api, presenter.activeEnvironment(api), presenter.secrets)
+	return newReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets)
 }
 
 // candidates returns the names that may follow the given segments of an

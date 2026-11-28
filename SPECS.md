@@ -45,6 +45,8 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **WS-019** When the client opens a workspace with an older schema version, the client shall migrate it to the current version and keep a backup of the original file.
 - **WS-020** If the workspace file declares a newer schema version than supported, then the client shall refuse to open it and inform the user.
 - **WS-021** If the workspace file does not conform to Appendix A, then the client shall refuse to open it and report the location and cause of the first error.
+- **WS-022** When the client starts, the client shall reopen the workspace that was open when the client was last closed.
+- **WS-023** If the workspace to reopen cannot be opened, then the client shall start without workspace and inform the user.
 
 ### 2.2 ORG – Organization
 
@@ -72,6 +74,9 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **ENV-007** The client shall persist the active environment per API in the *state file*.
 - **ENV-008** The client shall permanently display the active environment of the API that owns the selected request.
 - **ENV-009** Where an environment is marked as *protected*, the client shall require confirmation before sending a request with a method other than GET, HEAD or OPTIONS.
+- **ENV-010** The client shall let each environment define headers.
+- **ENV-011** The client shall apply the headers of the base environment and of the active environment to all requests of the API, with headers of the active environment taking precedence over headers of the same name of the base environment.
+- **ENV-012** The client shall treat environment headers as inherited from outside the API, such that headers of the same name defined on API, group or request level take precedence and a request or group can suppress them according to HTTP-023.
 
 ### 2.4 AUTH – Authentication
 
@@ -324,6 +329,7 @@ To satisfy WS-003, the client serializes as follows:
 | `protected` | boolean | Optional, default `false` (ENV-009). Not used for the base environment. |
 | `base_url` | string, *template* | Optional. |
 | `values` | array of Value | Values for declared variables. |
+| `headers` | array of Header | Optional (ENV-010). Headers of a named environment replace headers of the same name of the base environment (ENV-011). |
 | `tls` | TLS | Optional. An environment's `tls` replaces the base environment's `tls` as a whole. |
 
 **Value**

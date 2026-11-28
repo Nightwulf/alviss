@@ -34,8 +34,18 @@ void bridge_set_window_icon(const char *data, size_t length);
 //    "body": {"type": "none" | "json" | "xml" | "text" | "form_urlencoded" |
 //                     "multipart" | "binary",
 //             "text": string, "fields": [row], "parts": [part],
-//             "path": string}}
+//             "path": string},
+//    "auth": auth}
 //   row:  {"name": string, "value": string, "enabled": bool}
+//   auth: {"type": "inherit" | "none" | "basic" | "bearer" | "api_key" |
+//                  "oauth2_client_credentials",
+//          "username", "password", "token", "name", "value",
+//          "token_url", "client_id", "client_secret", "scope": string,
+//          "in": "header" | "query", "client_auth": "basic" | "post",
+//          "extra_params": [row], "expiry_margin_s": int,
+//          "retry_on_401": bool, "applied": string}
+//     where "applied" describes the configuration that applies and is only
+//     shown
 //   part: {"name": string, "kind": "text" | "file", "value": string,
 //          "content_type": string, "enabled": bool}
 // where the value of a file part is its path. When the user cancels, the
@@ -57,10 +67,13 @@ void bridge_set_window_icon(const char *data, size_t length);
 //   {"command": "activate_environment", "id": API, "environment": string}
 //   {"command": "edit_environment", "id": string,
 //    "state": {"protected": bool, "base_url": string,
-//              "values": [{"variable": string, "set": bool, "value": string}]}}
-//   {"command": "edit_api", "id": string, "state": {"headers": [row]}}
+//              "values": [{"variable": string, "set": bool, "value": string}],
+//              "headers": [row]}}
+//   {"command": "edit_api", "id": string,
+//    "state": {"headers": [row], "auth": auth}}
 //   {"command": "edit_group", "id": string,
-//    "state": {"headers": [row], "suppress_headers": [string]}}
+//    "state": {"headers": [row], "suppress_headers": [string], "auth": auth}}
+//   {"command": "discard_token", "id": selected element}
 //   {"command": "choose_file", "target": "binary" | "part", "position": int,
 //    "path": string}
 //     where position is the index of the part
@@ -89,34 +102,55 @@ void bridge_set_workspace(const char *data, size_t length);
 // bridge_show_request loads a request into the request editor and shows it in
 // the middle column. data holds length bytes of UTF-8 encoded JSON:
 //   {"id": string, "name": string, "modified": bool, "method": string,
-//    "url": string, "query": [row], "headers": [row],
+//    "url": string, "composed_url": string, "query": [row], "headers": [row],
 //    "inherited": [{"name": string, "value": string, "from": string,
 //                   "sent": bool}],
-//    "body": body}
+//    "body": body, "auth": auth}
 // with rows and body as in the editor state. An empty id clears and disables
 // the editor. data belongs to the caller and is copied before the function
 // returns. It must be called on the UI thread.
 void bridge_show_request(const char *data, size_t length);
 
+// bridge_set_composed_url shows the URL the edited request is sent to: the
+// base URL of the active environment joined with the request path, as
+// composed by Go. The field is read-only; the path is edited separately.
+// address holds length bytes of UTF-8, belongs to the caller and is copied.
+// It must be called on the UI thread.
+void bridge_set_composed_url(const char *address, size_t length);
+
 // bridge_show_api loads an API into the API editor and shows it in the middle
 // column. data holds length bytes of UTF-8 encoded JSON:
 //   {"id": string, "name": string, "modified": bool,
 //    "variables": [{"id": string, "name": string}],
-//    "environments": [{"id": string, "label": string, "base": bool,
+//    "environments": [{"id": string, "name": string, "label": string,
+//                      "base": bool,
 //                      "modified": bool, "protected": bool,
 //                      "base_url": string,
 //                      "values": [{"variable": string, "name": string,
-//                                  "set": bool, "value": string}]}],
-//    "headers": [row]}
+//                                  "set": bool, "value": string}],
+//                      "headers": [row]}],
+//    "secrets": [{"id": string, "name": string}],
+//    "secrets_available": bool,
+//    "headers": [row], "auth": auth}
 // data belongs to the caller and is copied before the function returns. It
-// must be called on the UI thread.
+// must be called on the UI thread. When the user enters, reveals or clears a
+// secret value, the bridge calls bridgeCommand with
+//   {"command": "set_secret", "id": secret, "environment": string,
+//    "value": string}
+//   {"command": "reveal_secret" | "clear_secret", "id": secret,
+//    "environment": string}
+// and for the secret declarations
+//   {"command": "new_secret", "id": API, "name": string}
+//   {"command": "rename_secret", "id": string, "name": string}
+//   {"command": "delete_secret", "id": string}
 void bridge_show_api(const char *data, size_t length);
 
 // bridge_show_group loads a group into the group editor and shows it in the
 // middle column. data holds length bytes of UTF-8 encoded JSON:
 //   {"id": string, "name": string, "modified": bool, "headers": [row],
 //    "inherited": [{"name": string, "value": string, "from": string,
-//                   "sent": bool}]}
+//                   "sent": bool}],
+//    "auth": auth}
 // data belongs to the caller and is copied before the function returns. It
 // must be called on the UI thread.
 void bridge_show_group(const char *data, size_t length);
@@ -129,6 +163,22 @@ void bridge_show_group(const char *data, size_t length);
 // An empty api disables the selector. data belongs to the caller and is
 // copied before the function returns. It must be called on the UI thread.
 void bridge_set_environments(const char *data, size_t length);
+
+// bridge_set_secret_states shows in the API editor which secrets have values.
+// data holds length bytes of UTF-8 encoded JSON:
+//   {"api": string, "states": {environment: {secret: bool}}, "error": string}
+// States of another API than the one shown are ignored. data belongs to the
+// caller and is copied before the function returns. It must be called on the
+// UI thread.
+void bridge_set_secret_states(const char *data, size_t length);
+
+// bridge_show_secret_value shows the value of the secret in the environment,
+// both given by their identifiers, unmasked in the API editor until the user
+// hides it or leaves it. All three arguments hold the given number of bytes
+// of UTF-8, belong to the caller and are copied; the value is not kept after
+// it is hidden. It must be called on the UI thread.
+void bridge_show_secret_value(const char *environment, size_t environment_length, const char *secret, size_t secret_length,
+                              const char *value, size_t value_length);
 
 // bridge_set_editor_title shows the name of the edited element and whether
 // it is modified. name holds length bytes of UTF-8 and belongs to the caller,
@@ -213,6 +263,32 @@ void bridge_show_response(const char *view, size_t view_length,
                           const char *body, size_t body_length,
                           const char *pretty_body, size_t pretty_body_length,
                           uintptr_t tree_handle);
+
+// bridge_set_appearance applies the appearance mode, which holds length
+// bytes of UTF-8: "dark", "light" or "system". With "system", the client
+// follows the color scheme of the system, also when it changes. The widget
+// style is kept. mode belongs to the caller and is copied. It must be called
+// on the UI thread after bridge_init.
+void bridge_set_appearance(const char *mode, size_t length);
+
+// bridge_show_preferences shows the preferences dialog and returns
+// immediately. data holds length bytes of UTF-8 encoded JSON:
+//   {"appearance": "dark" | "light" | "system", "secret_store": "system" |
+//    "vault", "vault_lock_minutes": int}
+// When the user accepts, the bridge calls bridgeCommand with
+//   {"command": "preferences", "state": settings as above}
+// The menu entry calls bridgeCommand with {"command": "show_preferences"}.
+// data belongs to the caller and is copied. It must be called on the UI
+// thread.
+void bridge_show_preferences(const char *data, size_t length);
+
+// bridge_ask_password asks the user for the master password of the vault
+// and returns immediately. text holds length bytes of UTF-8 explaining the
+// request; it belongs to the caller and is copied. If create is not 0, the
+// user enters a new password twice. Ownership of handle passes to the
+// bridge, which hands it back exactly once through bridgePasswordEntered on
+// the UI thread. It must be called on the UI thread.
+void bridge_ask_password(const char *text, size_t length, int create, uintptr_t handle);
 
 // bridge_appearance reports the colors of the user interface for tests:
 // window, window text, base, text, button, button text, highlight,

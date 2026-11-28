@@ -3,9 +3,12 @@ package ui
 import (
 	"encoding/json"
 	"strings"
+	"time"
 
 	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/secret"
+	"nightwulf.org/alviss/state"
 )
 
 // environmentSelector is the environment selector above the workspace tree,
@@ -28,8 +31,13 @@ type apiEditorView struct {
 	Name         string            `json:"name"`
 	Modified     bool              `json:"modified,omitempty"`
 	Variables    []declarationView `json:"variables"`
+	Secrets      []declarationView `json:"secrets"`
 	Environments []environmentView `json:"environments"`
 	Headers      []editorRow       `json:"headers"`
+	Auth         authState         `json:"auth"`
+	// SecretsAvailable reports whether a secret store is available, so that
+	// secret values can be entered (SEC-006).
+	SecretsAvailable bool `json:"secrets_available,omitempty"`
 }
 
 type declarationView struct {
@@ -38,14 +46,15 @@ type declarationView struct {
 }
 
 type environmentView struct {
-	ID        string     `json:"id"`
-	Name      string     `json:"name,omitempty"`
-	Label     string     `json:"label"`
-	Base      bool       `json:"base,omitempty"`
-	Modified  bool       `json:"modified,omitempty"`
-	Protected bool       `json:"protected,omitempty"`
-	BaseURL   string     `json:"base_url,omitempty"`
-	Values    []valueRow `json:"values"`
+	ID        string      `json:"id"`
+	Name      string      `json:"name,omitempty"`
+	Label     string      `json:"label"`
+	Base      bool        `json:"base,omitempty"`
+	Modified  bool        `json:"modified,omitempty"`
+	Protected bool        `json:"protected,omitempty"`
+	BaseURL   string      `json:"base_url,omitempty"`
+	Values    []valueRow  `json:"values"`
+	Headers   []editorRow `json:"headers"`
 }
 
 // valueRow is the value of one declared variable in an environment. Set is
@@ -59,14 +68,16 @@ type valueRow struct {
 
 // environmentState is an environment as edited in the API editor.
 type environmentState struct {
-	Protected bool       `json:"protected"`
-	BaseURL   string     `json:"base_url"`
-	Values    []valueRow `json:"values"`
+	Protected bool        `json:"protected"`
+	BaseURL   string      `json:"base_url"`
+	Values    []valueRow  `json:"values"`
+	Headers   []editorRow `json:"headers"`
 }
 
 // apiState holds the values of an API as edited in the API editor.
 type apiState struct {
 	Headers []editorRow `json:"headers"`
+	Auth    *authState  `json:"auth"`
 }
 
 // activeEnvironment returns the active environment of api: the one recorded
@@ -96,6 +107,37 @@ func (presenter *Presenter) activateEnvironment(apiID, environmentID model.ULID)
 	}
 	presenter.state.ActiveEnvironments[presenter.path][string(apiID)] = string(environmentID)
 	presenter.showEnvironments()
+	if request := presenter.workspace.Request(presenter.selected); request != nil {
+		presenter.screen.SetComposedURL(composedURL(request, presenter.selectionReferences(), presenter.path))
+	}
+}
+
+// applySettings applies the settings the user accepted in the preferences
+// dialog without restart and saves them in the order they were made
+// (PLAT-009).
+func (presenter *Presenter) applySettings(encoded json.RawMessage) {
+	settings := presenter.settings
+	if json.Unmarshal(encoded, &settings) != nil {
+		return
+	}
+	settings = settings.Normalized()
+	previous := presenter.settings
+	presenter.settings = settings
+	presenter.screen.SetAppearance(settings.Appearance)
+	if vault, ok := presenter.store.(*secret.Vault); ok {
+		vault.SetLockAfter(time.Duration(settings.VaultLockMinutes) * time.Minute)
+	}
+	if settings.SecretStore != previous.SecretStore {
+		presenter.openStore()
+		presenter.showSelected()
+	}
+	presenter.saves.run(func() {
+		if err := state.SaveSettings(settings); err != nil {
+			presenter.screen.Dispatch(func() {
+				presenter.screen.ShowMessage(i18n.Tr("The settings cannot be saved: %1", err))
+			})
+		}
+	})
 }
 
 // selectedAPI returns the API owning the selected element, or nil.
@@ -167,10 +209,19 @@ func (presenter *Presenter) deleteEnvironment(id model.ULID) {
 	if environment == nil || environment == api.BaseEnvironment {
 		return
 	}
+	var addresses []secret.Address
+	for _, address := range presenter.apiAddresses(api) {
+		if address.Environment == id {
+			addresses = append(addresses, address)
+		}
+	}
 	workspace := presenter.workspace
 	presenter.screen.Confirm(i18n.Tr("Delete the environment %1 with all its values?", environment.Name), func(accepted bool) {
 		if accepted && workspace == presenter.workspace {
 			presenter.structural(func() (model.ULID, error) { return "", presenter.workspace.DeleteEnvironment(id) })
+			if presenter.workspace.Kind(id) == "" {
+				presenter.deleteSecretValues(addresses)
+			}
 		}
 	})
 }
@@ -186,7 +237,7 @@ func (presenter *Presenter) editEnvironment(id model.ULID, encoded json.RawMessa
 	if environment == nil || json.Unmarshal(encoded, &state) != nil {
 		return
 	}
-	refs := newReferences(presenter.workspace, api, presenter.activeEnvironment(api), presenter.secrets)
+	refs := newReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets)
 	wasModified := environment.Values.Modified()
 	values := environment.Values.Working()
 	applyEnvironment(&values, state, api, environment == api.BaseEnvironment, refs)
@@ -208,10 +259,13 @@ func (presenter *Presenter) editAPI(id model.ULID, encoded json.RawMessage) {
 	if api == nil || json.Unmarshal(encoded, &state) != nil {
 		return
 	}
-	refs := newReferences(presenter.workspace, api, presenter.activeEnvironment(api), presenter.secrets)
+	refs := newReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets)
 	wasModified := api.Values.Modified()
 	values := api.Values.Working()
 	values.Headers = fromRows(state.Headers, values.Headers, refs)
+	if state.Auth != nil {
+		values.Auth = applyAuthState(*state.Auth, values.Auth, true, refs)
+	}
 	api.Values.SetWorking(values)
 	if api.Values.Modified() != wasModified {
 		presenter.showTitle()
@@ -234,10 +288,20 @@ func apiView(api *model.API, refs *references) apiEditorView {
 		Name:      api.Name,
 		Modified:  apiModified(api),
 		Variables: []declarationView{},
+		Secrets:   []declarationView{},
 		Headers:   toRows(api.Values.Working().Headers, refs),
+		Auth:      authView(api.Values.Working().Auth, false, refs),
+	}
+	if auth := api.Values.Working().Auth; auth != nil && auth.Type != model.AuthNone {
+		view.Auth.Applied = appliedAuth(nil, auth, "", api.ID)
+	} else {
+		view.Auth.Applied = appliedAuth(nil, nil, "", api.ID)
 	}
 	for _, declaration := range api.Variables {
 		view.Variables = append(view.Variables, declarationView{ID: string(declaration.ID), Name: declaration.Name})
+	}
+	for _, declaration := range api.Secrets {
+		view.Secrets = append(view.Secrets, declarationView{ID: string(declaration.ID), Name: declaration.Name})
 	}
 	for _, environment := range api.AllEnvironments() {
 		values := environment.Values.Working()
@@ -250,6 +314,7 @@ func apiView(api *model.API, refs *references) apiEditorView {
 			Protected: values.Protected,
 			BaseURL:   refs.display(values.BaseURL),
 			Values:    []valueRow{},
+			Headers:   toRows(values.Headers, refs),
 		}
 		for _, declaration := range api.Variables {
 			row := valueRow{Variable: string(declaration.ID), Name: declaration.Name}
@@ -271,6 +336,7 @@ func apiView(api *model.API, refs *references) apiEditorView {
 func applyEnvironment(values *model.EnvironmentValues, state environmentState, api *model.API, base bool, refs *references) {
 	values.Protected = state.Protected && !base
 	values.BaseURL = refs.store(state.BaseURL, values.BaseURL)
+	values.Headers = fromRows(state.Headers, values.Headers, refs)
 	edited := map[model.ULID]valueRow{}
 	for _, row := range state.Values {
 		edited[model.ULID(row.Variable)] = row
