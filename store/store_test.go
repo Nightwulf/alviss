@@ -1,0 +1,182 @@
+package store
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"nightwulf.org/alviss/model"
+)
+
+func TestSerialization(test *testing.T) {
+	for _, name := range []string{"example.json", "complete.json"} {
+		test.Run("WS-003/"+name+" is reproduced byte for byte", func(test *testing.T) {
+			golden := readGolden(test, name)
+			workspace, err := Decode(golden)
+			if err != nil {
+				test.Fatalf("Decode() error = %v", err)
+			}
+			if encoded := Encode(workspace); !bytes.Equal(encoded, golden) {
+				test.Errorf("Encode() differs from %s:\n%s", name, encoded)
+			}
+		})
+	}
+
+	test.Run("WS-003/identical content produces identical bytes", func(test *testing.T) {
+		workspace := mustDecode(test, readGolden(test, "complete.json"))
+		first := Encode(workspace)
+		second := Encode(mustDecode(test, first))
+		if !bytes.Equal(first, second) {
+			test.Error("encoding the decoded encoding changed the bytes")
+		}
+	})
+
+	test.Run("WS-002/the file is UTF-8 JSON following the rules of A.2", func(test *testing.T) {
+		encoded := Encode(mustDecode(test, readGolden(test, "complete.json")))
+		text := string(encoded)
+		if !utf8.Valid(encoded) || bytes.HasPrefix(encoded, byteOrderMark) {
+			test.Error("the output is not UTF-8 without byte order mark")
+		}
+		if !strings.HasSuffix(text, "}\n") || strings.HasSuffix(text, "\n\n") || strings.Contains(text, "\r") {
+			test.Error("the output does not end with a single LF or contains CR")
+		}
+		for _, kept := range []string{"ünïcödé", "<", ">", "&", "Größe"} {
+			if !strings.Contains(text, kept) {
+				test.Errorf("%q is escaped instead of written as is", kept)
+			}
+		}
+		if strings.Contains(text, `\u00`) {
+			test.Error("non-ASCII characters are escaped")
+		}
+	})
+
+	test.Run("WS-001/the whole workspace is one document", func(test *testing.T) {
+		workspace := mustDecode(test, readGolden(test, "complete.json"))
+		if len(workspace.APIs) != 2 || len(workspace.APIs[0].Items) != 5 {
+			test.Errorf("decoded %d APIs, %d items", len(workspace.APIs), len(workspace.APIs[0].Items))
+		}
+	})
+
+	test.Run("WS-018/the schema version is recorded", func(test *testing.T) {
+		workspace, err := model.NewWorkspace("New")
+		if err != nil {
+			test.Fatal(err)
+		}
+		if !strings.HasPrefix(string(Encode(workspace)), "{\n  \"schema_version\": 1,\n") {
+			test.Errorf("the schema version is not the first member:\n%s", Encode(workspace))
+		}
+	})
+
+	test.Run("only saved values are written", func(test *testing.T) {
+		workspace := mustDecode(test, readGolden(test, "example.json"))
+		request := workspace.APIs[0].Items[0].(*model.Group).Items[0].(*model.Request)
+		values := request.Values.Working()
+		values.URL = "/unsaved"
+		request.Values.SetWorking(values)
+		if encoded := Encode(workspace); !bytes.Equal(encoded, readGolden(test, "example.json")) {
+			test.Error("an unsaved value was written")
+		}
+	})
+
+	test.Run("defaults are applied to absent optional members", func(test *testing.T) {
+		workspace := mustDecode(test, readGolden(test, "example.json"))
+		api := workspace.APIs[0]
+		if api.Values.Saved().Settings != model.DefaultSettings() {
+			test.Errorf("settings = %+v", api.Values.Saved().Settings)
+		}
+		if header := api.Values.Saved().Headers[0]; !header.Enabled {
+			test.Error("a header without enabled is disabled")
+		}
+	})
+}
+
+func TestDecodeErrors(test *testing.T) {
+	example := string(readGolden(test, "example.json"))
+	cases := []struct {
+		name  string
+		text  string
+		at    string
+		shift int
+		cause string
+	}{
+		{"WS-021/a syntax error is located", strings.Replace(example, `"name": "ExampleAPI",`, `"name": "ExampleAPI"`, 1), `"auth": {`, 0, "expected ',' or '}'"},
+		{"WS-021/an unknown member is located", strings.Replace(example, `"name": "Example workspace",`, `"name": "Example workspace", "colour": 1,`, 1), `"colour"`, 0, `unknown member "colour"`},
+		{"WS-021/a missing member is located", strings.Replace(example, "\"method\": \"POST\",\n", "", 1), `"kind": "request"`, -16, `missing member "method"`},
+		{"WS-021/a wrong type is located", strings.Replace(example, `"auto_execute": true`, `"auto_execute": "yes"`, 1), `"yes"`, 0, "expected true or false"},
+		{"WS-021/an invalid identifier is located", strings.Replace(example, `"01JDX3K7Q4N9V8R2T6W5Y1Z0AB"`, `"01JDX3K7Q4N9V8R2T6W5Y1Z0AI"`, 1), `"01JDX3K7Q4N9V8R2T6W5Y1Z0AI"`, 0, "invalid ULID"},
+		{"WS-021/a duplicate identifier is rejected", strings.Replace(example, `"01JDX3K7Q4N9V8R2T6W5Y1Z0AH"`, `"01JDX3K7Q4N9V8R2T6W5Y1Z0AC"`, 1), "\"01JDX3K7Q4N9V8R2T6W5Y1Z0AC\",\n          \"name\": \"Authentication\"", 0, "already used at $.apis[0].id"},
+		{"WS-021/a duplicate member is rejected", strings.Replace(example, `"name": "staging",`, `"name": "staging", "name": "x",`, 1), `"name": "x"`, 0, `duplicate member "name"`},
+		{"WS-021/an unknown body type is rejected", strings.Replace(example, `"type": "json"`, `"type": "yaml"`, 1), `"yaml"`, 0, `"yaml" is not one of`},
+		{"WS-021/a lifetime needs exactly one member", strings.Replace(example, `{ "field": "$.expires_in" }`, `{ "field": "$.x", "seconds": 5 }`, 1), `{ "field": "$.x"`, 0, "exactly one"},
+		{"WS-021/a reference needs an identifier", strings.Replace(example, `"api_version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD", "value"`, `"api_version", "value"`, 1), `"api_version", "value"`, 0, "name@identifier"},
+		{"WS-021/trailing content is rejected", example + "{}", "\n{}", 1, "unexpected content"},
+		{"WS-021/a byte order mark is rejected", "\uFEFF" + example, "\uFEFF", 0, "byte order mark"},
+		{"WS-021/invalid UTF-8 is rejected", strings.Replace(example, "Example workspace", "Example \xff workspace", 1), "\xff", 0, "not valid UTF-8"},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			_, err := Decode([]byte(testCase.text))
+			var formatError *FormatError
+			if !errors.As(err, &formatError) || !errors.Is(err, ErrInvalidFormat) {
+				test.Fatalf("Decode() error = %v, want a *FormatError", err)
+			}
+			offset := strings.Index(testCase.text, testCase.at)
+			if offset < 0 {
+				test.Fatalf("the test text does not contain %q", testCase.at)
+			}
+			want := newFormatError([]byte(testCase.text), offset+testCase.shift, "", "")
+			if formatError.Line != want.Line || formatError.Column != want.Column || !strings.Contains(formatError.Cause, testCase.cause) {
+				test.Errorf("Decode() error = %v, want line %d, column %d, cause containing %q", err, want.Line, want.Column, testCase.cause)
+			}
+		})
+	}
+
+	test.Run("WS-021/lines and columns count from 1 and count characters", func(test *testing.T) {
+		formatError := newFormatError([]byte("{\n  \"größe\": x"), len("{\n  \"größe\": "), "", "")
+		if formatError.Line != 2 || formatError.Column != 12 {
+			test.Errorf("position = %d:%d, want 2:12", formatError.Line, formatError.Column)
+		}
+	})
+
+	test.Run("WS-021/duplicate API names are rejected", func(test *testing.T) {
+		text := strings.Replace(string(readGolden(test, "complete.json")), `"name": "Empty API"`, `"name": "Shop API"`, 1)
+		if _, err := Decode([]byte(text)); err == nil || !strings.Contains(err.Error(), `API name "Shop API"`) {
+			test.Errorf("Decode() error = %v", err)
+		}
+	})
+
+	test.Run("WS-021/duplicate request names in an API are rejected", func(test *testing.T) {
+		text := strings.Replace(string(readGolden(test, "complete.json")), `"name": "upload"`, `"name": "createOrder"`, 1)
+		if _, err := Decode([]byte(text)); err == nil || !strings.Contains(err.Error(), `request name "createOrder"`) {
+			test.Errorf("Decode() error = %v", err)
+		}
+	})
+
+	test.Run("WS-021/a newer schema version is refused", func(test *testing.T) {
+		text := strings.Replace(example, `"schema_version": 1`, `"schema_version": 2`, 1)
+		if _, err := Decode([]byte(text)); !errors.Is(err, ErrUnsupportedVersion) {
+			test.Errorf("Decode() error = %v, want %v", err, ErrUnsupportedVersion)
+		}
+	})
+}
+
+func readGolden(test *testing.T, name string) []byte {
+	test.Helper()
+	data, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		test.Fatal(err)
+	}
+	return data
+}
+
+func mustDecode(test *testing.T, data []byte) *model.Workspace {
+	test.Helper()
+	workspace, err := Decode(data)
+	if err != nil {
+		test.Fatalf("Decode() error = %v", err)
+	}
+	return workspace
+}

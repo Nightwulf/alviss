@@ -53,7 +53,9 @@ These apply to every ticket in addition to its own criteria:
 | M0 – Foundation | Repository, build of the Qt bridge, UI threading, CI. |
 | M1 – First request | A single request can be edited, sent and its response inspected. |
 | M2 – Response tree | JSON responses can be explored in a collapsible tree. |
-| M3 – Workspace & organization | Requests are organized in APIs and groups and persisted in a workspace file. |
+| M2.5 – Usable baseline | After this milestone you can create a workspace, create APIs, groups and requests through menus and the context menu of the workspace tree, edit and send requests, inspect responses in the raw view and the response tree, save, close and reopen the workspace. From then on, every behavior can be verified against real APIs created in Alviss. |
+| M2.6 – Dark appearance | After this milestone you can use Alviss entirely in a dark color scheme. |
+| M3 – Schema migration | Workspace files of older schema versions are migrated. |
 | M4 – Environments & templates | Environments, variables and templates work. |
 | M5 – Secrets & authentication | Secrets are stored safely, all authentication types work. |
 | M6 – Extractions & chaining | Values from responses feed other requests automatically. |
@@ -201,11 +203,13 @@ These apply to every ticket in addition to its own criteria:
 
 ---
 
-## M3 – Workspace & organization
+## M2.5 – Usable baseline
+
+Order of work: T-12, T-13, T-14, T-16, T-17, T-52, T-18.
 
 ### T-12 Element model
 
-- **Milestone:** M3 – Workspace & organization
+- **Milestone:** M2.5 – Usable baseline
 - **Labels:** `area/org`, `type/feature`
 - **Requirements:** ORG-001, ORG-002, ORG-003
 - **Depends on:** T-05
@@ -216,7 +220,7 @@ These apply to every ticket in addition to its own criteria:
 
 ### T-13 Serialization and validation
 
-- **Milestone:** M3 – Workspace & organization
+- **Milestone:** M2.5 – Usable baseline
 - **Labels:** `area/ws`, `type/feature`
 - **Requirements:** WS-001, WS-002, WS-003, WS-018, WS-021
 - **Depends on:** T-12
@@ -227,7 +231,7 @@ These apply to every ticket in addition to its own criteria:
 
 ### T-14 Atomic save, lock and external changes
 
-- **Milestone:** M3 – Workspace & organization
+- **Milestone:** M2.5 – Usable baseline
 - **Labels:** `area/ws`, `type/feature`
 - **Requirements:** WS-011, WS-012, WS-013, WS-014, WS-015, WS-016, WS-017
 - **Depends on:** T-13
@@ -236,20 +240,9 @@ These apply to every ticket in addition to its own criteria:
   - An interrupted save never leaves a truncated workspace file.
   - A second instance opens the same workspace read-only.
 
-### T-15 Schema migration framework
-
-- **Milestone:** M3 – Workspace & organization
-- **Labels:** `area/ws`, `type/feature`
-- **Requirements:** WS-019, WS-020
-- **Depends on:** T-13
-- **Description:** Provide the framework for migrations between schema versions, including the backup of the original file, and the refusal of newer versions.
-- **Acceptance criteria:**
-  - A test migration from a synthetic version 0 to version 1 runs and keeps a backup.
-  - A file with version 2 is refused.
-
 ### T-16 State file and platform directories
 
-- **Milestone:** M3 – Workspace & organization
+- **Milestone:** M2.5 – Usable baseline
 - **Labels:** `area/plat`, `type/feature`
 - **Requirements:** PLAT-006
 - **Depends on:** T-01
@@ -259,7 +252,7 @@ These apply to every ticket in addition to its own criteria:
 
 ### T-17 Workspace tree
 
-- **Milestone:** M3 – Workspace & organization
+- **Milestone:** M2.5 – Usable baseline
 - **Labels:** `area/org`, `type/feature`
 - **Requirements:** ORG-004, ORG-005, ORG-006, ORG-007, ORG-008, ORG-009, ORG-010, ORG-011
 - **Depends on:** T-03, T-12
@@ -270,7 +263,7 @@ These apply to every ticket in addition to its own criteria:
 
 ### T-18 Save semantics
 
-- **Milestone:** M3 – Workspace & organization
+- **Milestone:** M2.5 – Usable baseline
 - **Labels:** `area/ws`, `type/feature`
 - **Requirements:** WS-004, WS-005, WS-006, WS-007, WS-008, WS-009, WS-010
 - **Depends on:** T-09, T-14, T-17
@@ -278,6 +271,49 @@ These apply to every ticket in addition to its own criteria:
 - **Acceptance criteria:**
   - A structural change never writes unsaved values of another element to the file.
   - Sending a modified request uses its unsaved values.
+
+### T-52 Menus and commands
+
+- **Milestone:** M2.5 – Usable baseline
+- **Labels:** `area/org`, `area/plat`, `type/feature`
+- **Requirements:** PLAT-007
+- **Depends on:** T-17
+- **Description:** Implement the menu bar and the context menu of the workspace tree as defined in `docs/ARCHITECTURE.md` section 11.1, with platform-conventional keyboard shortcuts. Entries whose function does not exist yet are not shown.
+- **Acceptance criteria:**
+  - APIs, groups and requests can be created, renamed, duplicated and deleted both through the menu bar and through the context menu.
+  - New workspace, Open workspace, Save, Close workspace and Quit work as specified in WS-004 to WS-010.
+  - Every entry has a keyboard shortcut following the platform conventions.
+
+---
+
+## M2.6 – Dark appearance
+
+### T-54 Dark appearance
+
+- **Milestone:** M2.6 – Dark appearance
+- **Labels:** `area/plat`, `type/feature`
+- **Requirements:** PLAT-008
+- **Depends on:** T-11, T-52
+- **Description:** Apply a dark color scheme to the entire user interface: windows, dialogs, menus, workspace tree, tables, editors, the raw view including its syntax highlighting colors, and the response tree. Keep the configured widget style. There is no setting yet; dark is fixed until T-55.
+- **Acceptance criteria:**
+  - Every visible part of the application is dark, with readable contrast.
+  - Syntax highlighting colors of the raw view are adapted to the dark background.
+  - The configured widget style (e.g. Oxygen or Breeze) stays in use; no Qt style is forced.
+
+---
+
+## M3 – Schema migration
+
+### T-15 Schema migration framework
+
+- **Milestone:** M3 – Schema migration
+- **Labels:** `area/ws`, `type/feature`
+- **Requirements:** WS-019, WS-020
+- **Depends on:** T-13
+- **Description:** Provide the framework for migrations between schema versions, including the backup of the original file, and the refusal of newer versions.
+- **Acceptance criteria:**
+  - A test migration from a synthetic version 0 to version 1 runs and keeps a backup.
+  - A file with version 2 is refused.
 
 ---
 
@@ -430,6 +466,18 @@ These apply to every ticket in addition to its own criteria:
   - Integration tests against `httptest.Server` cover expiry, renewal, errors and retry.
   - A retry on 401 happens at most once per request.
 
+### T-55 Preferences dialog
+
+- **Milestone:** M5 – Secrets & authentication
+- **Labels:** `area/plat`, `type/feature`
+- **Requirements:** PLAT-009, PLAT-010
+- **Depends on:** T-26, T-54
+- **Description:** Create the preferences dialog, reachable as Edit → Preferences on Linux and through the application menu on macOS. It contains the appearance setting (light, dark, system; default dark) and the vault lock period (SEC-009, default 15 minutes). Settings are stored in the configuration directory. Later milestones add their configurable values to this dialog.
+- **Acceptance criteria:**
+  - Changing the appearance takes effect immediately, without restart.
+  - With appearance set to system, a change of the system color scheme is followed while the client runs.
+  - Settings survive a restart and are never written to the workspace file.
+
 ---
 
 ## M6 – Extractions & chaining
@@ -498,7 +546,7 @@ These apply to every ticket in addition to its own criteria:
 - **Labels:** `area/rsp`, `type/feature`
 - **Requirements:** RSP-009, RSP-010, RSP-014
 - **Depends on:** T-11
-- **Description:** Show only the beginning of bodies above the configurable size (default 10 MiB) in the raw view, show size and media type of non-text bodies, and allow saving any body to a file.
+- **Description:** Show only the beginning of bodies above the size configured in the preferences dialog (default 10 MiB) in the raw view, show size and media type of non-text bodies, and allow saving any body to a file.
 - **Acceptance criteria:**
   - A saved body is byte-identical to the received (decoded) body.
 
@@ -631,11 +679,11 @@ These apply to every ticket in addition to its own criteria:
 
 - **Milestone:** M10 – Platform integration & packaging
 - **Labels:** `area/plat`, `type/feature`
-- **Requirements:** PLAT-004, PLAT-005, PLAT-007
+- **Requirements:** PLAT-004, PLAT-007
 - **Depends on:** T-02
-- **Description:** Use the native widget style, follow the system color scheme including changes at runtime, and use platform keyboard shortcut conventions.
+- **Description:** Verify the use of the configured widget style and platform keyboard shortcut conventions across all views.
 - **Acceptance criteria:**
-  - Switching the system between light and dark mode updates the running client.
+  - All views use the configured widget style and platform-conventional shortcuts.
 
 ### T-50 Linux packaging
 

@@ -245,9 +245,12 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **PLAT-002** The client shall run on Linux on x86-64, arm64 and riscv64.
 - **PLAT-003** The client shall run on the two most recent major versions of macOS on arm64.
 - **PLAT-004** The client shall use the native widget style of the platform.
-- **PLAT-005** The client shall follow the light or dark color scheme of the system.
+- **PLAT-005** *(withdrawn, replaced by PLAT-008 to PLAT-010)* The client shall follow the light or dark color scheme of the system.
 - **PLAT-006** The client shall store configuration, state and retained responses in the platform's standard directories.
 - **PLAT-007** The client shall use the platform's keyboard shortcut conventions.
+- **PLAT-008** The client shall use a dark color scheme for its entire user interface by default, while keeping the configured widget style.
+- **PLAT-009** The client shall offer the appearance settings light, dark and system, and apply a change without restart.
+- **PLAT-010** Where the appearance is set to system, the client shall follow the light or dark color scheme of the system.
 
 ---
 

@@ -13,20 +13,76 @@ extern "C" {
 // bridge.
 void bridge_init(void);
 
-// bridge_show_main_window creates and shows the main window with three
-// columns separated by splitters: the workspace tree, the request editor and
-// the response view. It must be called on the UI thread. No values cross the
-// bridge.
+// bridge_show_main_window creates and shows the main window with the menu bar
+// and three columns separated by splitters: the workspace tree, the request
+// editor and the response view. geometry and splitter_state hold the window
+// geometry and the splitter state as last reported by bridgeWindowClosing, or
+// are empty for the defaults; they belong to the caller and are copied. It
+// must be called on the UI thread.
 //
-// When the user sends the request, the bridge calls bridgeSendRequested with
-// the editor state as UTF-8 encoded JSON:
+// When the user sends the request, the bridge calls bridgeSendRequested, and
+// whenever the user changes the editor, bridgeEditorChanged, both with the
+// editor state as UTF-8 encoded JSON:
 //   {"method": string, "url": string,
 //    "query": [{"name": string, "value": string, "enabled": bool}],
 //    "headers": [{"name": string, "value": string, "enabled": bool}],
 //    "body": string}
-// The data belongs to the bridge and is valid only during the call. When the
-// user cancels, the bridge calls bridgeCancelRequested.
-void bridge_show_main_window(void);
+// When the user cancels, the bridge calls bridgeCancelRequested. For every
+// other command it calls bridgeCommand with UTF-8 encoded JSON:
+//   {"command": "new_workspace" | "open_workspace", "path": string}
+//   {"command": "save" | "close_workspace"}
+//   {"command": "new_api" | "new_group" | "new_request", "name": string,
+//    "id": selected element or ""}
+//   {"command": "rename", "id": string, "name": string}
+//   {"command": "duplicate" | "delete" | "select", "id": string}
+//   {"command": "move", "id": string, "parent": string, "position": int}
+//     where parent "" denotes the workspace
+//   {"command": "expansion", "ids": [string]}
+// The data passed to these functions belongs to the bridge and is valid only
+// during the call. When the main window closes, the bridge calls
+// bridgeWindowClosing with the window geometry and the splitter state, which
+// belong to the bridge and are valid only during the call.
+void bridge_show_main_window(const char *geometry, size_t geometry_length,
+                             const char *splitter_state, size_t splitter_state_length);
+
+// bridge_set_workspace shows a workspace in the workspace tree. data holds
+// length bytes of UTF-8 encoded JSON:
+//   {"open": bool, "title": string, "read_only": bool, "modified": bool,
+//    "nodes": [{"id": string, "kind": "api" | "group" | "request",
+//               "name": string, "modified": bool, "children": [node]}],
+//    "expanded": [string], "reset_expansion": bool, "selected": string}
+// Absent keys hold their zero value. With reset_expansion, exactly the nodes
+// in expanded are expanded; otherwise the current expansion is kept. data
+// belongs to the caller and is copied before the function returns. It must
+// be called on the UI thread.
+void bridge_set_workspace(const char *data, size_t length);
+
+// bridge_show_request loads a request into the request editor. data holds
+// length bytes of UTF-8 encoded JSON:
+//   {"id": string, "name": string, "modified": bool, "method": string,
+//    "url": string, "query": [row], "headers": [row], "body": string,
+//    "body_editable": bool}
+// with rows as in the editor state. An empty id clears and disables the
+// editor. data belongs to the caller and is copied before the function
+// returns. It must be called on the UI thread.
+void bridge_show_request(const char *data, size_t length);
+
+// bridge_set_request_title shows the name of the edited request and whether
+// it is modified. name holds length bytes of UTF-8 and belongs to the caller,
+// which keeps it; it is copied. It must be called on the UI thread.
+void bridge_set_request_title(const char *name, size_t length, int modified);
+
+// bridge_show_message informs the user with text and returns immediately.
+// text holds length bytes of UTF-8 and belongs to the caller; it is copied.
+// It must be called on the UI thread.
+void bridge_show_message(const char *text, size_t length);
+
+// bridge_confirm asks the user the question in text and returns immediately.
+// text holds length bytes of UTF-8 and belongs to the caller; it is copied.
+// Ownership of handle passes to the bridge, which hands it back exactly once
+// through bridgeConfirmed with the answer on the UI thread. It must be called
+// on the UI thread.
+void bridge_confirm(const char *text, size_t length, uintptr_t handle);
 
 // bridge_measure_main_window creates a main window of width by height pixels,
 // shows it, stores the widths of its first count columns in sizes and
@@ -61,8 +117,8 @@ void bridge_dispatch(uintptr_t handle);
 // sending state. It must be called on the UI thread. sending is copied.
 void bridge_set_sending(int sending);
 
-// bridge_show_response shows a response in the response view. data holds
-// length bytes of UTF-8 encoded JSON:
+// bridge_show_response shows a response in the response view. view holds
+// view_length bytes of UTF-8 encoded JSON:
 //   {"state": "ok" | "error" | "cancelled", "error": string,
 //    "status": int, "reason": string,
 //    "headers": [{"name": string, "value": string}],
@@ -72,10 +128,37 @@ void bridge_set_sending(int sending);
 //                "response_header_bytes", "response_body_transferred_bytes",
 //                "response_body_decoded_bytes": int},
 //    "effective_request": string, "language": "json" | "xml" | "text",
-//    "body": string, "pretty_body": string, "notice": string}
-// Absent keys hold their zero value. It must be called on the UI thread. The
-// data belongs to the caller and is copied before the function returns.
-void bridge_show_response(const char *data, size_t length);
+//    "notice": string}
+// Absent keys hold their zero value. body and pretty_body hold the UTF-8
+// encoded original and pretty-printed body; pretty_body is empty if the body
+// cannot be pretty-printed. view, body and pretty_body belong to the caller
+// and are copied before the function returns. The raw view then loads the
+// body in portions through the event loop.
+//
+// tree_handle references the Go tree source of the response tree, or is 0 if
+// the body is no JSON. Ownership of tree_handle passes to the bridge, which
+// asks Go for nodes through bridgeTreeChildCount, bridgeTreeChildren and
+// bridgeTreePath, and hands the handle back exactly once through
+// bridgeTreeRelease when the response is replaced. It must be called on the
+// UI thread.
+void bridge_show_response(const char *view, size_t view_length,
+                          const char *body, size_t body_length,
+                          const char *pretty_body, size_t pretty_body_length,
+                          uintptr_t tree_handle);
+
+// bridge_appearance reports the colors of the user interface for tests:
+// window, window text, base, text, button, button text, highlight,
+// highlighted text, tool tip base, tool tip text, disabled text, placeholder
+// text, followed by the syntax highlighting colors key, string, number,
+// literal and comment, each as 0xRRGGBB. It stores up to count colors in
+// colors and the name of the widget style, truncated to style_name_size bytes
+// including the terminating zero, in style_name. Both buffers belong to the
+// caller. It must be called on the UI thread.
+void bridge_appearance(unsigned int *colors, int count, char *style_name, size_t style_name_size);
+
+// bridge_response_loading reports whether the raw view is still loading a
+// body. It must be called on the UI thread. The returned value is copied.
+int bridge_response_loading(void);
 
 // bridge_decode_text converts length bytes of data from the character set
 // named by charset to UTF-8. It may be called from any thread. charset and

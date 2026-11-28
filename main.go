@@ -2,10 +2,12 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"runtime"
 
 	"nightwulf.org/alviss/bridge"
+	"nightwulf.org/alviss/state"
 	"nightwulf.org/alviss/transport"
 	"nightwulf.org/alviss/ui"
 )
@@ -19,9 +21,14 @@ func init() {
 }
 
 func main() {
-	presenter := ui.NewRequestPresenter(transport.NewClient(version))
-	os.Exit(bridge.Run(bridge.Handlers{
-		SendRequested:   presenter.Send,
-		CancelRequested: presenter.Cancel,
-	}))
+	saved, err := state.Load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "alviss:", err)
+	}
+	presenter := ui.NewPresenter(transport.NewClient(version), saved)
+	exitCode := bridge.Run(presenter.Handlers(), presenter.WindowState())
+	if err := state.Save(presenter.Shutdown()); err != nil {
+		fmt.Fprintln(os.Stderr, "alviss:", err)
+	}
+	os.Exit(exitCode)
 }
