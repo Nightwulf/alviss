@@ -90,3 +90,14 @@ A Gitea Actions workflow under `.gitea/workflows/` runs on every push on the run
 
 - **Linux:** a PKGBUILD for Arch Linux and a `.deb` package.
 - **macOS:** an application bundle with the bundle identifier `org.nightwulf.alviss`, distributed through a Homebrew formula that builds from source.
+
+## 11. User interface layout
+
+The main window follows the layout established by Insomnia and Bruno:
+
+- **Left column – workspace tree:** APIs, groups and requests. Above the tree, the environment selector of the API owning the selected request (ENV-008).
+- **Middle column – request:** method, URL, send and cancel in one row; below it tabs for query, headers, body and authentication.
+- **Right column – response:** status, duration and size in one row; below it tabs for body (raw view and response tree), headers, metrics and effective request.
+
+All three columns are separated by splitters. Splitter positions are persisted in the state file. Until the workspace tree exists (M3), the left column holds a placeholder.
+
