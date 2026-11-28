@@ -209,13 +209,19 @@ func (decode *decoder) array(at *node, path string) []*node {
 }
 
 func (decode *decoder) workspace(at *node) *model.Workspace {
-	object := decode.object(at, "$", "schema_version", "id", "name", "apis")
-	if version := object.integer("schema_version"); version != model.SchemaVersion {
-		formatError := newFormatError(decode.data, object.required("schema_version").offset, "$.schema_version",
+	// The version is checked first, because a document of another version may
+	// contain members this version does not know (WS-020).
+	if at.kind != kindObject {
+		decode.fail(at, "$", "expected an object")
+	}
+	versioned := fields{decode: decode, node: at, path: "$"}
+	if version := versioned.integer("schema_version"); version != model.SchemaVersion {
+		formatError := newFormatError(decode.data, versioned.required("schema_version").offset, "$.schema_version",
 			fmt.Sprintf("schema version %d is not supported, this client reads version %d", version, model.SchemaVersion))
 		formatError.kind = ErrUnsupportedVersion
 		panic(formatError)
 	}
+	object := decode.object(at, "$", "schema_version", "id", "name", "apis")
 	workspace := &model.Workspace{ID: object.identifier(), Name: object.string("name")}
 	names := map[string]bool{}
 	for idx, item := range object.array("apis") {

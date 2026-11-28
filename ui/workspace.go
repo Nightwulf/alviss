@@ -3,7 +3,6 @@ package ui
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -152,15 +151,13 @@ func (presenter *Presenter) openWorkspace(path string) {
 	presenter.generation++
 	generation := presenter.generation
 	go func() {
-		data, err := os.ReadFile(path)
-		var workspace *model.Workspace
-		if err == nil {
-			workspace, err = store.Decode(data)
-		}
-		var lock *store.Lock
-		var lockErr error
-		if err == nil {
-			lock, lockErr = store.AcquireLock(path)
+		// The lock comes first, so that only the instance holding it migrates
+		// and writes the file (WS-019).
+		lock, lockErr := store.AcquireLock(path)
+		loaded, err := store.ReadFile(path, lockErr == nil)
+		if err != nil && lock != nil {
+			lock.Release()
+			lock = nil
 		}
 		presenter.screen.Dispatch(func() {
 			if generation != presenter.generation {
@@ -173,14 +170,22 @@ func (presenter *Presenter) openWorkspace(path string) {
 			}
 			readOnly := lockErr != nil
 			presenter.expanded = presenter.state.ExpandedNodes[path]
-			presenter.attach(workspace, path, readOnly)
+			presenter.attach(loaded.Workspace, path, readOnly)
 			presenter.lock = lock
-			presenter.watch(data)
+			presenter.watch(loaded.Content)
 			switch {
 			case errors.Is(lockErr, store.ErrLocked):
 				presenter.screen.ShowMessage(i18n.Tr("The workspace is open in another instance. It is opened read-only."))
 			case lockErr != nil:
 				presenter.screen.ShowMessage(i18n.Tr("The workspace cannot be locked and is opened read-only: %1", lockErr))
+			}
+			switch {
+			case loaded.Migrated && loaded.Backup != "":
+				presenter.screen.ShowMessage(i18n.Tr("The workspace was converted from schema version %1 to version %2. The original file is kept as %3.",
+					loaded.MigratedFrom, model.SchemaVersion, loaded.Backup))
+			case loaded.Migrated:
+				presenter.screen.ShowMessage(i18n.Tr("The workspace uses the older schema version %1 and is converted in memory only, because it is open read-only.",
+					loaded.MigratedFrom))
 			}
 		})
 	}()
@@ -397,11 +402,10 @@ func (presenter *Presenter) reload() {
 	generation := presenter.generation
 	path := presenter.path
 	go func() {
-		data, err := os.ReadFile(path)
-		var workspace *model.Workspace
-		if err == nil {
-			workspace, err = store.Decode(data)
-		}
+		// A changed file of an older version is converted in memory only, so
+		// that reloading never writes.
+		loaded, err := store.ReadFile(path, false)
+		workspace := loaded.Workspace
 		presenter.screen.Dispatch(func() {
 			if generation != presenter.generation {
 				return
