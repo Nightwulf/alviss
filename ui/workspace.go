@@ -23,13 +23,16 @@ const (
 // command is a command of the user as sent by the bridge, see
 // bridge_show_main_window in bridge.h.
 type command struct {
-	Command  string   `json:"command"`
-	ID       string   `json:"id"`
-	Parent   string   `json:"parent"`
-	Name     string   `json:"name"`
-	Path     string   `json:"path"`
-	Position int      `json:"position"`
-	IDs      []string `json:"ids"`
+	Command     string          `json:"command"`
+	ID          string          `json:"id"`
+	Parent      string          `json:"parent"`
+	Name        string          `json:"name"`
+	Path        string          `json:"path"`
+	Position    int             `json:"position"`
+	IDs         []string        `json:"ids"`
+	Environment string          `json:"environment"`
+	Target      string          `json:"target"`
+	State       json.RawMessage `json:"state"`
 }
 
 // saver performs file operations one after the other in its own goroutine,
@@ -80,6 +83,31 @@ func (presenter *Presenter) Command(text string) {
 	case "select":
 		presenter.selected = id
 		presenter.showSelected()
+	case "new_variable":
+		presenter.createVariable(id, received.Name)
+	case "rename_variable":
+		presenter.structural(func() (model.ULID, error) { return "", presenter.workspace.RenameDeclaration(id, received.Name) })
+	case "delete_variable":
+		presenter.deleteVariable(id)
+	case "new_environment":
+		presenter.structural(func() (model.ULID, error) {
+			_, err := presenter.workspace.AddEnvironment(id, received.Name)
+			return "", err
+		})
+	case "rename_environment":
+		presenter.structural(func() (model.ULID, error) { return "", presenter.workspace.RenameEnvironment(id, received.Name) })
+	case "delete_environment":
+		presenter.deleteEnvironment(id)
+	case "activate_environment":
+		presenter.activateEnvironment(id, model.ULID(received.Environment))
+	case "edit_environment":
+		presenter.editEnvironment(id, received.State)
+	case "edit_api":
+		presenter.editAPI(id, received.State)
+	case "edit_group":
+		presenter.editGroup(id, received.State)
+	case "choose_file":
+		presenter.chooseFile(received.Target, received.Position, received.Path)
 	case "expansion":
 		presenter.expanded = received.IDs
 		if presenter.path != "" {
@@ -105,12 +133,61 @@ func (presenter *Presenter) EditorChanged(editorJSON string) {
 	}
 	wasModified := request.Modified()
 	values := request.Values.Working()
-	applyEditor(&values, state)
+	applyEditor(&values, state, presenter.selectionReferences())
 	request.Values.SetWorking(values)
 	if request.Modified() != wasModified {
-		presenter.screen.SetRequestTitle(request.Name, request.Modified())
+		presenter.showTitle()
 		presenter.showWorkspace()
 	}
+}
+
+// editGroup stores the edited values of a group as working values (WS-005).
+func (presenter *Presenter) editGroup(id model.ULID, encoded json.RawMessage) {
+	if presenter.workspace == nil {
+		return
+	}
+	item, api := presenter.workspace.Item(id)
+	group, ok := item.(*model.Group)
+	var state groupState
+	if !ok || json.Unmarshal(encoded, &state) != nil {
+		return
+	}
+	wasModified := group.Modified()
+	values := group.Values.Working()
+	applyGroup(&values, state, newReferences(presenter.workspace, api, presenter.activeEnvironment(api), presenter.secrets))
+	group.Values.SetWorking(values)
+	if group.Modified() != wasModified {
+		presenter.showTitle()
+		presenter.showWorkspace()
+	}
+}
+
+// chooseFile sets the file chosen by the user for the body or a part of the
+// selected request. The path is stored relative to the directory of the
+// workspace file (HTTP-005).
+func (presenter *Presenter) chooseFile(target string, position int, path string) {
+	if presenter.workspace == nil || path == "" {
+		return
+	}
+	request := presenter.workspace.Request(presenter.selected)
+	if request == nil {
+		return
+	}
+	values := request.Values.Working()
+	relative := relativePath(presenter.path, path)
+	switch {
+	case target == "binary" && values.Body.Type == model.BodyBinary:
+		values.Body.Path = relative
+	case target == "part" && values.Body.Type == model.BodyMultipart && position >= 0 && position < len(values.Body.Parts):
+		values.Body.Parts[position].Kind = model.PartFile
+		values.Body.Parts[position].Value = ""
+		values.Body.Parts[position].Path = relative
+	default:
+		return
+	}
+	request.Values.SetWorking(values)
+	presenter.showSelected()
+	presenter.showWorkspace()
 }
 
 func (presenter *Presenter) newWorkspace(path string) {
@@ -230,15 +307,21 @@ func (presenter *Presenter) releaseWorkspace() {
 	presenter.watcher = nil
 }
 
-// save saves all modified elements (WS-007).
+// save saves all modified elements (WS-007). Elements whose templates
+// cannot be stored, because they contain syntax errors or undefined
+// references, stay modified and are named to the user.
 func (presenter *Presenter) save() {
 	if !presenter.writable() {
 		return
 	}
-	presenter.workspace.Commit()
+	skipped := commitValid(presenter.workspace)
 	presenter.write()
 	presenter.showSelected()
 	presenter.showWorkspace()
+	if len(skipped) > 0 {
+		presenter.screen.ShowMessage(i18n.Tr("These elements contain templates with syntax errors or undefined references and were not saved: %1",
+			strings.Join(skipped, ", ")))
+	}
 }
 
 // write writes the saved values of the workspace to its file. Unsaved values
@@ -437,16 +520,36 @@ func (presenter *Presenter) writable() bool {
 	return true
 }
 
-// showSelected loads the selected request into the editor, or clears it.
+// showSelected loads the selected element into its editor, or clears the
+// editor, and shows the environments of its API.
 func (presenter *Presenter) showSelected() {
-	view := requestEditorView{}
+	defer presenter.showEnvironments()
 	if presenter.workspace != nil {
-		if request := presenter.workspace.Request(presenter.selected); request != nil {
-			view = editorView(request)
+		refs := presenter.selectionReferences()
+		switch item, _ := presenter.workspace.Item(presenter.selected); typed := item.(type) {
+		case *model.Request:
+			presenter.screen.ShowRequest(encodeJSON(editorView(presenter.workspace, typed, refs)))
+			return
+		case *model.Group:
+			presenter.screen.ShowGroup(encodeJSON(groupView(presenter.workspace, typed, refs)))
+			return
+		}
+		if api := presenter.workspace.API(presenter.selected); api != nil {
+			presenter.screen.ShowAPI(encodeJSON(apiView(api, refs)))
+			return
 		}
 	}
-	encoded, _ := json.Marshal(view)
-	presenter.screen.ShowRequest(string(encoded))
+	presenter.screen.ShowRequest(encodeJSON(requestEditorView{}))
+}
+
+// showTitle shows the name of the edited element and whether it is
+// modified (WS-006).
+func (presenter *Presenter) showTitle() {
+	if api := presenter.workspace.API(presenter.selected); api != nil {
+		presenter.screen.SetEditorTitle(api.Name, apiModified(api))
+	} else if item, _ := presenter.workspace.Item(presenter.selected); item != nil {
+		presenter.screen.SetEditorTitle(item.ItemName(), item.Modified())
+	}
 }
 
 // showWorkspace sends the workspace tree to the bridge, expanding the
@@ -519,7 +622,7 @@ func inheritanceChanges(before, after model.Inheritance) []string {
 	if !reflect.DeepEqual(before.Auth, after.Auth) {
 		changes = append(changes, i18n.Tr("authentication"))
 	}
-	if !reflect.DeepEqual(before.Headers, after.Headers) {
+	if !reflect.DeepEqual(model.EffectiveHeaders(before.Headers, nil, nil), model.EffectiveHeaders(after.Headers, nil, nil)) {
 		changes = append(changes, i18n.Tr("headers"))
 	}
 	if before.Settings != after.Settings {

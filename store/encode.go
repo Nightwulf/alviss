@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/template"
 )
 
 // inlineWidth is the maximum line width, including indentation, up to which
@@ -24,12 +25,20 @@ type entry struct {
 // array is a JSON array.
 type array []any
 
+// encoder serializes the elements of one workspace.
+type encoder struct {
+	// names maps the identifiers of all elements that references can point
+	// to onto their current names.
+	names map[model.ULID]string
+}
+
 // Encode serializes the saved state of workspace according to SPECS Appendix
 // A.2. Identical content always produces identical bytes (WS-003).
 func Encode(workspace *model.Workspace) []byte {
+	encode := encoder{names: currentNames(workspace)}
 	apis := array{}
 	for _, api := range workspace.APIs {
-		apis = append(apis, encodeAPI(api))
+		apis = append(apis, encode.api(api))
 	}
 	root := object{
 		{"schema_version", model.SchemaVersion},
@@ -56,23 +65,23 @@ func (members object) addIf(condition bool, key string, value any) object {
 	return members
 }
 
-func encodeAPI(api *model.API) object {
+func (encode encoder) api(api *model.API) object {
 	values := api.Values.Saved()
 	result := object{{"id", string(api.ID)}, {"name", api.Name}}
 	if settings := encodeSettings(values.Settings); len(settings) > 0 {
 		result = result.add("settings", settings)
 	}
-	result = result.addIf(values.Auth != nil, "auth", encodeAuth(values.Auth))
-	result = result.addIf(len(values.Headers) > 0, "headers", encodeHeaders(values.Headers))
+	result = result.addIf(values.Auth != nil, "auth", encode.auth(values.Auth))
+	result = result.addIf(len(values.Headers) > 0, "headers", encode.headers(values.Headers))
 	result = result.add("variables", encodeDeclarations(api.Variables))
 	result = result.add("secrets", encodeDeclarations(api.Secrets))
-	result = result.add("base_environment", encodeEnvironment(api.BaseEnvironment, true))
+	result = result.add("base_environment", encode.environment(api.BaseEnvironment, true))
 	environments := array{}
 	for _, environment := range api.Environments {
-		environments = append(environments, encodeEnvironment(environment, false))
+		environments = append(environments, encode.environment(environment, false))
 	}
 	result = result.add("environments", environments)
-	return result.add("items", encodeItems(api.Items))
+	return result.add("items", encode.items(api.Items))
 }
 
 func encodeSettings(settings model.Settings) object {
@@ -93,7 +102,7 @@ func encodeDeclarations(declarations []*model.Declaration) array {
 	return result
 }
 
-func encodeEnvironment(environment *model.Environment, base bool) object {
+func (encode encoder) environment(environment *model.Environment, base bool) object {
 	if environment == nil {
 		return object{}
 	}
@@ -101,19 +110,19 @@ func encodeEnvironment(environment *model.Environment, base bool) object {
 	result := object{{"id", string(environment.ID)}}
 	result = result.addIf(!base, "name", environment.Name)
 	result = result.addIf(!base && values.Protected, "protected", true)
-	result = result.addIf(values.BaseURL != "", "base_url", values.BaseURL)
+	result = result.addIf(values.BaseURL != "", "base_url", encode.text(values.BaseURL))
 	entries := array{}
 	for _, value := range values.Values {
-		entries = append(entries, object{{"variable", encodeReference(value.Variable)}, {"value", value.Value}})
+		entries = append(entries, object{{"variable", encode.reference(value.Variable)}, {"value", value.Value}})
 	}
 	result = result.add("values", entries)
 	if values.TLS != nil {
-		result = result.add("tls", encodeTLS(values.TLS))
+		result = result.add("tls", encode.tls(values.TLS))
 	}
 	return result
 }
 
-func encodeTLS(tls *model.TLS) object {
+func (encode encoder) tls(tls *model.TLS) object {
 	result := object{}.addIf(!tls.Verify, "verify", false)
 	if len(tls.CAFiles) > 0 {
 		files := array{}
@@ -125,46 +134,46 @@ func encodeTLS(tls *model.TLS) object {
 	if certificate := tls.ClientCert; certificate != nil {
 		certificateObject := object{{"cert_file", certificate.CertFile}, {"key_file", certificate.KeyFile}}
 		if certificate.KeyPasswordSecret != nil {
-			certificateObject = certificateObject.add("key_password_secret", encodeReference(*certificate.KeyPasswordSecret))
+			certificateObject = certificateObject.add("key_password_secret", encode.reference(*certificate.KeyPasswordSecret))
 		}
 		result = result.add("client_cert", certificateObject)
 	}
 	return result
 }
 
-func encodeItems(items []model.Item) array {
+func (encode encoder) items(items []model.Item) array {
 	result := array{}
 	for _, item := range items {
 		switch typed := item.(type) {
 		case *model.Group:
-			result = append(result, encodeGroup(typed))
+			result = append(result, encode.group(typed))
 		case *model.Request:
-			result = append(result, encodeRequest(typed))
+			result = append(result, encode.request(typed))
 		}
 	}
 	return result
 }
 
-func encodeGroup(group *model.Group) object {
+func (encode encoder) group(group *model.Group) object {
 	values := group.Values.Saved()
 	return object{{"kind", "group"}, {"id", string(group.ID)}, {"name", group.Name}}.
-		addIf(values.Auth != nil, "auth", encodeAuth(values.Auth)).
-		addIf(len(values.Headers) > 0, "headers", encodeHeaders(values.Headers)).
+		addIf(values.Auth != nil, "auth", encode.auth(values.Auth)).
+		addIf(len(values.Headers) > 0, "headers", encode.headers(values.Headers)).
 		addIf(len(values.SuppressHeaders) > 0, "suppress_headers", encodeStrings(values.SuppressHeaders)).
-		add("items", encodeItems(group.Items))
+		add("items", encode.items(group.Items))
 }
 
-func encodeRequest(request *model.Request) object {
+func (encode encoder) request(request *model.Request) object {
 	values := request.Values.Saved()
 	result := object{
 		{"kind", "request"}, {"id", string(request.ID)}, {"name", request.Name},
-		{"method", values.Method}, {"url", values.URL},
+		{"method", values.Method}, {"url", encode.text(values.URL)},
 	}.
-		addIf(len(values.Query) > 0, "query", encodeHeaders(values.Query)).
-		addIf(len(values.Headers) > 0, "headers", encodeHeaders(values.Headers)).
+		addIf(len(values.Query) > 0, "query", encode.headers(values.Query)).
+		addIf(len(values.Headers) > 0, "headers", encode.headers(values.Headers)).
 		addIf(len(values.SuppressHeaders) > 0, "suppress_headers", encodeStrings(values.SuppressHeaders)).
-		addIf(values.Auth != nil, "auth", encodeAuth(values.Auth)).
-		addIf(values.Body.Type != "" && values.Body.Type != model.BodyNone, "body", encodeBody(values.Body)).
+		addIf(values.Auth != nil, "auth", encode.auth(values.Auth)).
+		addIf(values.Body.Type != "" && values.Body.Type != model.BodyNone, "body", encode.body(values.Body)).
 		addIf(values.TimeoutMS > 0, "timeout_ms", values.TimeoutMS).
 		addIf(values.AutoExecute, "auto_execute", true)
 	if len(values.Extractions) > 0 {
@@ -177,10 +186,10 @@ func encodeRequest(request *model.Request) object {
 	return result
 }
 
-func encodeHeaders(headers []model.Header) array {
+func (encode encoder) headers(headers []model.Header) array {
 	result := array{}
 	for _, header := range headers {
-		result = append(result, object{{"name", header.Name}, {"value", header.Value}}.addIf(!header.Enabled, "enabled", false))
+		result = append(result, object{{"name", header.Name}, {"value", encode.text(header.Value)}}.addIf(!header.Enabled, "enabled", false))
 	}
 	return result
 }
@@ -193,13 +202,13 @@ func encodeStrings(values []string) array {
 	return result
 }
 
-func encodeBody(body model.Body) object {
+func (encode encoder) body(body model.Body) object {
 	result := object{{"type", body.Type}}
 	switch body.Type {
 	case model.BodyJSON, model.BodyXML, model.BodyText:
-		return result.add("lines", encodeStrings(body.Lines))
+		return result.add("lines", encode.texts(body.Lines))
 	case model.BodyFormURLEncoded:
-		return result.add("fields", encodeHeaders(body.Fields))
+		return result.add("fields", encode.headers(body.Fields))
 	case model.BodyMultipart:
 		parts := array{}
 		for _, part := range body.Parts {
@@ -207,7 +216,7 @@ func encodeBody(body model.Body) object {
 			if part.Kind == model.PartFile {
 				partObject = partObject.add("path", part.Path)
 			} else {
-				partObject = partObject.add("value", part.Value)
+				partObject = partObject.add("value", encode.text(part.Value))
 			}
 			partObject = partObject.addIf(part.ContentType != "", "content_type", part.ContentType)
 			parts = append(parts, partObject.addIf(!part.Enabled, "enabled", false))
@@ -219,24 +228,24 @@ func encodeBody(body model.Body) object {
 	return result
 }
 
-func encodeAuth(auth *model.Auth) object {
+func (encode encoder) auth(auth *model.Auth) object {
 	if auth == nil {
 		return nil
 	}
 	result := object{{"type", auth.Type}}
 	switch auth.Type {
 	case model.AuthBasic:
-		return result.add("username", auth.Username).add("password", auth.Password)
+		return result.add("username", encode.text(auth.Username)).add("password", encode.text(auth.Password))
 	case model.AuthBearer:
-		return result.add("token", auth.Token)
+		return result.add("token", encode.text(auth.Token))
 	case model.AuthAPIKey:
-		return result.add("name", auth.Name).add("value", auth.Value).add("in", auth.In)
+		return result.add("name", encode.text(auth.Name)).add("value", encode.text(auth.Value)).add("in", auth.In)
 	case model.AuthOAuth2ClientCredentials:
-		return result.add("token_url", auth.TokenURL).
-			add("client_id", auth.ClientID).
-			add("client_secret", auth.ClientSecret).
-			addIf(auth.Scope != "", "scope", auth.Scope).
-			addIf(len(auth.ExtraParams) > 0, "extra_params", encodeHeaders(auth.ExtraParams)).
+		return result.add("token_url", encode.text(auth.TokenURL)).
+			add("client_id", encode.text(auth.ClientID)).
+			add("client_secret", encode.text(auth.ClientSecret)).
+			addIf(auth.Scope != "", "scope", encode.text(auth.Scope)).
+			addIf(len(auth.ExtraParams) > 0, "extra_params", encode.headers(auth.ExtraParams)).
 			add("client_auth", auth.ClientAuth).
 			addIf(auth.ExpiryMarginS != model.DefaultExpiryMarginS, "expiry_margin_s", auth.ExpiryMarginS).
 			addIf(auth.RetryOn401, "retry_on_401", true)
@@ -258,8 +267,58 @@ func encodeExtraction(extraction model.Extraction) object {
 	return result.addIf(extraction.RetryOn401, "retry_on_401", true)
 }
 
-func encodeReference(reference model.Reference) string {
+// reference writes reference in storage form with the current name of the
+// referenced element (TPL-012).
+func (encode encoder) reference(reference model.Reference) string {
+	if name, ok := encode.names[reference.ID]; ok {
+		reference.Name = name
+	}
 	return reference.Name + "@" + string(reference.ID)
+}
+
+// text returns a template with the names stored in its references updated to
+// the current names (TPL-012).
+func (encode encoder) text(value string) string {
+	return template.Rename(value, func(id model.ULID) (string, bool) {
+		name, ok := encode.names[id]
+		return name, ok
+	})
+}
+
+func (encode encoder) texts(values []string) array {
+	result := array{}
+	for _, value := range values {
+		result = append(result, encode.text(value))
+	}
+	return result
+}
+
+// currentNames returns the names of all elements of workspace that
+// references can point to, from their saved state.
+func currentNames(workspace *model.Workspace) map[model.ULID]string {
+	names := map[model.ULID]string{}
+	for _, api := range workspace.APIs {
+		names[api.ID] = api.Name
+		for _, declaration := range append(append([]*model.Declaration{}, api.Variables...), api.Secrets...) {
+			names[declaration.ID] = declaration.Name
+		}
+		var visit func(items []model.Item)
+		visit = func(items []model.Item) {
+			for _, item := range items {
+				switch typed := item.(type) {
+				case *model.Group:
+					visit(typed.Items)
+				case *model.Request:
+					names[typed.ID] = typed.Name
+					for _, extraction := range typed.Values.Saved().Extractions {
+						names[extraction.ID] = extraction.Name
+					}
+				}
+			}
+		}
+		visit(api.Items)
+	}
+	return names
 }
 
 // writeValue writes value at the given indentation. column is the width

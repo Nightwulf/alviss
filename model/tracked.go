@@ -33,6 +33,13 @@ func (tracked *Tracked[T]) SetWorking(values T) {
 	tracked.working = clone(values)
 }
 
+// Update applies change to both the saved and the working state, for changes
+// that are saved at once, such as removing the values of a deleted variable.
+func (tracked *Tracked[T]) Update(change func(values *T)) {
+	change(&tracked.saved)
+	change(&tracked.working)
+}
+
 // Modified reports whether the working state differs from the saved state.
 // Absent and empty lists count as equal.
 func (tracked *Tracked[T]) Modified() bool {

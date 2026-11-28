@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/url"
-	"strings"
 
 	"nightwulf.org/alviss/bridge"
 	"nightwulf.org/alviss/i18n"
@@ -16,21 +14,6 @@ import (
 	"nightwulf.org/alviss/transport"
 )
 
-// editorState is the state of the request editor as sent by the bridge.
-type editorState struct {
-	Method  string      `json:"method"`
-	URL     string      `json:"url"`
-	Query   []editorRow `json:"query"`
-	Headers []editorRow `json:"headers"`
-	Body    string      `json:"body"`
-}
-
-type editorRow struct {
-	Name    string `json:"name"`
-	Value   string `json:"value"`
-	Enabled bool   `json:"enabled"`
-}
-
 // screen is the user interface as seen by the presenter. The bridge
 // implements it; tests replace it.
 type screen interface {
@@ -39,7 +22,11 @@ type screen interface {
 	ShowResponse(view responseView, encodedView string)
 	SetWorkspace(snapshot string)
 	ShowRequest(request string)
-	SetRequestTitle(name string, modified bool)
+	ShowAPI(api string)
+	ShowGroup(group string)
+	SetEnvironments(selector string)
+	SetEditorTitle(name string, modified bool)
+	SetEnvironmentModified(id string, modified bool)
 	ShowMessage(text string)
 	Confirm(question string, answered func(accepted bool))
 }
@@ -47,14 +34,16 @@ type screen interface {
 // bridgeScreen implements screen through the bridge.
 type bridgeScreen struct{}
 
-// Presenter drives the user interface: the workspace tree, the request editor
-// and sending requests. Its exported methods and all its fields are used on
-// the UI thread only; file access runs in goroutines.
+// Presenter drives the user interface: the workspace tree, the editors and
+// sending requests. Its exported methods and all its fields are used on the
+// UI thread only; file access runs in goroutines.
 type Presenter struct {
 	screen screen
 	client *transport.Client
 	// cancel is set while a request is running.
 	cancel context.CancelFunc
+	// secrets supplies the values of secrets.
+	secrets secretSource
 
 	workspace *model.Workspace
 	path      string
@@ -80,17 +69,20 @@ func newPresenter(view screen, client *transport.Client, saved state.State) *Pre
 	if saved.ExpandedNodes == nil {
 		saved.ExpandedNodes = map[string][]string{}
 	}
-	return &Presenter{screen: view, client: client, saves: newSaver(), state: saved}
+	return &Presenter{screen: view, client: client, saves: newSaver(), state: saved, secrets: noSecretStore}
 }
 
 // Handlers returns the handlers that connect the bridge to the presenter.
 func (presenter *Presenter) Handlers() bridge.Handlers {
 	return bridge.Handlers{
-		SendRequested:   presenter.Send,
-		CancelRequested: presenter.Cancel,
-		EditorChanged:   presenter.EditorChanged,
-		Command:         presenter.Command,
-		WindowClosing:   presenter.WindowClosing,
+		SendRequested:       presenter.Send,
+		CancelRequested:     presenter.Cancel,
+		EditorChanged:       presenter.EditorChanged,
+		Command:             presenter.Command,
+		WindowClosing:       presenter.WindowClosing,
+		TemplateSpans:       presenter.TemplateSpans,
+		TemplateHover:       presenter.TemplateHover,
+		TemplateCompletions: presenter.TemplateCompletions,
 	}
 }
 
@@ -113,34 +105,34 @@ func (presenter *Presenter) Shutdown() state.State {
 	return presenter.state
 }
 
-// Send starts sending the request described by the editor state, given as
+// Send starts sending the selected request with the editor state, given as
 // JSON. It returns immediately and shows the response when it arrives. The
-// current, unsaved values of the editor are sent (WS-009).
+// current, unsaved values are sent (WS-009). Requests with other methods than
+// GET, HEAD and OPTIONS require confirmation in a protected environment
+// (ENV-009).
 func (presenter *Presenter) Send(editorJSON string) {
-	if presenter.cancel != nil {
+	if presenter.cancel != nil || presenter.workspace == nil {
 		return
 	}
-	var state editorState
-	if err := json.Unmarshal([]byte(editorJSON), &state); err != nil {
-		view := responseView{State: stateError, Error: err.Error()}
-		presenter.screen.ShowResponse(view, encodeView(view))
+	presenter.EditorChanged(editorJSON)
+	request := presenter.workspace.Request(presenter.selected)
+	_, api := presenter.workspace.Item(presenter.selected)
+	if request == nil || api == nil {
 		return
 	}
-	request, err := buildRequest(state)
-	if err != nil {
-		view := responseView{State: stateError, Error: err.Error()}
-		presenter.screen.ShowResponse(view, encodeView(view))
+	environment := presenter.activeEnvironment(api)
+	method := request.Values.Working().Method
+	if environment == api.BaseEnvironment || !environment.Values.Working().Protected || safeMethod(method) {
+		presenter.start(request, api)
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	presenter.cancel = cancel
-	presenter.screen.SetSending(true)
-	go func() {
-		response, err := presenter.client.Do(ctx, request)
-		view := buildView(response, err, bridge.DecodeText)
-		encoded := encodeView(view)
-		presenter.screen.Dispatch(func() { presenter.finish(view, encoded) })
-	}()
+	workspace := presenter.workspace
+	presenter.screen.Confirm(i18n.Tr("The environment %1 is protected. Send the %2 request %3 anyway?", environment.Name, method, request.Name),
+		func(accepted bool) {
+			if accepted && workspace == presenter.workspace && presenter.cancel == nil {
+				presenter.start(request, api)
+			}
+		})
 }
 
 // Cancel aborts the running request, if any.
@@ -148,6 +140,34 @@ func (presenter *Presenter) Cancel() {
 	if presenter.cancel != nil {
 		presenter.cancel()
 	}
+}
+
+// start evaluates the request and sends it in a goroutine.
+func (presenter *Presenter) start(request *model.Request, api *model.API) {
+	refs := newReferences(presenter.workspace, api, presenter.activeEnvironment(api), presenter.secrets)
+	prepared, err := prepare(presenter.workspace, request, refs, presenter.path)
+	if err != nil {
+		view := responseView{State: stateError, Error: i18n.Tr("The request cannot be sent: %1", err)}
+		presenter.screen.ShowResponse(view, encodeView(view))
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	presenter.cancel = cancel
+	presenter.screen.SetSending(true)
+	go func() {
+		var response *transport.Response
+		body, err := prepared.body()
+		if err == nil {
+			outgoing := prepared.request
+			outgoing.Body = body
+			response, err = presenter.client.Do(ctx, outgoing)
+		} else {
+			err = errors.New(i18n.Tr("The body cannot be read: %1", err))
+		}
+		view := buildView(response, err, bridge.DecodeText)
+		encoded := encodeView(view)
+		presenter.screen.Dispatch(func() { presenter.finish(view, encoded) })
+	}()
 }
 
 func (presenter *Presenter) finish(view responseView, encodedView string) {
@@ -162,9 +182,15 @@ func (bridgeScreen) SetSending(sending bool) { bridge.SetSending(sending) }
 func (bridgeScreen) SetWorkspace(snapshot string) {
 	bridge.SetWorkspace(snapshot)
 }
-func (bridgeScreen) ShowRequest(request string) { bridge.ShowRequest(request) }
-func (bridgeScreen) SetRequestTitle(name string, modified bool) {
-	bridge.SetRequestTitle(name, modified)
+func (bridgeScreen) ShowRequest(request string)      { bridge.ShowRequest(request) }
+func (bridgeScreen) ShowAPI(api string)              { bridge.ShowAPI(api) }
+func (bridgeScreen) ShowGroup(group string)          { bridge.ShowGroup(group) }
+func (bridgeScreen) SetEnvironments(selector string) { bridge.SetEnvironments(selector) }
+func (bridgeScreen) SetEditorTitle(name string, modified bool) {
+	bridge.SetEditorTitle(name, modified)
+}
+func (bridgeScreen) SetEnvironmentModified(id string, modified bool) {
+	bridge.SetEnvironmentModified(id, modified)
 }
 func (bridgeScreen) ShowMessage(text string) { bridge.ShowMessage(text) }
 func (bridgeScreen) Confirm(question string, answered func(bool)) {
@@ -180,49 +206,14 @@ func (bridgeScreen) ShowResponse(view responseView, encodedView string) {
 	bridge.ShowResponse(encodedView, view.Body, view.PrettyBody, tree)
 }
 
-// buildRequest converts the editor state into a request. Disabled query
-// parameters and headers and rows without a name are left out.
-func buildRequest(state editorState) (transport.Request, error) {
-	if state.Method == "" {
-		return transport.Request{}, errors.New(i18n.Tr("Enter a method."))
-	}
-	if state.URL == "" {
-		return transport.Request{}, errors.New(i18n.Tr("Enter a URL."))
-	}
-	request := transport.Request{
-		Method: state.Method,
-		URL:    appendQuery(state.URL, state.Query),
-	}
-	for _, row := range state.Headers {
-		if row.Enabled && row.Name != "" {
-			request.Headers = append(request.Headers, transport.Header{Name: row.Name, Value: row.Value})
-		}
-	}
-	if state.Body != "" {
-		request.Body = []byte(state.Body)
-	}
-	return request, nil
+// noSecretStore is the secret source while no secret store exists.
+func noSecretStore(*model.API, *model.Environment, *model.Declaration) (string, bool, error) {
+	return "", false, errors.New(i18n.Tr("no secret store is available yet"))
 }
 
-// appendQuery appends the enabled query parameters to rawURL in their order.
-// A fragment of rawURL is dropped, because it is never sent.
-func appendQuery(rawURL string, rows []editorRow) string {
-	base, _, _ := strings.Cut(rawURL, "#")
-	var parameters []string
-	for _, row := range rows {
-		if row.Enabled && row.Name != "" {
-			parameters = append(parameters, url.QueryEscape(row.Name)+"="+url.QueryEscape(row.Value))
-		}
-	}
-	if len(parameters) == 0 {
-		return base
-	}
-	separator := "?"
-	if strings.Contains(base, "?") {
-		separator = "&"
-		if strings.HasSuffix(base, "?") || strings.HasSuffix(base, "&") {
-			separator = ""
-		}
-	}
-	return base + separator + strings.Join(parameters, "&")
+// encodeJSON encodes a view for the bridge. Views are plain data whose
+// encoding cannot fail.
+func encodeJSON(value any) string {
+	encoded, _ := json.Marshal(value)
+	return string(encoded)
 }

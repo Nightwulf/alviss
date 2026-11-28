@@ -7,6 +7,7 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QCompleter>
 #include <QCoreApplication>
 #include <QDropEvent>
 #include <QFileDialog>
@@ -14,38 +15,52 @@
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QHelpEvent>
 #include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QLocale>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMetaObject>
+#include <QMimeData>
+#include <QPainter>
 #include <QPalette>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScrollBar>
+#include <QSignalBlocker>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStringDecoder>
+#include <QStringListModel>
 #include <QStyle>
 #include <QStyleHints>
+#include <QStyledItemDelegate>
 #include <QSyntaxHighlighter>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTextBlock>
 #include <QTextCharFormat>
 #include <QTextCursor>
+#include <QTextLayout>
 #include <QThread>
 #include <QTimer>
+#include <QToolTip>
 #include <QTreeView>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
@@ -207,6 +222,367 @@ private:
     }
 
     Language currentLanguage = Language::Text;
+};
+
+// TemplateSpan is a highlighted part of a template, see bridgeTemplateSpans.
+struct TemplateSpan {
+    int start = 0;
+    int length = 0;
+    QString kind;
+};
+
+// Completion is a completion offered by bridgeTemplateCompletions.
+struct Completion {
+    QString label;
+    QString text;
+};
+
+// templateSpans asks Go for the highlighted spans of text. Text without an
+// opening cannot hold an expression and is not passed to Go.
+QList<TemplateSpan> templateSpans(const QString &text) {
+    QList<TemplateSpan> spans;
+    if (!text.contains(QLatin1String("{{"))) {
+        return spans;
+    }
+    QByteArray data = text.toUtf8();
+    size_t length = 0;
+    char *result = bridgeTemplateSpans(data.data(), static_cast<size_t>(data.size()), &length);
+    const QJsonArray entries = QJsonDocument::fromJson(QByteArray(result, static_cast<qsizetype>(length))).array();
+    std::free(result);
+    for (const QJsonValue &value : entries) {
+        const QJsonObject entry = value.toObject();
+        spans.append({entry[QStringLiteral("start")].toInt(), entry[QStringLiteral("length")].toInt(), entry[QStringLiteral("kind")].toString()});
+    }
+    return spans;
+}
+
+// templateHover asks Go what to show for the expression at position of text.
+QString templateHover(const QString &text, int position) {
+    if (!text.contains(QLatin1String("{{"))) {
+        return {};
+    }
+    QByteArray data = text.toUtf8();
+    size_t length = 0;
+    char *result = bridgeTemplateHover(data.data(), static_cast<size_t>(data.size()), position, &length);
+    const QString hover = QString::fromUtf8(result, static_cast<qsizetype>(length));
+    std::free(result);
+    return hover;
+}
+
+// templateCompletions asks Go for the completions at position of text and
+// stores where the replaced text starts in start.
+QList<Completion> templateCompletions(const QString &text, int position, int *start) {
+    QByteArray data = text.toUtf8();
+    size_t length = 0;
+    char *result = bridgeTemplateCompletions(data.data(), static_cast<size_t>(data.size()), position, &length);
+    const QJsonObject answer = QJsonDocument::fromJson(QByteArray(result, static_cast<qsizetype>(length))).object();
+    std::free(result);
+    *start = answer[QStringLiteral("start")].toInt();
+    QList<Completion> items;
+    for (const QJsonValue &value : answer[QStringLiteral("items")].toArray()) {
+        const QJsonObject item = value.toObject();
+        items.append({item[QStringLiteral("label")].toString(), item[QStringLiteral("text")].toString()});
+    }
+    return items;
+}
+
+QColor errorColor() {
+    return darkPalette() ? QColor(0xff, 0x6b, 0x6b) : QColor(0xc0, 0x1c, 0x28);
+}
+
+// spanFormat returns the format of a highlighted span: expressions in the key
+// color, undefined references and syntax errors underlined (TPL-008,
+// TPL-009, TPL-014).
+QTextCharFormat spanFormat(const TemplateSpan &span) {
+    QTextCharFormat format;
+    format.setForeground(span.kind == QLatin1String("error") ? errorColor() : highlightColors().key);
+    if (span.kind != QLatin1String("expression")) {
+        format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+        format.setUnderlineColor(errorColor());
+    }
+    return format;
+}
+
+class TemplateHighlighter : public QSyntaxHighlighter {
+public:
+    using QSyntaxHighlighter::QSyntaxHighlighter;
+
+protected:
+    void highlightBlock(const QString &text) override {
+        for (const TemplateSpan &span : templateSpans(text)) {
+            setFormat(span.start, span.length, spanFormat(span));
+        }
+    }
+};
+
+// TemplateEdit edits a template. It highlights expressions, shows their
+// values when the user points at them and completes namespaces and names
+// after an opening (TPL-014 to TPL-016). A single-line TemplateEdit behaves
+// like a line edit.
+class TemplateEdit : public QPlainTextEdit {
+public:
+    explicit TemplateEdit(bool singleLine, QWidget *parent = nullptr) : QPlainTextEdit(parent), singleLine(singleLine) {
+        highlighter = new TemplateHighlighter(document());
+        setLineWrapMode(QPlainTextEdit::NoWrap);
+        if (singleLine) {
+            setTabChangesFocus(true);
+            setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            const int height = QLineEdit().sizeHint().height();
+            document()->setDocumentMargin(qMax(1, (height - fontMetrics().height() - 2 * frameWidth()) / 2));
+            setFixedHeight(height);
+        }
+        completer = new QCompleter(this);
+        completionModel = new QStringListModel(completer);
+        completer->setModel(completionModel);
+        completer->setWidget(this);
+        completer->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+        QObject::connect(completer, QOverload<const QModelIndex &>::of(&QCompleter::activated), this,
+                         [this](const QModelIndex &index) { insertCompletion(index.row()); });
+        editors().push_back(this);
+    }
+
+    ~TemplateEdit() override {
+        auto &list = editors();
+        list.erase(std::remove(list.begin(), list.end(), this), list.end());
+    }
+
+    QString text() const {
+        return toPlainText();
+    }
+
+    void setText(const QString &text) {
+        setPlainText(text);
+    }
+
+    // setCompact lets the edit take any height, for editing in a table cell.
+    void setCompact() {
+        setFrameShape(QFrame::NoFrame);
+        document()->setDocumentMargin(1);
+        setMinimumHeight(0);
+        setMaximumHeight(QWIDGETSIZE_MAX);
+    }
+
+    // rehighlightAll highlights all template editors again, after the
+    // references they may contain have changed.
+    static void rehighlightAll() {
+        for (TemplateEdit *edit : editors()) {
+            edit->highlighter->rehighlight();
+        }
+    }
+
+    // returnPressed is called when the user presses Return in a single-line
+    // edit.
+    std::function<void()> returnPressed;
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override {
+        if (completer->popup()->isVisible()) {
+            switch (event->key()) {
+            case Qt::Key_Enter:
+            case Qt::Key_Return:
+            case Qt::Key_Escape:
+            case Qt::Key_Tab:
+            case Qt::Key_Backtab:
+                event->ignore();
+                return;
+            default:
+                break;
+            }
+        }
+        if (singleLine && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+            if (returnPressed) {
+                returnPressed();
+            } else {
+                event->ignore();
+            }
+            return;
+        }
+        QPlainTextEdit::keyPressEvent(event);
+        if (!event->text().isEmpty() || event->key() == Qt::Key_Backspace) {
+            updateCompletion();
+        } else {
+            completer->popup()->hide();
+        }
+    }
+
+    void insertFromMimeData(const QMimeData *source) override {
+        if (singleLine && source->hasText()) {
+            QString text = source->text();
+            static const QRegularExpression lineBreaks(QStringLiteral("[\\r\\n]+"));
+            text.replace(lineBreaks, QStringLiteral(" "));
+            insertPlainText(text);
+            return;
+        }
+        QPlainTextEdit::insertFromMimeData(source);
+    }
+
+    bool event(QEvent *event) override {
+        if (event->type() == QEvent::ToolTip) {
+            auto *help = static_cast<QHelpEvent *>(event);
+            const QTextCursor cursor = cursorForPosition(help->pos());
+            const QString block = cursor.block().text();
+            QString text = templateHover(block, cursor.positionInBlock());
+            if (text.isEmpty() && cursor.positionInBlock() > 0) {
+                text = templateHover(block, cursor.positionInBlock() - 1);
+            }
+            if (text.isEmpty()) {
+                QToolTip::hideText();
+            } else {
+                QToolTip::showText(help->globalPos(), text, this);
+            }
+            return true;
+        }
+        return QPlainTextEdit::event(event);
+    }
+
+private:
+    static std::vector<TemplateEdit *> &editors() {
+        static std::vector<TemplateEdit *> list;
+        return list;
+    }
+
+    void updateCompletion() {
+        const QTextCursor cursor = textCursor();
+        const QString block = cursor.block().text();
+        const int position = cursor.positionInBlock();
+        if (!block.left(position).contains(QLatin1String("{{"))) {
+            completer->popup()->hide();
+            return;
+        }
+        completionItems = templateCompletions(block, position, &completionStart);
+        if (completionItems.isEmpty()) {
+            completer->popup()->hide();
+            return;
+        }
+        QStringList labels;
+        for (const Completion &item : completionItems) {
+            labels.append(item.label);
+        }
+        completionModel->setStringList(labels);
+        QRect area = cursorRect();
+        area.setWidth(completer->popup()->sizeHintForColumn(0) + completer->popup()->verticalScrollBar()->sizeHint().width());
+        completer->complete(area);
+        completer->popup()->setCurrentIndex(completer->completionModel()->index(0, 0));
+    }
+
+    void insertCompletion(int row) {
+        if (row < 0 || row >= completionItems.size()) {
+            return;
+        }
+        const QString text = completionItems[row].text;
+        QTextCursor cursor = textCursor();
+        const int end = cursor.position();
+        cursor.setPosition(cursor.block().position() + completionStart);
+        cursor.setPosition(end, QTextCursor::KeepAnchor);
+        cursor.insertText(text);
+        setTextCursor(cursor);
+        if (text.endsWith(QLatin1Char('.'))) {
+            QTimer::singleShot(0, this, [this]() { updateCompletion(); });
+        }
+    }
+
+    bool singleLine;
+    TemplateHighlighter *highlighter = nullptr;
+    QCompleter *completer = nullptr;
+    QStringListModel *completionModel = nullptr;
+    QList<Completion> completionItems;
+    int completionStart = 0;
+};
+
+// TemplateDelegate shows and edits templates in table cells.
+class TemplateDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &, const QModelIndex &) const override {
+        auto *edit = new TemplateEdit(true, parent);
+        edit->setCompact();
+        auto *self = const_cast<TemplateDelegate *>(this);
+        edit->returnPressed = [self, edit]() {
+            emit self->commitData(edit);
+            emit self->closeEditor(edit, QAbstractItemDelegate::NoHint);
+        };
+        return edit;
+    }
+
+    void setEditorData(QWidget *editor, const QModelIndex &index) const override {
+        auto *edit = static_cast<TemplateEdit *>(editor);
+        edit->setText(index.data(Qt::EditRole).toString());
+        edit->moveCursor(QTextCursor::End);
+    }
+
+    void setModelData(QWidget *editor, QAbstractItemModel *model, const QModelIndex &index) const override {
+        model->setData(index, static_cast<TemplateEdit *>(editor)->text(), Qt::EditRole);
+    }
+
+    void updateEditorGeometry(QWidget *editor, const QStyleOptionViewItem &option, const QModelIndex &) const override {
+        editor->setGeometry(option.rect);
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
+        QStyleOptionViewItem item(option);
+        initStyleOption(&item, index);
+        const QString text = item.text;
+        const QList<TemplateSpan> spans = templateSpans(text);
+        if (spans.isEmpty()) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        item.text.clear();
+        QStyle *style = item.widget != nullptr ? item.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
+        const QRect area = textArea(item);
+        QList<QTextLayout::FormatRange> ranges;
+        for (const TemplateSpan &span : spans) {
+            ranges.append({span.start, span.length, spanFormat(span)});
+        }
+        QTextLayout layout(text, item.font);
+        layout.setFormats(ranges);
+        const QTextLine line = layOut(layout);
+        painter->save();
+        painter->setClipRect(area);
+        painter->setPen(item.palette.color(item.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text));
+        layout.draw(painter, QPointF(area.left(), area.top() + (area.height() - line.height()) / 2));
+        painter->restore();
+    }
+
+    bool helpEvent(QHelpEvent *event, QAbstractItemView *view, const QStyleOptionViewItem &option, const QModelIndex &index) override {
+        if (event->type() != QEvent::ToolTip) {
+            return QStyledItemDelegate::helpEvent(event, view, option, index);
+        }
+        QStyleOptionViewItem item(option);
+        initStyleOption(&item, index);
+        QTextLayout layout(item.text, item.font);
+        const QTextLine line = layOut(layout);
+        const int position = line.xToCursor(event->pos().x() - textArea(item).left(), QTextLine::CursorOnCharacter);
+        const QString text = templateHover(item.text, position);
+        if (text.isEmpty()) {
+            QToolTip::hideText();
+        } else {
+            QToolTip::showText(event->globalPos(), text, view);
+        }
+        return true;
+    }
+
+private:
+    static QRect textArea(const QStyleOptionViewItem &item) {
+        QStyle *style = item.widget != nullptr ? item.widget->style() : QApplication::style();
+        const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, item.widget) + 1;
+        return style->subElementRect(QStyle::SE_ItemViewItemText, &item, item.widget).adjusted(margin, 0, -margin, 0);
+    }
+
+    static QTextLine layOut(QTextLayout &layout) {
+        QTextOption textOption;
+        textOption.setWrapMode(QTextOption::NoWrap);
+        layout.setTextOption(textOption);
+        layout.beginLayout();
+        QTextLine line = layout.createLine();
+        line.setLineWidth(1e6);
+        layout.endLayout();
+        return line;
+    }
 };
 
 // Column wraps a column of the main window. The splitter weights the
@@ -421,6 +797,8 @@ struct Actions {
     QAction *rename = nullptr;
     QAction *duplicate = nullptr;
     QAction *remove = nullptr;
+    QAction *newVariable = nullptr;
+    QAction *newEnvironment = nullptr;
     QAction *send = nullptr;
     QAction *cancel = nullptr;
 };
@@ -433,20 +811,48 @@ struct Views {
     bool workspaceReadOnly = false;
     bool workspaceModified = false;
     QString workspaceTitle;
+    // The environment selector shows the environments of environmentAPI.
+    QComboBox *environmentSelector = nullptr;
+    QString environmentAPI;
+    QLabel *editorTitle = nullptr;
+    QStackedWidget *editors = nullptr;
     QWidget *editor = nullptr;
-    QLabel *requestTitle = nullptr;
-    // loadingRequest suppresses change notifications while the bridge fills
-    // the editor.
+    // loadingRequest, loadingAPI and loadingGroup suppress change
+    // notifications while the bridge fills the editors.
     bool loadingRequest = false;
+    bool loadingAPI = false;
+    bool loadingGroup = false;
     bool requestLoaded = false;
     bool sending = false;
     QComboBox *method = nullptr;
-    QLineEdit *url = nullptr;
+    TemplateEdit *url = nullptr;
     QPushButton *send = nullptr;
     QPushButton *cancel = nullptr;
     QTableWidget *query = nullptr;
     QTableWidget *headers = nullptr;
-    QPlainTextEdit *requestBody = nullptr;
+    QTableWidget *requestInherited = nullptr;
+    QComboBox *bodyType = nullptr;
+    QStackedWidget *bodyPages = nullptr;
+    TemplateEdit *requestBody = nullptr;
+    QTableWidget *formFields = nullptr;
+    QTableWidget *parts = nullptr;
+    QLineEdit *binaryPath = nullptr;
+    // The API editor shows apiID; apiEnvironments holds the environments as
+    // last shown or edited.
+    QString apiID;
+    QString apiEnvironmentID;
+    QJsonArray apiEnvironments;
+    QListWidget *environmentList = nullptr;
+    QPushButton *renameEnvironment = nullptr;
+    QPushButton *deleteEnvironment = nullptr;
+    QCheckBox *environmentProtected = nullptr;
+    TemplateEdit *environmentBaseURL = nullptr;
+    QTableWidget *environmentValues = nullptr;
+    QListWidget *variableList = nullptr;
+    QTableWidget *apiHeaders = nullptr;
+    QString groupID;
+    QTableWidget *groupHeaders = nullptr;
+    QTableWidget *groupInherited = nullptr;
     QLabel *status = nullptr;
     QLabel *duration = nullptr;
     QLabel *size = nullptr;
@@ -473,6 +879,10 @@ struct Views {
 
 constexpr int rawTab = 0;
 constexpr int treeTab = 1;
+
+constexpr int requestPage = 0;
+constexpr int apiPage = 1;
+constexpr int groupPage = 2;
 
 constexpr int idRole = Qt::UserRole;
 constexpr int kindRole = Qt::UserRole + 1;
@@ -516,6 +926,8 @@ void updateActions() {
     actions.rename->setEnabled(writable && selected);
     actions.duplicate->setEnabled(writable && selected);
     actions.remove->setEnabled(writable && selected);
+    actions.newVariable->setEnabled(writable && !views.environmentAPI.isEmpty());
+    actions.newEnvironment->setEnabled(writable && !views.environmentAPI.isEmpty());
     actions.send->setEnabled(views.requestLoaded && !views.sending);
     actions.cancel->setEnabled(views.sending);
 }
@@ -618,16 +1030,27 @@ QTableWidget *createRowTable() {
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     table->horizontalHeader()->setStretchLastSection(true);
     table->verticalHeader()->hide();
+    table->setItemDelegateForColumn(2, new TemplateDelegate(table));
     return table;
+}
+
+QTableWidgetItem *checkItem(bool checked) {
+    auto *item = new QTableWidgetItem();
+    item->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+    item->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
+    return item;
+}
+
+QTableWidgetItem *readOnlyItem(const QString &text) {
+    auto *item = new QTableWidgetItem(text);
+    item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+    return item;
 }
 
 void addRow(QTableWidget *table, const QString &name, const QString &value, bool enabled) {
     const int row = table->rowCount();
     table->insertRow(row);
-    auto *enabledItem = new QTableWidgetItem();
-    enabledItem->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-    enabledItem->setCheckState(enabled ? Qt::Checked : Qt::Unchecked);
-    table->setItem(row, 0, enabledItem);
+    table->setItem(row, 0, checkItem(enabled));
     table->setItem(row, 1, new QTableWidgetItem(name));
     table->setItem(row, 2, new QTableWidgetItem(value));
 }
@@ -680,13 +1103,117 @@ void setEditorRows(QTableWidget *table, const QJsonArray &rows) {
     }
 }
 
+// createInheritedTable creates the table of inherited headers. Unchecking a
+// header suppresses it (HTTP-023).
+QTableWidget *createInheritedTable() {
+    auto *table = new QTableWidget(0, 4);
+    table->setHorizontalHeaderLabels({
+        QCoreApplication::translate("RequestEditor", "Send"),
+        QCoreApplication::translate("RequestEditor", "Name"),
+        QCoreApplication::translate("RequestEditor", "Value"),
+        QCoreApplication::translate("RequestEditor", "From"),
+    });
+    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    table->verticalHeader()->hide();
+    table->setItemDelegateForColumn(2, new TemplateDelegate(table));
+    return table;
+}
+
+void setInheritedRows(QTableWidget *table, const QJsonArray &rows) {
+    table->setRowCount(0);
+    for (const QJsonValue &value : rows) {
+        const QJsonObject entry = value.toObject();
+        const int row = table->rowCount();
+        const QString from = entry[QStringLiteral("from")].toString();
+        table->insertRow(row);
+        table->setItem(row, 0, checkItem(entry[QStringLiteral("sent")].toBool()));
+        table->setItem(row, 1, readOnlyItem(entry[QStringLiteral("name")].toString()));
+        table->setItem(row, 2, readOnlyItem(entry[QStringLiteral("value")].toString()));
+        table->setItem(row, 3, readOnlyItem(from.isEmpty() ? QCoreApplication::translate("RequestEditor", "not inherited") : from));
+    }
+}
+
+QJsonArray suppressedNames(QTableWidget *table) {
+    QJsonArray names;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        if (table->item(row, 0) != nullptr && table->item(row, 1) != nullptr && table->item(row, 0)->checkState() != Qt::Checked) {
+            names.append(table->item(row, 1)->text());
+        }
+    }
+    return names;
+}
+
+QWidget *createHeaderEditor(QTableWidget *own, QTableWidget *inherited) {
+    auto *container = new QWidget();
+    auto *layout = new QVBoxLayout(container);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(createRowEditor(own), 3);
+    auto *label = new QLabel(QCoreApplication::translate("RequestEditor", "Inherited headers (uncheck to suppress):"));
+    layout->addWidget(label);
+    layout->addWidget(inherited, 2);
+    return container;
+}
+
+void addPartRow(const QString &name, const QString &kind, const QString &value, const QString &contentType, bool enabled) {
+    QTableWidget *table = views.parts;
+    const int row = table->rowCount();
+    table->insertRow(row);
+    table->setItem(row, 0, checkItem(enabled));
+    table->setItem(row, 1, new QTableWidgetItem(name));
+    auto *kindItem = readOnlyItem(kind == QLatin1String("file") ? QCoreApplication::translate("RequestEditor", "File")
+                                                                 : QCoreApplication::translate("RequestEditor", "Text"));
+    kindItem->setData(Qt::UserRole, kind);
+    table->setItem(row, 2, kindItem);
+    table->setItem(row, 3, new QTableWidgetItem(value));
+    table->setItem(row, 4, new QTableWidgetItem(contentType));
+}
+
+QJsonArray partsToJson() {
+    QJsonArray parts;
+    for (int row = 0; row < views.parts->rowCount(); ++row) {
+        bool complete = true;
+        for (int column = 0; column < views.parts->columnCount(); ++column) {
+            complete = complete && views.parts->item(row, column) != nullptr;
+        }
+        if (!complete) {
+            continue;
+        }
+        QJsonObject part;
+        part[QStringLiteral("enabled")] = views.parts->item(row, 0)->checkState() == Qt::Checked;
+        part[QStringLiteral("name")] = views.parts->item(row, 1)->text();
+        part[QStringLiteral("kind")] = views.parts->item(row, 2)->data(Qt::UserRole).toString();
+        part[QStringLiteral("value")] = views.parts->item(row, 3)->text();
+        part[QStringLiteral("content_type")] = views.parts->item(row, 4)->text();
+        parts.append(part);
+    }
+    return parts;
+}
+
+// chooseFile lets the user choose a file for the body or a part. Go stores
+// its path relative to the workspace file (HTTP-005).
+void chooseFile(const char *target, int position) {
+    const QString path = QFileDialog::getOpenFileName(mainWindow, QCoreApplication::translate("RequestEditor", "Choose file"), QString(), QString(),
+                                                      nullptr, QFileDialog::DontUseNativeDialog);
+    if (!path.isEmpty()) {
+        sendCommand({{"command", "choose_file"}, {"target", target}, {"position", position}, {"path", path}});
+    }
+}
+
 QByteArray editorState() {
     QJsonObject state;
     state[QStringLiteral("method")] = views.method->currentText().trimmed();
     state[QStringLiteral("url")] = views.url->text().trimmed();
     state[QStringLiteral("query")] = rowsToJson(views.query);
     state[QStringLiteral("headers")] = rowsToJson(views.headers);
-    state[QStringLiteral("body")] = views.requestBody->toPlainText();
+    state[QStringLiteral("suppress_headers")] = suppressedNames(views.requestInherited);
+    QJsonObject body;
+    body[QStringLiteral("type")] = views.bodyType->currentData().toString();
+    body[QStringLiteral("text")] = views.requestBody->text();
+    body[QStringLiteral("fields")] = rowsToJson(views.formFields);
+    body[QStringLiteral("parts")] = partsToJson();
+    body[QStringLiteral("path")] = views.binaryPath->text().trimmed();
+    state[QStringLiteral("body")] = body;
     return QJsonDocument(state).toJson(QJsonDocument::Compact);
 }
 
@@ -706,30 +1233,149 @@ void editorChanged() {
     bridgeEditorChanged(data.data(), static_cast<size_t>(data.size()));
 }
 
-void watchTable(QTableWidget *table) {
-    QObject::connect(table->model(), &QAbstractItemModel::dataChanged, table, editorChanged);
-    QObject::connect(table->model(), &QAbstractItemModel::rowsRemoved, table, editorChanged);
-    QObject::connect(table->model(), &QAbstractItemModel::rowsInserted, table, editorChanged);
+void watchTable(QTableWidget *table, void (*changed)()) {
+    QObject::connect(table->model(), &QAbstractItemModel::dataChanged, table, changed);
+    QObject::connect(table->model(), &QAbstractItemModel::rowsRemoved, table, changed);
+    QObject::connect(table->model(), &QAbstractItemModel::rowsInserted, table, changed);
+}
+
+// bodyPage returns the page of the body editor for a body type.
+int bodyPage(const QString &type) {
+    if (type == QLatin1String("json") || type == QLatin1String("xml") || type == QLatin1String("text")) {
+        return 1;
+    }
+    if (type == QLatin1String("form_urlencoded")) {
+        return 2;
+    }
+    if (type == QLatin1String("multipart")) {
+        return 3;
+    }
+    if (type == QLatin1String("binary")) {
+        return 4;
+    }
+    return 0;
+}
+
+QWidget *createPartsEditor() {
+    auto *container = new QWidget();
+    auto *layout = new QVBoxLayout(container);
+    views.parts = new QTableWidget(0, 5);
+    views.parts->setHorizontalHeaderLabels({
+        QCoreApplication::translate("RequestEditor", "On"),
+        QCoreApplication::translate("RequestEditor", "Name"),
+        QCoreApplication::translate("RequestEditor", "Kind"),
+        QCoreApplication::translate("RequestEditor", "Value or file"),
+        QCoreApplication::translate("RequestEditor", "Content type"),
+    });
+    views.parts->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    views.parts->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    views.parts->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+    views.parts->verticalHeader()->hide();
+    views.parts->setItemDelegateForColumn(3, new TemplateDelegate(views.parts));
+    layout->addWidget(views.parts);
+    auto *addText = new QPushButton(QCoreApplication::translate("RequestEditor", "Add text part"));
+    auto *addFile = new QPushButton(QCoreApplication::translate("RequestEditor", "Add file part…"));
+    auto *choose = new QPushButton(QCoreApplication::translate("RequestEditor", "Choose file…"));
+    auto *remove = new QPushButton(QCoreApplication::translate("RequestEditor", "Remove"));
+    // Two rows of buttons keep the column narrow.
+    auto *adding = new QHBoxLayout();
+    adding->addWidget(addText);
+    adding->addWidget(addFile);
+    adding->addStretch();
+    auto *changing = new QHBoxLayout();
+    changing->addWidget(choose);
+    changing->addWidget(remove);
+    changing->addStretch();
+    layout->addLayout(adding);
+    layout->addLayout(changing);
+    QObject::connect(addText, &QPushButton::clicked, views.parts, []() {
+        addPartRow(QString(), QStringLiteral("text"), QString(), QString(), true);
+        views.parts->setCurrentCell(views.parts->rowCount() - 1, 1);
+        views.parts->editItem(views.parts->item(views.parts->rowCount() - 1, 1));
+    });
+    QObject::connect(addFile, &QPushButton::clicked, views.parts, []() {
+        addPartRow(QString(), QStringLiteral("file"), QString(), QString(), true);
+        views.parts->setCurrentCell(views.parts->rowCount() - 1, 1);
+        chooseFile("part", views.parts->rowCount() - 1);
+    });
+    QObject::connect(choose, &QPushButton::clicked, views.parts, []() {
+        if (const int row = views.parts->currentRow(); row >= 0) {
+            chooseFile("part", row);
+        }
+    });
+    QObject::connect(remove, &QPushButton::clicked, views.parts, []() {
+        if (const int row = views.parts->currentRow(); row >= 0) {
+            views.parts->removeRow(row);
+        }
+    });
+    watchTable(views.parts, editorChanged);
+    return container;
+}
+
+QWidget *createBodyEditor() {
+    auto *container = new QWidget();
+    auto *layout = new QVBoxLayout(container);
+    auto *typeLine = new QHBoxLayout();
+    typeLine->addWidget(new QLabel(QCoreApplication::translate("RequestEditor", "Type:")));
+    views.bodyType = new QComboBox();
+    views.bodyType->addItem(QCoreApplication::translate("RequestEditor", "None"), QStringLiteral("none"));
+    views.bodyType->addItem(QCoreApplication::translate("RequestEditor", "JSON"), QStringLiteral("json"));
+    views.bodyType->addItem(QCoreApplication::translate("RequestEditor", "XML"), QStringLiteral("xml"));
+    views.bodyType->addItem(QCoreApplication::translate("RequestEditor", "Text"), QStringLiteral("text"));
+    views.bodyType->addItem(QCoreApplication::translate("RequestEditor", "Form URL-encoded"), QStringLiteral("form_urlencoded"));
+    views.bodyType->addItem(QCoreApplication::translate("RequestEditor", "Multipart form"), QStringLiteral("multipart"));
+    views.bodyType->addItem(QCoreApplication::translate("RequestEditor", "Binary file"), QStringLiteral("binary"));
+    typeLine->addWidget(views.bodyType);
+    typeLine->addStretch();
+    layout->addLayout(typeLine);
+
+    views.bodyPages = new QStackedWidget();
+    auto *none = new QLabel(QCoreApplication::translate("RequestEditor", "This request has no body."));
+    none->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    views.bodyPages->addWidget(none);
+    views.requestBody = new TemplateEdit(false);
+    views.requestBody->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    views.bodyPages->addWidget(views.requestBody);
+    views.formFields = createRowTable();
+    views.bodyPages->addWidget(createRowEditor(views.formFields));
+    views.bodyPages->addWidget(createPartsEditor());
+    auto *binary = new QWidget();
+    auto *binaryLayout = new QVBoxLayout(binary);
+    auto *pathLine = new QHBoxLayout();
+    views.binaryPath = new QLineEdit();
+    views.binaryPath->setPlaceholderText(QCoreApplication::translate("RequestEditor", "Path relative to the workspace file"));
+    auto *choose = new QPushButton(QCoreApplication::translate("RequestEditor", "Choose file…"));
+    pathLine->addWidget(views.binaryPath, 1);
+    pathLine->addWidget(choose);
+    binaryLayout->addLayout(pathLine);
+    binaryLayout->addStretch();
+    views.bodyPages->addWidget(binary);
+    layout->addWidget(views.bodyPages);
+
+    QObject::connect(views.bodyType, QOverload<int>::of(&QComboBox::currentIndexChanged), container, [](int) {
+        views.bodyPages->setCurrentIndex(bodyPage(views.bodyType->currentData().toString()));
+        editorChanged();
+    });
+    QObject::connect(views.requestBody, &QPlainTextEdit::textChanged, container, editorChanged);
+    QObject::connect(views.binaryPath, &QLineEdit::textChanged, container, editorChanged);
+    QObject::connect(choose, &QPushButton::clicked, container, []() { chooseFile("binary", -1); });
+    watchTable(views.formFields, editorChanged);
+    return container;
 }
 
 QWidget *createRequestEditor() {
     auto *editor = new QWidget();
     auto *layout = new QVBoxLayout(editor);
+    layout->setContentsMargins(0, 0, 0, 0);
     views.editor = editor;
-
-    views.requestTitle = new QLabel();
-    QFont titleFont = views.requestTitle->font();
-    titleFont.setBold(true);
-    views.requestTitle->setFont(titleFont);
-    layout->addWidget(views.requestTitle);
 
     auto *line = new QHBoxLayout();
     views.method = new QComboBox();
     views.method->setEditable(true);
     views.method->setInsertPolicy(QComboBox::NoInsert);
     views.method->addItems({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"});
-    views.url = new QLineEdit();
-    views.url->setPlaceholderText(QCoreApplication::translate("RequestEditor", "https://api.example.org/resource"));
+    views.url = new TemplateEdit(true);
+    views.url->setPlaceholderText(QCoreApplication::translate("RequestEditor", "https://api.example.org/resource or /path below the base URL"));
     views.send = new QPushButton(QCoreApplication::translate("RequestEditor", "Send"));
     views.cancel = new QPushButton(QCoreApplication::translate("RequestEditor", "Cancel"));
     views.cancel->setEnabled(false);
@@ -742,22 +1388,268 @@ QWidget *createRequestEditor() {
     auto *tabs = new QTabWidget();
     views.query = createRowTable();
     views.headers = createRowTable();
-    views.requestBody = new QPlainTextEdit();
-    views.requestBody->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    views.requestInherited = createInheritedTable();
     tabs->addTab(createRowEditor(views.query), QCoreApplication::translate("RequestEditor", "Query"));
-    tabs->addTab(createRowEditor(views.headers), QCoreApplication::translate("RequestEditor", "Headers"));
-    tabs->addTab(views.requestBody, QCoreApplication::translate("RequestEditor", "Body"));
+    tabs->addTab(createHeaderEditor(views.headers, views.requestInherited), QCoreApplication::translate("RequestEditor", "Headers"));
+    tabs->addTab(createBodyEditor(), QCoreApplication::translate("RequestEditor", "Body"));
     layout->addWidget(tabs);
 
+    views.url->returnPressed = requestSend;
     QObject::connect(views.send, &QPushButton::clicked, editor, requestSend);
-    QObject::connect(views.url, &QLineEdit::returnPressed, editor, requestSend);
     QObject::connect(views.cancel, &QPushButton::clicked, editor, []() { bridgeCancelRequested(); });
     QObject::connect(views.method, &QComboBox::currentTextChanged, editor, editorChanged);
-    QObject::connect(views.url, &QLineEdit::textChanged, editor, editorChanged);
-    QObject::connect(views.requestBody, &QPlainTextEdit::textChanged, editor, editorChanged);
-    watchTable(views.query);
-    watchTable(views.headers);
+    QObject::connect(views.url, &QPlainTextEdit::textChanged, editor, editorChanged);
+    watchTable(views.query, editorChanged);
+    watchTable(views.headers, editorChanged);
+    watchTable(views.requestInherited, editorChanged);
     return editor;
+}
+
+QListWidgetItem *listItem(const QString &text, const QString &id) {
+    auto *item = new QListWidgetItem(text);
+    item->setData(Qt::UserRole, id);
+    return item;
+}
+
+QString environmentText(const QJsonObject &environment) {
+    const QString label = environment[QStringLiteral("label")].toString();
+    return environment[QStringLiteral("modified")].toBool() ? QCoreApplication::translate("APIEditor", "%1 •").arg(label) : label;
+}
+
+QJsonArray environmentValueRows() {
+    QJsonArray values;
+    for (int row = 0; row < views.environmentValues->rowCount(); ++row) {
+        QJsonObject value;
+        value[QStringLiteral("set")] = views.environmentValues->item(row, 0)->checkState() == Qt::Checked;
+        value[QStringLiteral("variable")] = views.environmentValues->item(row, 1)->data(Qt::UserRole).toString();
+        value[QStringLiteral("name")] = views.environmentValues->item(row, 1)->text();
+        value[QStringLiteral("value")] = views.environmentValues->item(row, 2)->text();
+        values.append(value);
+    }
+    return values;
+}
+
+// loadEnvironment shows the environment in row of the environment list.
+void loadEnvironment(int row) {
+    views.loadingAPI = true;
+    const QJsonObject environment = row >= 0 && row < views.apiEnvironments.size() ? views.apiEnvironments.at(row).toObject() : QJsonObject();
+    const bool base = environment[QStringLiteral("base")].toBool();
+    views.apiEnvironmentID = environment[QStringLiteral("id")].toString();
+    views.environmentProtected->setChecked(environment[QStringLiteral("protected")].toBool());
+    views.environmentProtected->setEnabled(!base && !environment.isEmpty());
+    views.environmentBaseURL->setText(environment[QStringLiteral("base_url")].toString());
+    views.environmentBaseURL->setEnabled(!environment.isEmpty());
+    views.renameEnvironment->setEnabled(!base && !environment.isEmpty());
+    views.deleteEnvironment->setEnabled(!base && !environment.isEmpty());
+    views.environmentValues->setRowCount(0);
+    for (const QJsonValue &value : environment[QStringLiteral("values")].toArray()) {
+        const QJsonObject entry = value.toObject();
+        const int line = views.environmentValues->rowCount();
+        views.environmentValues->insertRow(line);
+        views.environmentValues->setItem(line, 0, checkItem(entry[QStringLiteral("set")].toBool()));
+        auto *name = readOnlyItem(entry[QStringLiteral("name")].toString());
+        name->setData(Qt::UserRole, entry[QStringLiteral("variable")].toString());
+        views.environmentValues->setItem(line, 1, name);
+        views.environmentValues->setItem(line, 2, new QTableWidgetItem(entry[QStringLiteral("value")].toString()));
+    }
+    views.loadingAPI = false;
+}
+
+// environmentChanged sends the edited environment to Go and keeps it for
+// showing it again.
+void environmentChanged() {
+    const int row = views.environmentList->currentRow();
+    if (views.loadingAPI || row < 0 || row >= views.apiEnvironments.size()) {
+        return;
+    }
+    QJsonObject environment = views.apiEnvironments.at(row).toObject();
+    QJsonObject state;
+    state[QStringLiteral("protected")] = views.environmentProtected->isChecked();
+    state[QStringLiteral("base_url")] = views.environmentBaseURL->text().trimmed();
+    state[QStringLiteral("values")] = environmentValueRows();
+    environment[QStringLiteral("protected")] = state[QStringLiteral("protected")];
+    environment[QStringLiteral("base_url")] = state[QStringLiteral("base_url")];
+    environment[QStringLiteral("values")] = state[QStringLiteral("values")];
+    views.apiEnvironments[row] = environment;
+    sendCommand({{"command", "edit_environment"}, {"id", environment[QStringLiteral("id")].toString()}, {"state", state}});
+}
+
+void apiChanged() {
+    if (views.loadingAPI || views.apiID.isEmpty()) {
+        return;
+    }
+    QJsonObject state;
+    state[QStringLiteral("headers")] = rowsToJson(views.apiHeaders);
+    sendCommand({{"command", "edit_api"}, {"id", views.apiID}, {"state", state}});
+}
+
+void groupChanged() {
+    if (views.loadingGroup || views.groupID.isEmpty()) {
+        return;
+    }
+    QJsonObject state;
+    state[QStringLiteral("headers")] = rowsToJson(views.groupHeaders);
+    state[QStringLiteral("suppress_headers")] = suppressedNames(views.groupInherited);
+    sendCommand({{"command", "edit_group"}, {"id", views.groupID}, {"state", state}});
+}
+
+QString currentID(QListWidget *list) {
+    const QListWidgetItem *item = list->currentItem();
+    return item != nullptr ? item->data(Qt::UserRole).toString() : QString();
+}
+
+QWidget *createListEditor(QListWidget *list, QPushButton *add, QPushButton *rename, QPushButton *remove) {
+    auto *container = new QWidget();
+    auto *layout = new QVBoxLayout(container);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(list);
+    auto *buttons = new QHBoxLayout();
+    buttons->addWidget(add);
+    buttons->addWidget(rename);
+    buttons->addWidget(remove);
+    buttons->addStretch();
+    layout->addLayout(buttons);
+    return container;
+}
+
+QWidget *createAPIEditor() {
+    auto *editor = new QWidget();
+    auto *layout = new QVBoxLayout(editor);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *tabs = new QTabWidget();
+
+    auto *environments = new QWidget();
+    auto *environmentsLayout = new QVBoxLayout(environments);
+    views.environmentList = new QListWidget();
+    auto *addEnvironment = new QPushButton(QCoreApplication::translate("APIEditor", "Add…"));
+    views.renameEnvironment = new QPushButton(QCoreApplication::translate("APIEditor", "Rename…"));
+    views.deleteEnvironment = new QPushButton(QCoreApplication::translate("APIEditor", "Delete…"));
+    environmentsLayout->addWidget(createListEditor(views.environmentList, addEnvironment, views.renameEnvironment, views.deleteEnvironment), 1);
+    auto *form = new QVBoxLayout();
+    views.environmentProtected = new QCheckBox(QCoreApplication::translate("APIEditor", "Protected"));
+    views.environmentProtected->setToolTip(QCoreApplication::translate("APIEditor", "Requests with methods other than GET, HEAD and OPTIONS require confirmation."));
+    form->addWidget(views.environmentProtected);
+    form->addWidget(new QLabel(QCoreApplication::translate("APIEditor", "Base URL:")));
+    views.environmentBaseURL = new TemplateEdit(true);
+    views.environmentBaseURL->setPlaceholderText(QCoreApplication::translate("APIEditor", "https://api.example.org"));
+    form->addWidget(views.environmentBaseURL);
+    form->addWidget(new QLabel(QCoreApplication::translate("APIEditor", "Values of the variables:")));
+    views.environmentValues = new QTableWidget(0, 3);
+    views.environmentValues->setHorizontalHeaderLabels({
+        QCoreApplication::translate("APIEditor", "Set"),
+        QCoreApplication::translate("APIEditor", "Variable"),
+        QCoreApplication::translate("APIEditor", "Value"),
+    });
+    views.environmentValues->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    views.environmentValues->horizontalHeader()->setStretchLastSection(true);
+    views.environmentValues->verticalHeader()->hide();
+    form->addWidget(views.environmentValues);
+    environmentsLayout->addLayout(form, 2);
+    tabs->addTab(environments, QCoreApplication::translate("APIEditor", "Environments"));
+
+    views.variableList = new QListWidget();
+    auto *addVariable = new QPushButton(QCoreApplication::translate("APIEditor", "Add…"));
+    auto *renameVariable = new QPushButton(QCoreApplication::translate("APIEditor", "Rename…"));
+    auto *deleteVariable = new QPushButton(QCoreApplication::translate("APIEditor", "Delete…"));
+    tabs->addTab(createListEditor(views.variableList, addVariable, renameVariable, deleteVariable), QCoreApplication::translate("APIEditor", "Variables"));
+
+    views.apiHeaders = createRowTable();
+    tabs->addTab(createRowEditor(views.apiHeaders), QCoreApplication::translate("APIEditor", "Headers"));
+    layout->addWidget(tabs);
+
+    QObject::connect(views.environmentList, &QListWidget::currentRowChanged, editor, loadEnvironment);
+    QObject::connect(views.environmentProtected, &QCheckBox::toggled, editor, environmentChanged);
+    QObject::connect(views.environmentBaseURL, &QPlainTextEdit::textChanged, editor, environmentChanged);
+    QObject::connect(views.environmentValues, &QTableWidget::itemChanged, editor, [](QTableWidgetItem *item) {
+        if (views.loadingAPI) {
+            return;
+        }
+        // Editing a value sets it.
+        if (item->column() == 2) {
+            views.loadingAPI = true;
+            views.environmentValues->item(item->row(), 0)->setCheckState(Qt::Checked);
+            views.loadingAPI = false;
+        }
+        environmentChanged();
+    });
+    watchTable(views.apiHeaders, apiChanged);
+    QObject::connect(addEnvironment, &QPushButton::clicked, editor, []() {
+        const QString name = askName(QCoreApplication::translate("APIEditor", "New environment"), QCoreApplication::translate("Workspace", "Name:"), QString());
+        if (!name.isEmpty()) {
+            sendCommand({{"command", "new_environment"}, {"id", views.apiID}, {"name", name}});
+        }
+    });
+    QObject::connect(views.renameEnvironment, &QPushButton::clicked, editor, []() {
+        const int row = views.environmentList->currentRow();
+        if (row < 0 || row >= views.apiEnvironments.size()) {
+            return;
+        }
+        const QJsonObject environment = views.apiEnvironments.at(row).toObject();
+        const QString name = askName(QCoreApplication::translate("APIEditor", "Rename environment"), QCoreApplication::translate("Workspace", "Name:"),
+                                     environment[QStringLiteral("name")].toString());
+        if (!name.isEmpty()) {
+            sendCommand({{"command", "rename_environment"}, {"id", environment[QStringLiteral("id")].toString()}, {"name", name}});
+        }
+    });
+    QObject::connect(views.deleteEnvironment, &QPushButton::clicked, editor, []() {
+        if (const QString id = currentID(views.environmentList); !id.isEmpty()) {
+            sendCommand({{"command", "delete_environment"}, {"id", id}});
+        }
+    });
+    QObject::connect(addVariable, &QPushButton::clicked, editor, []() {
+        const QString name = askName(QCoreApplication::translate("APIEditor", "New variable"), QCoreApplication::translate("Workspace", "Name:"), QString());
+        if (!name.isEmpty()) {
+            sendCommand({{"command", "new_variable"}, {"id", views.apiID}, {"name", name}});
+        }
+    });
+    QObject::connect(renameVariable, &QPushButton::clicked, editor, []() {
+        const QListWidgetItem *item = views.variableList->currentItem();
+        if (item == nullptr) {
+            return;
+        }
+        const QString name = askName(QCoreApplication::translate("APIEditor", "Rename variable"), QCoreApplication::translate("Workspace", "Name:"), item->text());
+        if (!name.isEmpty()) {
+            sendCommand({{"command", "rename_variable"}, {"id", item->data(Qt::UserRole).toString()}, {"name", name}});
+        }
+    });
+    QObject::connect(deleteVariable, &QPushButton::clicked, editor, []() {
+        if (const QString id = currentID(views.variableList); !id.isEmpty()) {
+            sendCommand({{"command", "delete_variable"}, {"id", id}});
+        }
+    });
+    return editor;
+}
+
+QWidget *createGroupEditor() {
+    auto *editor = new QWidget();
+    auto *layout = new QVBoxLayout(editor);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *tabs = new QTabWidget();
+    views.groupHeaders = createRowTable();
+    views.groupInherited = createInheritedTable();
+    tabs->addTab(createHeaderEditor(views.groupHeaders, views.groupInherited), QCoreApplication::translate("GroupEditor", "Headers"));
+    layout->addWidget(tabs);
+    watchTable(views.groupHeaders, groupChanged);
+    watchTable(views.groupInherited, groupChanged);
+    return editor;
+}
+
+// createEditorColumn creates the middle column, which shows the editor of
+// the selected request, API or group below its title.
+QWidget *createEditorColumn() {
+    auto *column = new QWidget();
+    auto *layout = new QVBoxLayout(column);
+    views.editorTitle = new QLabel();
+    QFont titleFont = views.editorTitle->font();
+    titleFont.setBold(true);
+    views.editorTitle->setFont(titleFont);
+    layout->addWidget(views.editorTitle);
+    views.editors = new QStackedWidget();
+    views.editors->addWidget(createRequestEditor());
+    views.editors->addWidget(createAPIEditor());
+    views.editors->addWidget(createGroupEditor());
+    layout->addWidget(views.editors);
+    return column;
 }
 
 QTableWidget *createReadOnlyTable(const QStringList &labels) {
@@ -1074,6 +1966,26 @@ QWidget *createWorkspaceTree() {
     return tree;
 }
 
+// createWorkspaceColumn creates the left column: the environment selector of
+// the API owning the selected element (ENV-008) above the workspace tree.
+QWidget *createWorkspaceColumn() {
+    auto *column = new QWidget();
+    auto *layout = new QVBoxLayout(column);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *selector = new QHBoxLayout();
+    selector->addWidget(new QLabel(QCoreApplication::translate("Workspace", "Environment:")));
+    views.environmentSelector = new QComboBox();
+    views.environmentSelector->setEnabled(false);
+    selector->addWidget(views.environmentSelector, 1);
+    layout->addLayout(selector);
+    layout->addWidget(createWorkspaceTree());
+    QObject::connect(views.environmentSelector, QOverload<int>::of(&QComboBox::activated), column, [](int index) {
+        sendCommand({{"command", "activate_environment"}, {"id", views.environmentAPI},
+                     {"environment", views.environmentSelector->itemData(index).toString()}});
+    });
+    return column;
+}
+
 QAction *addAction(QMenu *menu, const QString &text, const QList<QKeySequence> &shortcuts, const std::function<void()> &handler) {
     auto *action = menu->addAction(text);
     action->setShortcuts(shortcuts);
@@ -1149,6 +2061,18 @@ void createMenus(QMainWindow *window) {
     actions.newRequest = addAction(workspace, QCoreApplication::translate("Menu", "New &request…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R)}, []() {
         createElement("new_request", QCoreApplication::translate("Menu", "New request"), QCoreApplication::translate("Workspace", "New request"));
     });
+    actions.newVariable = addAction(workspace, QCoreApplication::translate("Menu", "New &variable…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V)}, []() {
+        const QString name = askName(QCoreApplication::translate("Menu", "New variable"), QCoreApplication::translate("Workspace", "Name:"), QString());
+        if (!name.isEmpty()) {
+            sendCommand({{"command", "new_variable"}, {"id", views.environmentAPI}, {"name", name}});
+        }
+    });
+    actions.newEnvironment = addAction(workspace, QCoreApplication::translate("Menu", "New &environment…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_E)}, []() {
+        const QString name = askName(QCoreApplication::translate("Menu", "New environment"), QCoreApplication::translate("Workspace", "Name:"), QString());
+        if (!name.isEmpty()) {
+            sendCommand({{"command", "new_environment"}, {"id", views.environmentAPI}, {"name", name}});
+        }
+    });
     workspace->addSeparator();
 #ifdef Q_OS_MACOS
     const QList<QKeySequence> renameKeys = {QKeySequence(Qt::Key_Return)};
@@ -1196,8 +2120,8 @@ QMainWindow *createMainWindow(int width, int height) {
     window->setWindowTitle(QCoreApplication::translate("MainWindow", "Alviss"));
     auto *splitter = new QSplitter(Qt::Horizontal);
     views.columns = splitter;
-    splitter->addWidget(new Column(createWorkspaceTree()));
-    splitter->addWidget(new Column(createRequestEditor()));
+    splitter->addWidget(new Column(createWorkspaceColumn()));
+    splitter->addWidget(new Column(createEditorColumn()));
     splitter->addWidget(new Column(createResponseView()));
     // The workspace tree takes a quarter of the width, request and response
     // share the rest equally.
@@ -1371,28 +2295,118 @@ void bridge_set_workspace(const char *data, size_t length) {
 
 void bridge_show_request(const char *data, size_t length) {
     const QJsonObject request = QJsonDocument::fromJson(QByteArray(data, static_cast<qsizetype>(length))).object();
+    const QJsonObject body = request[QStringLiteral("body")].toObject();
     views.loadingRequest = true;
     views.requestLoaded = !request[QStringLiteral("id")].toString().isEmpty();
+    views.editors->setCurrentIndex(requestPage);
     views.editor->setEnabled(views.requestLoaded);
     views.method->setEditText(request[QStringLiteral("method")].toString());
     views.url->setText(request[QStringLiteral("url")].toString());
     setEditorRows(views.query, request[QStringLiteral("query")].toArray());
     setEditorRows(views.headers, request[QStringLiteral("headers")].toArray());
-    views.requestBody->setPlainText(request[QStringLiteral("body")].toString());
-    const bool bodyEditable = request[QStringLiteral("body_editable")].toBool();
-    views.requestBody->setReadOnly(!bodyEditable);
-    views.requestBody->setPlaceholderText(bodyEditable || !views.requestLoaded
-                                              ? QString()
-                                              : QCoreApplication::translate("RequestEditor", "This body type cannot be edited yet."));
+    setInheritedRows(views.requestInherited, request[QStringLiteral("inherited")].toArray());
+    const int type = views.bodyType->findData(body[QStringLiteral("type")].toString());
+    views.bodyType->setCurrentIndex(type >= 0 ? type : 0);
+    views.bodyPages->setCurrentIndex(bodyPage(views.bodyType->currentData().toString()));
+    views.requestBody->setText(body[QStringLiteral("text")].toString());
+    setEditorRows(views.formFields, body[QStringLiteral("fields")].toArray());
+    views.parts->setRowCount(0);
+    for (const QJsonValue &value : body[QStringLiteral("parts")].toArray()) {
+        const QJsonObject part = value.toObject();
+        addPartRow(part[QStringLiteral("name")].toString(), part[QStringLiteral("kind")].toString(), part[QStringLiteral("value")].toString(),
+                   part[QStringLiteral("content_type")].toString(), part[QStringLiteral("enabled")].toBool());
+    }
+    views.binaryPath->setText(body[QStringLiteral("path")].toString());
     views.loadingRequest = false;
     const QByteArray name = request[QStringLiteral("name")].toString().toUtf8();
-    bridge_set_request_title(name.constData(), static_cast<size_t>(name.size()), request[QStringLiteral("modified")].toBool());
+    bridge_set_editor_title(name.constData(), static_cast<size_t>(name.size()), request[QStringLiteral("modified")].toBool());
     updateActions();
 }
 
-void bridge_set_request_title(const char *name, size_t length, int modified) {
+void bridge_show_api(const char *data, size_t length) {
+    const QJsonObject api = QJsonDocument::fromJson(QByteArray(data, static_cast<qsizetype>(length))).object();
+    const QString id = api[QStringLiteral("id")].toString();
+    const QString shownEnvironment = id == views.apiID ? views.apiEnvironmentID : QString();
+    views.loadingAPI = true;
+    views.requestLoaded = false;
+    views.apiID = id;
+    views.apiEnvironments = api[QStringLiteral("environments")].toArray();
+    views.environmentList->clear();
+    int current = 0;
+    for (qsizetype idx = 0; idx < views.apiEnvironments.size(); ++idx) {
+        const QJsonObject environment = views.apiEnvironments.at(idx).toObject();
+        views.environmentList->addItem(listItem(environmentText(environment), environment[QStringLiteral("id")].toString()));
+        if (environment[QStringLiteral("id")].toString() == shownEnvironment) {
+            current = static_cast<int>(idx);
+        }
+    }
+    views.variableList->clear();
+    for (const QJsonValue &value : api[QStringLiteral("variables")].toArray()) {
+        const QJsonObject variable = value.toObject();
+        views.variableList->addItem(listItem(variable[QStringLiteral("name")].toString(), variable[QStringLiteral("id")].toString()));
+    }
+    setEditorRows(views.apiHeaders, api[QStringLiteral("headers")].toArray());
+    views.loadingAPI = false;
+    views.environmentList->setCurrentRow(current);
+    loadEnvironment(current);
+    views.editors->setCurrentIndex(apiPage);
+    const QByteArray name = api[QStringLiteral("name")].toString().toUtf8();
+    bridge_set_editor_title(name.constData(), static_cast<size_t>(name.size()), api[QStringLiteral("modified")].toBool());
+    updateActions();
+}
+
+void bridge_show_group(const char *data, size_t length) {
+    const QJsonObject group = QJsonDocument::fromJson(QByteArray(data, static_cast<qsizetype>(length))).object();
+    views.loadingGroup = true;
+    views.requestLoaded = false;
+    views.groupID = group[QStringLiteral("id")].toString();
+    setEditorRows(views.groupHeaders, group[QStringLiteral("headers")].toArray());
+    setInheritedRows(views.groupInherited, group[QStringLiteral("inherited")].toArray());
+    views.loadingGroup = false;
+    views.editors->setCurrentIndex(groupPage);
+    const QByteArray name = group[QStringLiteral("name")].toString().toUtf8();
+    bridge_set_editor_title(name.constData(), static_cast<size_t>(name.size()), group[QStringLiteral("modified")].toBool());
+    updateActions();
+}
+
+void bridge_set_environments(const char *data, size_t length) {
+    const QJsonObject selector = QJsonDocument::fromJson(QByteArray(data, static_cast<qsizetype>(length))).object();
+    {
+        const QSignalBlocker blocker(views.environmentSelector);
+        views.environmentSelector->clear();
+        views.environmentAPI = selector[QStringLiteral("api")].toString();
+        for (const QJsonValue &value : selector[QStringLiteral("environments")].toArray()) {
+            const QJsonObject environment = value.toObject();
+            views.environmentSelector->addItem(environment[QStringLiteral("label")].toString(), environment[QStringLiteral("id")].toString());
+        }
+        views.environmentSelector->setCurrentIndex(views.environmentSelector->findData(selector[QStringLiteral("active")].toString()));
+        views.environmentSelector->setEnabled(!views.environmentAPI.isEmpty());
+    }
+    // Whether references have a value depends on the active environment.
+    TemplateEdit::rehighlightAll();
+    for (QAbstractItemView *view : mainWindow->findChildren<QAbstractItemView *>()) {
+        view->viewport()->update();
+    }
+    updateActions();
+}
+
+void bridge_set_editor_title(const char *name, size_t length, int modified) {
     const QString text = QString::fromUtf8(name, static_cast<qsizetype>(length));
-    views.requestTitle->setText(modified ? QCoreApplication::translate("RequestEditor", "%1 • modified").arg(text) : text);
+    views.editorTitle->setText(modified ? QCoreApplication::translate("RequestEditor", "%1 • modified").arg(text) : text);
+}
+
+void bridge_set_environment_modified(const char *id, size_t length, int modified) {
+    const QString environmentID = QString::fromUtf8(id, static_cast<qsizetype>(length));
+    for (qsizetype idx = 0; idx < views.apiEnvironments.size(); ++idx) {
+        QJsonObject environment = views.apiEnvironments.at(idx).toObject();
+        if (environment[QStringLiteral("id")].toString() == environmentID) {
+            environment[QStringLiteral("modified")] = modified != 0;
+            views.apiEnvironments[idx] = environment;
+            if (QListWidgetItem *item = views.environmentList->item(static_cast<int>(idx))) {
+                item->setText(environmentText(environment));
+            }
+        }
+    }
 }
 
 void bridge_show_message(const char *text, size_t length) {

@@ -41,9 +41,17 @@ type Inheritance struct {
 	// identifier of the element defining it, or empty.
 	Auth     *Auth
 	AuthFrom ULID
-	// Headers maps lower-case header names to the inherited header.
-	Headers  map[string]Header
+	// Headers are the inherited headers in the order of their levels, from
+	// the API inwards.
+	Headers  []InheritedHeader
 	Settings Settings
+}
+
+// InheritedHeader is a header defined by an ancestor.
+type InheritedHeader struct {
+	Header
+	// From is the identifier of the API or group defining the header.
+	From ULID
 }
 
 // location describes where an item is stored.
@@ -264,6 +272,8 @@ func (workspace *Workspace) Referencing(id ULID) []ULID {
 		collectAPIIDs(api, targets)
 	} else if place, ok := workspace.find(id); ok {
 		collectItemIDs((*place.items)[place.index], targets)
+	} else if declaration, _, _ := workspace.Declaration(id); declaration != nil {
+		targets[id] = true
 	} else {
 		return nil
 	}
@@ -282,7 +292,10 @@ func (workspace *Workspace) Referencing(id ULID) []ULID {
 		}
 	}
 	for _, api := range workspace.APIs {
-		references(api.ID, apiTexts(api))
+		references(api.ID, valueTexts(api.Values.saved, api.Values.working))
+		for _, environment := range allEnvironments(api) {
+			references(environment.ID, environmentTexts(environment))
+		}
 		walkItems(api.Items, func(item Item) {
 			references(item.ItemID(), itemTexts(item))
 		})
@@ -338,6 +351,15 @@ func (workspace *Workspace) Kind(id ULID) string {
 	case *Request:
 		return KindRequest
 	}
+	if declaration, _, secret := workspace.Declaration(id); declaration != nil {
+		if secret {
+			return KindSecret
+		}
+		return KindVariable
+	}
+	if environment, _ := workspace.Environment(id); environment != nil {
+		return KindEnvironment
+	}
 	return ""
 }
 
@@ -351,6 +373,12 @@ func (workspace *Workspace) ElementName(id ULID) string {
 	}
 	if item, _ := workspace.Item(id); item != nil {
 		return item.ItemName()
+	}
+	if declaration, _, _ := workspace.Declaration(id); declaration != nil {
+		return declaration.Name
+	}
+	if environment, _ := workspace.Environment(id); environment != nil {
+		return environment.Name
 	}
 	return ""
 }
@@ -389,11 +417,11 @@ func (workspace *Workspace) Inherited(id ULID) (Inheritance, bool) {
 		return Inheritance{}, false
 	}
 	apiValues := place.api.Values.Working()
-	inheritance := Inheritance{Settings: apiValues.Settings, Headers: map[string]Header{}}
+	inheritance := Inheritance{Settings: apiValues.Settings}
 	if apiValues.Auth != nil && apiValues.Auth.Type != AuthNone {
 		inheritance.Auth, inheritance.AuthFrom = apiValues.Auth, place.api.ID
 	}
-	addHeaders(inheritance.Headers, apiValues.Headers, nil)
+	inheritance.Headers = mergeHeaders(nil, apiValues.Headers, nil, place.api.ID)
 	for _, group := range workspace.ancestors(place.api, id) {
 		values := group.Values.Working()
 		if values.Auth != nil {
@@ -402,7 +430,7 @@ func (workspace *Workspace) Inherited(id ULID) (Inheritance, bool) {
 				inheritance.Auth = nil
 			}
 		}
-		addHeaders(inheritance.Headers, values.Headers, values.SuppressHeaders)
+		inheritance.Headers = mergeHeaders(inheritance.Headers, values.Headers, values.SuppressHeaders, group.ID)
 	}
 	return inheritance, true
 }
@@ -573,15 +601,44 @@ func renameCopies(item Item, copyName func(string, int) string, taken func(strin
 	})
 }
 
-func addHeaders(headers map[string]Header, defined []Header, suppressed []string) {
+// EffectiveHeaders returns the headers sent with a request that defines own
+// and suppresses the inherited headers named in suppressed (HTTP-022,
+// HTTP-023).
+func EffectiveHeaders(inherited []InheritedHeader, own []Header, suppressed []string) []Header {
+	merged := mergeHeaders(inherited, own, suppressed, "")
+	headers := make([]Header, 0, len(merged))
+	for _, header := range merged {
+		headers = append(headers, header.Header)
+	}
+	return headers
+}
+
+// mergeHeaders applies the headers of one level to the headers inherited from
+// the levels above: suppressed headers are removed, and enabled headers
+// defined on the level replace inherited headers of the same name. Names are
+// compared case-insensitively.
+func mergeHeaders(inherited []InheritedHeader, defined []Header, suppressed []string, from ULID) []InheritedHeader {
+	replaced := map[string]bool{}
 	for _, name := range suppressed {
-		delete(headers, strings.ToLower(name))
+		replaced[strings.ToLower(name)] = true
 	}
 	for _, header := range defined {
-		if header.Enabled {
-			headers[strings.ToLower(header.Name)] = header
+		if header.Enabled && header.Name != "" {
+			replaced[strings.ToLower(header.Name)] = true
 		}
 	}
+	var merged []InheritedHeader
+	for _, header := range inherited {
+		if !replaced[strings.ToLower(header.Name)] {
+			merged = append(merged, header)
+		}
+	}
+	for _, header := range defined {
+		if header.Enabled && header.Name != "" {
+			merged = append(merged, InheritedHeader{Header: header, From: from})
+		}
+	}
+	return merged
 }
 
 func insertAt[T any](list []T, position int, value T) []T {
@@ -633,12 +690,16 @@ func collectItemIDs(item Item, ids map[ULID]bool) {
 	})
 }
 
-// apiTexts returns all strings of the API's values and environments that can
-// hold references.
-func apiTexts(api *API) []string {
-	texts := valueTexts(api.Values.saved, api.Values.working)
-	for _, environment := range allEnvironments(api) {
-		texts = append(texts, valueTexts(environment.Values.saved, environment.Values.working)...)
+// environmentTexts returns all strings of the environment's values that can
+// hold references. The variables its values belong to are left out, because
+// these values are removed together with their variable.
+func environmentTexts(environment *Environment) []string {
+	var texts []string
+	for _, values := range []EnvironmentValues{environment.Values.Saved(), environment.Values.Working()} {
+		for idx := range values.Values {
+			values.Values[idx].Variable = Reference{}
+		}
+		texts = append(texts, valueTexts(values)...)
 	}
 	return texts
 }

@@ -23,6 +23,10 @@ type fakeScreen struct {
 	tasks     chan func()
 	snapshots []workspaceSnapshot
 	requests  []requestEditorView
+	apis      []apiEditorView
+	groups    []groupEditorView
+	selectors []environmentSelector
+	marked    map[string]bool
 	titles    []string
 	messages  []string
 	questions []string
@@ -300,11 +304,32 @@ func (screen *fakeScreen) ShowRequest(request string) {
 	json.Unmarshal([]byte(request), &decoded)
 	screen.requests = append(screen.requests, decoded)
 }
-func (screen *fakeScreen) SetRequestTitle(name string, modified bool) {
+func (screen *fakeScreen) ShowAPI(api string) {
+	var decoded apiEditorView
+	json.Unmarshal([]byte(api), &decoded)
+	screen.apis = append(screen.apis, decoded)
+}
+func (screen *fakeScreen) ShowGroup(group string) {
+	var decoded groupEditorView
+	json.Unmarshal([]byte(group), &decoded)
+	screen.groups = append(screen.groups, decoded)
+}
+func (screen *fakeScreen) SetEnvironments(selector string) {
+	var decoded environmentSelector
+	json.Unmarshal([]byte(selector), &decoded)
+	screen.selectors = append(screen.selectors, decoded)
+}
+func (screen *fakeScreen) SetEditorTitle(name string, modified bool) {
 	if modified {
 		name += " *"
 	}
 	screen.titles = append(screen.titles, name)
+}
+func (screen *fakeScreen) SetEnvironmentModified(id string, modified bool) {
+	if screen.marked == nil {
+		screen.marked = map[string]bool{}
+	}
+	screen.marked[id] = modified
 }
 func (screen *fakeScreen) ShowMessage(text string) { screen.messages = append(screen.messages, text) }
 func (screen *fakeScreen) Confirm(question string, answered func(bool)) {
@@ -388,8 +413,14 @@ func flush(test *testing.T, presenter *Presenter) {
 	}
 }
 
+// editorJSON returns an editor state with a text body, or none if body is
+// empty.
 func editorJSON(method, url, body string) string {
-	encoded, _ := json.Marshal(editorState{Method: method, URL: url, Body: body})
+	state := editorState{Method: method, URL: url, Body: bodyState{Type: model.BodyNone}}
+	if body != "" {
+		state.Body = bodyState{Type: model.BodyText, Text: body}
+	}
+	encoded, _ := json.Marshal(state)
 	return string(encoded)
 }
 

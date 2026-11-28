@@ -27,18 +27,79 @@ type treeEntry struct {
 	Children []treeEntry `json:"children,omitempty"`
 }
 
+// editorState is the state of the request editor as sent by the bridge, see
+// bridge_show_main_window in bridge.h. Templates are in display form.
+type editorState struct {
+	Method          string      `json:"method"`
+	URL             string      `json:"url"`
+	Query           []editorRow `json:"query"`
+	Headers         []editorRow `json:"headers"`
+	SuppressHeaders []string    `json:"suppress_headers"`
+	Body            bodyState   `json:"body"`
+}
+
+type editorRow struct {
+	Name    string `json:"name"`
+	Value   string `json:"value"`
+	Enabled bool   `json:"enabled"`
+}
+
+// bodyState is the body of a request in the request editor. Text holds the
+// body of the types json, xml and text.
+type bodyState struct {
+	Type   string      `json:"type"`
+	Text   string      `json:"text,omitempty"`
+	Fields []editorRow `json:"fields"`
+	Parts  []partRow   `json:"parts"`
+	Path   string      `json:"path,omitempty"`
+}
+
+// partRow is a part of a multipart body. Value holds the path of a file part.
+type partRow struct {
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Value       string `json:"value"`
+	ContentType string `json:"content_type"`
+	Enabled     bool   `json:"enabled"`
+}
+
+// inheritedRow is an inherited header and whether it is sent. Suppressed
+// names that are not inherited have no source.
+type inheritedRow struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+	From  string `json:"from"`
+	Sent  bool   `json:"sent"`
+}
+
 // requestEditorView is a request as loaded into the request editor, see
 // bridge_show_request in bridge.h.
 type requestEditorView struct {
-	ID           string      `json:"id"`
-	Name         string      `json:"name,omitempty"`
-	Modified     bool        `json:"modified,omitempty"`
-	Method       string      `json:"method,omitempty"`
-	URL          string      `json:"url,omitempty"`
-	Query        []editorRow `json:"query,omitempty"`
-	Headers      []editorRow `json:"headers,omitempty"`
-	Body         string      `json:"body,omitempty"`
-	BodyEditable bool        `json:"body_editable,omitempty"`
+	ID        string         `json:"id"`
+	Name      string         `json:"name,omitempty"`
+	Modified  bool           `json:"modified,omitempty"`
+	Method    string         `json:"method,omitempty"`
+	URL       string         `json:"url,omitempty"`
+	Query     []editorRow    `json:"query,omitempty"`
+	Headers   []editorRow    `json:"headers,omitempty"`
+	Inherited []inheritedRow `json:"inherited,omitempty"`
+	Body      bodyState      `json:"body"`
+}
+
+// groupEditorView is a group as loaded into the group editor, see
+// bridge_show_group in bridge.h.
+type groupEditorView struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Modified  bool           `json:"modified,omitempty"`
+	Headers   []editorRow    `json:"headers"`
+	Inherited []inheritedRow `json:"inherited"`
+}
+
+// groupState holds the values of a group as edited in the group editor.
+type groupState struct {
+	Headers         []editorRow `json:"headers"`
+	SuppressHeaders []string    `json:"suppress_headers"`
 }
 
 // treeEntries returns the workspace tree with the modification marks of its
@@ -46,12 +107,8 @@ type requestEditorView struct {
 func treeEntries(workspace *model.Workspace) []treeEntry {
 	entries := make([]treeEntry, 0, len(workspace.APIs))
 	for _, api := range workspace.APIs {
-		modified := api.Values.Modified()
-		for _, environment := range append([]*model.Environment{api.BaseEnvironment}, api.Environments...) {
-			modified = modified || (environment != nil && environment.Values.Modified())
-		}
 		entries = append(entries, treeEntry{
-			ID: string(api.ID), Kind: model.KindAPI, Name: api.Name, Modified: modified,
+			ID: string(api.ID), Kind: model.KindAPI, Name: api.Name, Modified: apiModified(api),
 			Children: itemEntries(api.Items),
 		})
 	}
@@ -71,62 +128,165 @@ func itemEntries(items []model.Item) []treeEntry {
 	return entries
 }
 
-// editorView returns the working values of request for the editor. Bodies
-// of the types none, JSON, XML and text are edited as text.
-func editorView(request *model.Request) requestEditorView {
+// editorView returns the working values of request for the editor, with
+// templates in display form.
+func editorView(workspace *model.Workspace, request *model.Request, refs *references) requestEditorView {
 	values := request.Values.Working()
+	inheritance, _ := workspace.Inherited(request.ID)
 	view := requestEditorView{
-		ID:       string(request.ID),
-		Name:     request.Name,
-		Modified: request.Modified(),
-		Method:   values.Method,
-		URL:      values.URL,
-		Query:    toRows(values.Query),
-		Headers:  toRows(values.Headers),
+		ID:        string(request.ID),
+		Name:      request.Name,
+		Modified:  request.Modified(),
+		Method:    values.Method,
+		URL:       refs.display(values.URL),
+		Query:     toRows(values.Query, refs),
+		Headers:   toRows(values.Headers, refs),
+		Inherited: inheritedRows(workspace, inheritance.Headers, values.SuppressHeaders, refs),
+		Body: bodyState{
+			Type:   values.Body.Type,
+			Text:   refs.display(strings.Join(values.Body.Lines, "\n")),
+			Fields: toRows(values.Body.Fields, refs),
+			Parts:  []partRow{},
+			Path:   values.Body.Path,
+		},
 	}
-	switch values.Body.Type {
-	case "", model.BodyNone:
-		view.BodyEditable = true
-	case model.BodyJSON, model.BodyXML, model.BodyText:
-		view.BodyEditable = true
-		view.Body = strings.Join(values.Body.Lines, "\n")
+	if view.Body.Type == "" {
+		view.Body.Type = model.BodyNone
+	}
+	for _, part := range values.Body.Parts {
+		row := partRow{Name: part.Name, Kind: part.Kind, Value: refs.display(part.Value), ContentType: part.ContentType, Enabled: part.Enabled}
+		if part.Kind == model.PartFile {
+			row.Value = part.Path
+		}
+		view.Body.Parts = append(view.Body.Parts, row)
 	}
 	return view
 }
 
-// applyEditor stores the editor state in values. Values the editor does not
-// show stay unchanged. A text body typed into a request without body becomes
-// a text body; an emptied body becomes no body.
-func applyEditor(values *model.RequestValues, state editorState) {
-	values.Method = state.Method
-	values.URL = state.URL
-	values.Query = fromRows(state.Query)
-	values.Headers = fromRows(state.Headers)
-	switch values.Body.Type {
-	case "", model.BodyNone, model.BodyJSON, model.BodyXML, model.BodyText:
-		if state.Body == "" {
-			values.Body = model.Body{Type: model.BodyNone}
-			return
-		}
-		if values.Body.Type == "" || values.Body.Type == model.BodyNone {
-			values.Body.Type = model.BodyText
-		}
-		values.Body.Lines = strings.Split(state.Body, "\n")
+// groupView returns the working values of group for the group editor.
+func groupView(workspace *model.Workspace, group *model.Group, refs *references) groupEditorView {
+	values := group.Values.Working()
+	inheritance, _ := workspace.Inherited(group.ID)
+	return groupEditorView{
+		ID:        string(group.ID),
+		Name:      group.Name,
+		Modified:  group.Modified(),
+		Headers:   toRows(values.Headers, refs),
+		Inherited: inheritedRows(workspace, inheritance.Headers, values.SuppressHeaders, refs),
 	}
 }
 
-func toRows(headers []model.Header) []editorRow {
-	rows := make([]editorRow, 0, len(headers))
-	for _, header := range headers {
-		rows = append(rows, editorRow{Name: header.Name, Value: header.Value, Enabled: header.Enabled})
+// applyEditor stores the editor state in values, converting templates to
+// storage form. Values the editor does not show stay unchanged. Only the
+// member of the body that belongs to its type is kept.
+func applyEditor(values *model.RequestValues, state editorState, refs *references) {
+	values.Method = state.Method
+	values.URL = refs.store(state.URL, values.URL)
+	values.Query = fromRows(state.Query, values.Query, refs)
+	values.Headers = fromRows(state.Headers, values.Headers, refs)
+	values.SuppressHeaders = applySuppressed(values.SuppressHeaders, state.SuppressHeaders)
+	previous := values.Body
+	body := model.Body{Type: state.Body.Type}
+	switch state.Body.Type {
+	case model.BodyJSON, model.BodyXML, model.BodyText:
+		text := refs.store(state.Body.Text, strings.Join(previous.Lines, "\n"))
+		body.Lines = strings.Split(text, "\n")
+	case model.BodyFormURLEncoded:
+		body.Fields = fromRows(state.Body.Fields, previous.Fields, refs)
+	case model.BodyMultipart:
+		var previousValues []string
+		for _, part := range previous.Parts {
+			previousValues = append(previousValues, part.Value)
+		}
+		body.Parts = []model.Part{}
+		for _, row := range state.Body.Parts {
+			part := model.Part{Name: row.Name, Kind: row.Kind, ContentType: row.ContentType, Enabled: row.Enabled}
+			if part.Kind == model.PartFile {
+				part.Path = row.Value
+			} else {
+				part.Kind = model.PartText
+				part.Value = refs.storeAny(row.Value, previousValues)
+			}
+			body.Parts = append(body.Parts, part)
+		}
+	case model.BodyBinary:
+		body.Path = state.Body.Path
+	default:
+		body.Type = model.BodyNone
+	}
+	values.Body = body
+}
+
+// applyGroup stores the edited state of a group in values.
+func applyGroup(values *model.GroupValues, state groupState, refs *references) {
+	values.Headers = fromRows(state.Headers, values.Headers, refs)
+	values.SuppressHeaders = applySuppressed(values.SuppressHeaders, state.SuppressHeaders)
+}
+
+// inheritedRows returns the inherited headers with whether they are sent,
+// followed by the suppressed names that are not inherited (HTTP-023).
+func inheritedRows(workspace *model.Workspace, inherited []model.InheritedHeader, suppressed []string, refs *references) []inheritedRow {
+	isSuppressed := map[string]bool{}
+	for _, name := range suppressed {
+		isSuppressed[strings.ToLower(name)] = true
+	}
+	rows := []inheritedRow{}
+	shown := map[string]bool{}
+	for _, header := range inherited {
+		rows = append(rows, inheritedRow{
+			Name:  header.Name,
+			Value: refs.display(header.Value),
+			From:  workspace.ElementName(header.From),
+			Sent:  !isSuppressed[strings.ToLower(header.Name)],
+		})
+		shown[strings.ToLower(header.Name)] = true
+	}
+	for _, name := range suppressed {
+		if !shown[strings.ToLower(name)] {
+			rows = append(rows, inheritedRow{Name: name})
+			shown[strings.ToLower(name)] = true
+		}
 	}
 	return rows
 }
 
-func fromRows(rows []editorRow) []model.Header {
+// applySuppressed returns the names to suppress as edited, keeping the order
+// and spelling of names that were suppressed before.
+func applySuppressed(previous, edited []string) []string {
+	wanted := map[string]bool{}
+	for _, name := range edited {
+		wanted[strings.ToLower(name)] = true
+	}
+	result := []string{}
+	taken := map[string]bool{}
+	for _, name := range append(append([]string{}, previous...), edited...) {
+		key := strings.ToLower(name)
+		if wanted[key] && !taken[key] && strings.TrimSpace(name) != "" {
+			result = append(result, name)
+			taken[key] = true
+		}
+	}
+	return result
+}
+
+func toRows(headers []model.Header, refs *references) []editorRow {
+	rows := make([]editorRow, 0, len(headers))
+	for _, header := range headers {
+		rows = append(rows, editorRow{Name: header.Name, Value: refs.display(header.Value), Enabled: header.Enabled})
+	}
+	return rows
+}
+
+// fromRows converts edited rows into headers. Values that are unchanged
+// display forms of previous values keep their stored form.
+func fromRows(rows []editorRow, previous []model.Header, refs *references) []model.Header {
+	previousValues := make([]string, 0, len(previous))
+	for _, header := range previous {
+		previousValues = append(previousValues, header.Value)
+	}
 	headers := make([]model.Header, 0, len(rows))
 	for _, row := range rows {
-		headers = append(headers, model.Header{Name: row.Name, Value: row.Value, Enabled: row.Enabled})
+		headers = append(headers, model.Header{Name: row.Name, Value: refs.storeAny(row.Value, previousValues), Enabled: row.Enabled})
 	}
 	return headers
 }

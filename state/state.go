@@ -27,6 +27,10 @@ type State struct {
 	// ExpandedNodes maps the path of a workspace file to the identifiers of
 	// the expanded nodes of its workspace tree.
 	ExpandedNodes map[string][]string `json:"expanded_nodes,omitempty"`
+	// ActiveEnvironments maps the path of a workspace file to a map from the
+	// identifier of each API to the identifier of its active environment
+	// (ENV-007).
+	ActiveEnvironments map[string]map[string]string `json:"active_environments,omitempty"`
 }
 
 // ConfigDir returns the directory for configuration: $XDG_CONFIG_HOME/alviss

@@ -77,6 +77,19 @@ type Handlers struct {
 	// WindowClosing receives the window geometry and the splitter state when
 	// the main window closes.
 	WindowClosing func(geometry, splitterState []byte)
+	// TemplateSpans receives a template in display form and returns its
+	// highlighted spans as JSON array of
+	// {"start": int, "length": int, "kind": "expression" | "undefined" |
+	// "error", "message": string}, counted in UTF-16 code units.
+	TemplateSpans func(text string) string
+	// TemplateHover receives a template and a position in UTF-16 code units
+	// and returns the text to show for the expression there, or "".
+	TemplateHover func(text string, position int) string
+	// TemplateCompletions receives a template and the cursor position in
+	// UTF-16 code units and returns the completions as JSON
+	// {"start": int, "items": [{"label": string, "text": string}]}; the
+	// text of the chosen item replaces the text from start to the cursor.
+	TemplateCompletions func(text string, position int) string
 }
 
 // WindowState is the saved state of the main window, as produced by
@@ -115,10 +128,35 @@ func ShowRequest(request string) {
 	C.bridge_show_request(stringData(request), C.size_t(len(request)))
 }
 
-// SetRequestTitle shows the name of the edited request and whether it is
+// ShowAPI loads an API into the API editor, given as JSON as described at
+// bridge_show_api in bridge.h. It must be called on the UI thread.
+func ShowAPI(api string) {
+	C.bridge_show_api(stringData(api), C.size_t(len(api)))
+}
+
+// ShowGroup loads a group into the group editor, given as JSON as described
+// at bridge_show_group in bridge.h. It must be called on the UI thread.
+func ShowGroup(group string) {
+	C.bridge_show_group(stringData(group), C.size_t(len(group)))
+}
+
+// SetEnvironments shows the environments of an API in the environment
+// selector, given as JSON as described at bridge_set_environments in
+// bridge.h. It must be called on the UI thread.
+func SetEnvironments(selector string) {
+	C.bridge_set_environments(stringData(selector), C.size_t(len(selector)))
+}
+
+// SetEditorTitle shows the name of the edited element and whether it is
 // modified. It must be called on the UI thread.
-func SetRequestTitle(name string, modified bool) {
-	C.bridge_set_request_title(stringData(name), C.size_t(len(name)), boolValue(modified))
+func SetEditorTitle(name string, modified bool) {
+	C.bridge_set_editor_title(stringData(name), C.size_t(len(name)), boolValue(modified))
+}
+
+// SetEnvironmentModified marks the environment id in the API editor as
+// modified or not. It must be called on the UI thread.
+func SetEnvironmentModified(id string, modified bool) {
+	C.bridge_set_environment_modified(stringData(id), C.size_t(len(id)), boolValue(modified))
 }
 
 // ShowMessage informs the user with text. It returns immediately. It must be
@@ -257,6 +295,51 @@ func bridgeWindowClosing(geometry *C.char, geometryLength C.size_t, splitter *C.
 	if handlers.WindowClosing != nil {
 		handlers.WindowClosing(geometryData, splitterData)
 	}
+}
+
+// bridgeTemplateSpans copies the template, which belongs to the bridge, and
+// returns the result of the TemplateSpans handler, storing its length in
+// length. Ownership of the returned buffer, allocated with malloc, passes to
+// the bridge, which must release it with free. It is called on the UI
+// thread.
+//
+//export bridgeTemplateSpans
+func bridgeTemplateSpans(data *C.char, dataLength C.size_t, length *C.size_t) *C.char {
+	result := "[]"
+	if handlers.TemplateSpans != nil {
+		result = handlers.TemplateSpans(C.GoStringN(data, C.int(dataLength)))
+	}
+	return allocate([]byte(result), length)
+}
+
+// bridgeTemplateHover copies the template, which belongs to the bridge, and
+// returns the result of the TemplateHover handler for position, storing its
+// length in length. Ownership of the returned buffer, allocated with malloc,
+// passes to the bridge, which must release it with free. It is called on the
+// UI thread.
+//
+//export bridgeTemplateHover
+func bridgeTemplateHover(data *C.char, dataLength C.size_t, position C.int, length *C.size_t) *C.char {
+	result := ""
+	if handlers.TemplateHover != nil {
+		result = handlers.TemplateHover(C.GoStringN(data, C.int(dataLength)), int(position))
+	}
+	return allocate([]byte(result), length)
+}
+
+// bridgeTemplateCompletions copies the template, which belongs to the bridge,
+// and returns the result of the TemplateCompletions handler for position,
+// storing its length in length. Ownership of the returned buffer, allocated
+// with malloc, passes to the bridge, which must release it with free. It is
+// called on the UI thread.
+//
+//export bridgeTemplateCompletions
+func bridgeTemplateCompletions(data *C.char, dataLength C.size_t, position C.int, length *C.size_t) *C.char {
+	result := `{"start":0,"items":[]}`
+	if handlers.TemplateCompletions != nil {
+		result = handlers.TemplateCompletions(C.GoStringN(data, C.int(dataLength)), int(position))
+	}
+	return allocate([]byte(result), length)
 }
 
 // bridgeConfirmed passes the answer to the question asked with the callback

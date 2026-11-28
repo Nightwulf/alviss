@@ -112,6 +112,9 @@ func TestDecodeErrors(test *testing.T) {
 		{"WS-021/an unknown body type is rejected", strings.Replace(example, `"type": "json"`, `"type": "yaml"`, 1), `"yaml"`, 0, `"yaml" is not one of`},
 		{"WS-021/a lifetime needs exactly one member", strings.Replace(example, `{ "field": "$.expires_in" }`, `{ "field": "$.x", "seconds": 5 }`, 1), `{ "field": "$.x"`, 0, "exactly one"},
 		{"WS-021/a reference needs an identifier", strings.Replace(example, `"api_version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD", "value"`, `"api_version", "value"`, 1), `"api_version", "value"`, 0, "name@identifier"},
+		{"TPL-013/a template reference without identifier is rejected", strings.Replace(example, `{{env.api_version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD}}`, `{{env.api_version}}`, 1), `"/{{env.api_version}}/auth/token"`, 0, "lacks an identifier"},
+		{"TPL-013/a template in a body line is checked", strings.Replace(example, `{{secret.client_secret@01JDX3K7Q4N9V8R2T6W5Y1Z0AE}}`, `{{secret.client_secret}}`, 1), `"  \"secret\": \"{{secret.client_secret}}\""`, 0, "lacks an identifier"},
+		{"WS-021/a template syntax error is rejected", strings.Replace(example, `"value": "application/json"`, `"value": "{{env.}}"`, 1), `"{{env.}}"`, 0, "invalid template"},
 		{"WS-021/trailing content is rejected", example + "{}", "\n{}", 1, "unexpected content"},
 		{"WS-021/a byte order mark is rejected", "\uFEFF" + example, "\uFEFF", 0, "byte order mark"},
 		{"WS-021/invalid UTF-8 is rejected", strings.Replace(example, "Example workspace", "Example \xff workspace", 1), "\xff", 0, "not valid UTF-8"},
@@ -152,6 +155,35 @@ func TestDecodeErrors(test *testing.T) {
 		text := strings.Replace(string(readGolden(test, "complete.json")), `"name": "upload"`, `"name": "createOrder"`, 1)
 		if _, err := Decode([]byte(text)); err == nil || !strings.Contains(err.Error(), `request name "createOrder"`) {
 			test.Errorf("Decode() error = %v", err)
+		}
+	})
+
+	test.Run("TPL-012/saving updates the names stored in references", func(test *testing.T) {
+		workspace := mustDecode(test, readGolden(test, "example.json"))
+		api := workspace.APIs[0]
+		api.Variables[0].Name = "version"
+		request := workspace.Request("01JDX3K7Q4N9V8R2T6W5Y1Z0AJ")
+		request.Name = "fetchToken"
+		values := request.Values.Saved()
+		values.Extractions[0].Name = "access"
+		request.Values = model.NewTracked(values)
+		encoded := string(Encode(workspace))
+		for _, want := range []string{
+			`"url": "/{{env.version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD}}/auth/token"`,
+			`"{{ref.fetchToken@01JDX3K7Q4N9V8R2T6W5Y1Z0AJ.access@01JDX3K7Q4N9V8R2T6W5Y1Z0AK}}"`,
+			`{ "variable": "version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD", "value": "v1" }`,
+		} {
+			if !strings.Contains(encoded, want) {
+				test.Errorf("the encoded workspace lacks %s:\n%s", want, encoded)
+			}
+		}
+	})
+
+	test.Run("TPL-012/references to deleted elements keep their stored name", func(test *testing.T) {
+		workspace := mustDecode(test, readGolden(test, "example.json"))
+		workspace.APIs[0].Variables = nil
+		if encoded := string(Encode(workspace)); !strings.Contains(encoded, "{{env.api_version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD}}") {
+			test.Errorf("the dangling reference changed:\n%s", encoded)
 		}
 	})
 
