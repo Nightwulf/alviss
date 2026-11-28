@@ -87,12 +87,14 @@ type WindowState struct {
 }
 
 // Run creates the application, shows the main window and blocks until the
-// last window is closed. It returns the exit code of the event loop. Run must
-// be called from the main goroutine, which must have been locked to the main
-// OS thread by calling runtime.LockOSThread in an init function.
-func Run(eventHandlers Handlers, window WindowState) int {
+// last window is closed. icon, an image such as PNG, becomes the icon of all
+// windows. It returns the exit code of the event loop. Run must be called
+// from the main goroutine, which must have been locked to the main OS thread
+// by calling runtime.LockOSThread in an init function.
+func Run(eventHandlers Handlers, window WindowState, icon []byte) int {
 	handlers = eventHandlers
 	startApplication()
+	C.bridge_set_window_icon(bytesData(icon), C.size_t(len(icon)))
 	C.bridge_show_main_window(
 		bytesData(window.Geometry), C.size_t(len(window.Geometry)),
 		bytesData(window.SplitterState), C.size_t(len(window.SplitterState)))

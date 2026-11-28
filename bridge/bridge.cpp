@@ -27,6 +27,7 @@
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QPalette>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -1215,6 +1216,13 @@ QMainWindow *createMainWindow(int width, int height) {
 void bridge_init(void) {
     application = new QApplication(argCount, argValues);
     applyDarkAppearance();
+}
+
+void bridge_set_window_icon(const char *data, size_t length) {
+    QPixmap pixmap;
+    if (pixmap.loadFromData(reinterpret_cast<const uchar *>(data), static_cast<uint>(length))) {
+        QApplication::setWindowIcon(QIcon(pixmap));
+    }
 }
 
 void bridge_show_main_window(const char *geometry, size_t geometry_length,
