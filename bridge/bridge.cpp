@@ -2,6 +2,7 @@
 #include "_cgo_export.h"
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QMainWindow>
 #include <QMetaObject>
 #include <QThread>
@@ -25,6 +26,7 @@ void bridge_init(void) {
 
 void bridge_show_main_window(void) {
     mainWindow = new QMainWindow();
+    mainWindow->setWindowTitle(QCoreApplication::translate("MainWindow", "Alviss"));
     mainWindow->resize(800, 600);
     mainWindow->show();
 }
