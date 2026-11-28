@@ -41,7 +41,7 @@ func TestDirectories(test *testing.T) {
 }
 
 func TestLoadAndSave(test *testing.T) {
-	test.Run("PLAT-006/the state file is kept in the state directory", func(test *testing.T) {
+	test.Run("PLAT-006/ENV-007/the state file is kept in the state directory", func(test *testing.T) {
 		base := test.TempDir()
 		test.Setenv("HOME", base)
 		test.Setenv("XDG_STATE_HOME", filepath.Join(base, "state"))
@@ -53,6 +53,9 @@ func TestLoadAndSave(test *testing.T) {
 			WindowGeometry: []byte{1, 2, 3},
 			SplitterState:  []byte{4, 5},
 			ExpandedNodes:  map[string][]string{"/work/apis.json": {"01JDX3K7Q4N9V8R2T6W5Y1Z0AC"}},
+			ActiveEnvironments: map[string]map[string]string{
+				"/work/apis.json": {"01JDX3K7Q4N9V8R2T6W5Y1Z0AC": "01JDX3K7Q4N9V8R2T6W5Y1Z0AG"},
+			},
 		}
 		if err := Save(saved); err != nil {
 			test.Fatal(err)

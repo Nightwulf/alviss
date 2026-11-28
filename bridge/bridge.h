@@ -27,14 +27,20 @@ void bridge_set_window_icon(const char *data, size_t length);
 // must be called on the UI thread.
 //
 // When the user sends the request, the bridge calls bridgeSendRequested, and
-// whenever the user changes the editor, bridgeEditorChanged, both with the
-// editor state as UTF-8 encoded JSON:
-//   {"method": string, "url": string,
-//    "query": [{"name": string, "value": string, "enabled": bool}],
-//    "headers": [{"name": string, "value": string, "enabled": bool}],
-//    "body": string}
-// When the user cancels, the bridge calls bridgeCancelRequested. For every
-// other command it calls bridgeCommand with UTF-8 encoded JSON:
+// whenever the user changes the request editor, bridgeEditorChanged, both
+// with the editor state as UTF-8 encoded JSON, templates in display form:
+//   {"method": string, "url": string, "query": [row], "headers": [row],
+//    "suppress_headers": [string],
+//    "body": {"type": "none" | "json" | "xml" | "text" | "form_urlencoded" |
+//                     "multipart" | "binary",
+//             "text": string, "fields": [row], "parts": [part],
+//             "path": string}}
+//   row:  {"name": string, "value": string, "enabled": bool}
+//   part: {"name": string, "kind": "text" | "file", "value": string,
+//          "content_type": string, "enabled": bool}
+// where the value of a file part is its path. When the user cancels, the
+// bridge calls bridgeCancelRequested. For every other command it calls
+// bridgeCommand with UTF-8 encoded JSON:
 //   {"command": "new_workspace" | "open_workspace", "path": string}
 //   {"command": "save" | "close_workspace"}
 //   {"command": "new_api" | "new_group" | "new_request", "name": string,
@@ -44,6 +50,23 @@ void bridge_set_window_icon(const char *data, size_t length);
 //   {"command": "move", "id": string, "parent": string, "position": int}
 //     where parent "" denotes the workspace
 //   {"command": "expansion", "ids": [string]}
+//   {"command": "new_variable" | "new_environment", "id": API, "name": string}
+//   {"command": "rename_variable" | "rename_environment", "id": string,
+//    "name": string}
+//   {"command": "delete_variable" | "delete_environment", "id": string}
+//   {"command": "activate_environment", "id": API, "environment": string}
+//   {"command": "edit_environment", "id": string,
+//    "state": {"protected": bool, "base_url": string,
+//              "values": [{"variable": string, "set": bool, "value": string}]}}
+//   {"command": "edit_api", "id": string, "state": {"headers": [row]}}
+//   {"command": "edit_group", "id": string,
+//    "state": {"headers": [row], "suppress_headers": [string]}}
+//   {"command": "choose_file", "target": "binary" | "part", "position": int,
+//    "path": string}
+//     where position is the index of the part
+// Template editors ask Go synchronously for their highlighting, value
+// previews and completions through bridgeTemplateSpans, bridgeTemplateHover
+// and bridgeTemplateCompletions.
 // The data passed to these functions belongs to the bridge and is valid only
 // during the call. When the main window closes, the bridge calls
 // bridgeWindowClosing with the window geometry and the splitter state, which
@@ -63,20 +86,59 @@ void bridge_show_main_window(const char *geometry, size_t geometry_length,
 // be called on the UI thread.
 void bridge_set_workspace(const char *data, size_t length);
 
-// bridge_show_request loads a request into the request editor. data holds
-// length bytes of UTF-8 encoded JSON:
+// bridge_show_request loads a request into the request editor and shows it in
+// the middle column. data holds length bytes of UTF-8 encoded JSON:
 //   {"id": string, "name": string, "modified": bool, "method": string,
-//    "url": string, "query": [row], "headers": [row], "body": string,
-//    "body_editable": bool}
-// with rows as in the editor state. An empty id clears and disables the
-// editor. data belongs to the caller and is copied before the function
+//    "url": string, "query": [row], "headers": [row],
+//    "inherited": [{"name": string, "value": string, "from": string,
+//                   "sent": bool}],
+//    "body": body}
+// with rows and body as in the editor state. An empty id clears and disables
+// the editor. data belongs to the caller and is copied before the function
 // returns. It must be called on the UI thread.
 void bridge_show_request(const char *data, size_t length);
 
-// bridge_set_request_title shows the name of the edited request and whether
+// bridge_show_api loads an API into the API editor and shows it in the middle
+// column. data holds length bytes of UTF-8 encoded JSON:
+//   {"id": string, "name": string, "modified": bool,
+//    "variables": [{"id": string, "name": string}],
+//    "environments": [{"id": string, "label": string, "base": bool,
+//                      "modified": bool, "protected": bool,
+//                      "base_url": string,
+//                      "values": [{"variable": string, "name": string,
+//                                  "set": bool, "value": string}]}],
+//    "headers": [row]}
+// data belongs to the caller and is copied before the function returns. It
+// must be called on the UI thread.
+void bridge_show_api(const char *data, size_t length);
+
+// bridge_show_group loads a group into the group editor and shows it in the
+// middle column. data holds length bytes of UTF-8 encoded JSON:
+//   {"id": string, "name": string, "modified": bool, "headers": [row],
+//    "inherited": [{"name": string, "value": string, "from": string,
+//                   "sent": bool}]}
+// data belongs to the caller and is copied before the function returns. It
+// must be called on the UI thread.
+void bridge_show_group(const char *data, size_t length);
+
+// bridge_set_environments shows the environments of the API owning the
+// selected element in the environment selector above the workspace tree.
+// data holds length bytes of UTF-8 encoded JSON:
+//   {"api": string, "environments": [{"id": string, "label": string}],
+//    "active": string}
+// An empty api disables the selector. data belongs to the caller and is
+// copied before the function returns. It must be called on the UI thread.
+void bridge_set_environments(const char *data, size_t length);
+
+// bridge_set_editor_title shows the name of the edited element and whether
 // it is modified. name holds length bytes of UTF-8 and belongs to the caller,
 // which keeps it; it is copied. It must be called on the UI thread.
-void bridge_set_request_title(const char *name, size_t length, int modified);
+void bridge_set_editor_title(const char *name, size_t length, int modified);
+
+// bridge_set_environment_modified marks the environment whose identifier id
+// holds length bytes of UTF-8 as modified or not in the API editor. id
+// belongs to the caller and is copied. It must be called on the UI thread.
+void bridge_set_environment_modified(const char *id, size_t length, int modified);
 
 // bridge_show_message informs the user with text and returns immediately.
 // text holds length bytes of UTF-8 and belongs to the caller; it is copied.

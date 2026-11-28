@@ -204,7 +204,7 @@ func TestWorkspaceStructure(test *testing.T) {
 		if inheritance.Auth != nil || inheritance.AuthFrom != group.ID {
 			test.Errorf("auth = %+v from %s, want none from the group", inheritance.Auth, inheritance.AuthFrom)
 		}
-		if _, ok := inheritance.Headers["x-trace"]; ok || len(inheritance.Headers) != 1 {
+		if len(inheritance.Headers) != 1 || inheritance.Headers[0].Name != "Accept" || inheritance.Headers[0].From != api.ID {
 			test.Errorf("headers = %v, want only Accept", inheritance.Headers)
 		}
 	})

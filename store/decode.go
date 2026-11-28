@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/template"
 )
 
 var (
@@ -106,6 +107,18 @@ func (object fields) string(key string) string {
 	return object.decode.string(object.required(key), object.child(key))
 }
 
+// template reads a template in storage form (TPL-013).
+func (object fields) template(key string) string {
+	return object.decode.template(object.required(key), object.child(key))
+}
+
+func (object fields) optionalTemplate(key string) string {
+	if value := object.get(key); value != nil {
+		return object.decode.template(value, object.child(key))
+	}
+	return ""
+}
+
 func (object fields) optionalString(key string) string {
 	if value := object.get(key); value != nil {
 		return object.decode.string(value, object.child(key))
@@ -188,6 +201,16 @@ func (decode *decoder) string(at *node, path string) string {
 		decode.fail(at, path, "expected a string")
 	}
 	return at.text
+}
+
+// template checks that at is a template whose references are all in storage
+// form (TPL-013, SPECS Appendix B.4 rule 4).
+func (decode *decoder) template(at *node, path string) string {
+	text := decode.string(at, path)
+	if _, err := template.Parse(text, template.Storage); err != nil {
+		decode.fail(at, path, "invalid template: %v", err)
+	}
+	return text
 }
 
 func (decode *decoder) integer(at *node, path string) int {
@@ -306,7 +329,7 @@ func (decode *decoder) environment(at *node, path string, base bool) *model.Envi
 	}
 	values := model.EnvironmentValues{
 		Protected: object.optionalBool("protected", false),
-		BaseURL:   object.optionalString("base_url"),
+		BaseURL:   object.optionalTemplate("base_url"),
 	}
 	for idx, item := range object.array("values") {
 		valuePath := fmt.Sprintf("%s.values[%d]", path, idx)
@@ -382,7 +405,7 @@ func (decode *decoder) request(at *node, path string) *model.Request {
 	request := &model.Request{ID: object.identifier(), Name: object.string("name")}
 	values := model.RequestValues{
 		Method:          object.string("method"),
-		URL:             object.string("url"),
+		URL:             object.template("url"),
 		Query:           decode.headers(object.optionalArray("query"), object.child("query")),
 		Headers:         decode.headers(object.optionalArray("headers"), object.child("headers")),
 		SuppressHeaders: decode.strings(object.optionalArray("suppress_headers"), object.child("suppress_headers")),
@@ -419,7 +442,7 @@ func (decode *decoder) headers(items []*node, path string) []model.Header {
 		object := decode.object(item, fmt.Sprintf("%s[%d]", path, idx), "name", "value", "enabled")
 		headers = append(headers, model.Header{
 			Name:    object.string("name"),
-			Value:   object.string("value"),
+			Value:   object.template("value"),
 			Enabled: object.optionalBool("enabled", true),
 		})
 	}
@@ -448,7 +471,9 @@ func (decode *decoder) body(at *node, path string) model.Body {
 	}
 	switch allowed[body.Type] {
 	case "lines":
-		body.Lines = decode.strings(object.array("lines"), object.child("lines"))
+		for idx, item := range object.array("lines") {
+			body.Lines = append(body.Lines, decode.template(item, fmt.Sprintf("%s.lines[%d]", path, idx)))
+		}
 	case "fields":
 		body.Fields = decode.headers(object.array("fields"), object.child("fields"))
 	case "parts":
@@ -473,7 +498,7 @@ func (decode *decoder) part(at *node, path string) model.Part {
 		if object.has("path") {
 			decode.fail(object.get("path"), object.child("path"), "a text part has no path")
 		}
-		part.Value = object.string("value")
+		part.Value = object.template("value")
 	} else {
 		if object.has("value") {
 			decode.fail(object.get("value"), object.child("value"), "a file part has no value")
@@ -493,17 +518,17 @@ func (decode *decoder) auth(at *node, path string) *model.Auth {
 	auth := &model.Auth{Type: authType}
 	switch authType {
 	case model.AuthBasic:
-		auth.Username, auth.Password = object.string("username"), object.string("password")
+		auth.Username, auth.Password = object.template("username"), object.template("password")
 	case model.AuthBearer:
-		auth.Token = object.string("token")
+		auth.Token = object.template("token")
 	case model.AuthAPIKey:
-		auth.Name, auth.Value = object.string("name"), object.string("value")
+		auth.Name, auth.Value = object.template("name"), object.template("value")
 		auth.In = object.oneOf("in", []string{"header", "query"})
 	case model.AuthOAuth2ClientCredentials:
-		auth.TokenURL = object.string("token_url")
-		auth.ClientID = object.string("client_id")
-		auth.ClientSecret = object.string("client_secret")
-		auth.Scope = object.optionalString("scope")
+		auth.TokenURL = object.template("token_url")
+		auth.ClientID = object.template("client_id")
+		auth.ClientSecret = object.template("client_secret")
+		auth.Scope = object.optionalTemplate("scope")
 		auth.ExtraParams = decode.headers(object.optionalArray("extra_params"), object.child("extra_params"))
 		auth.ClientAuth = object.oneOf("client_auth", []string{"basic", "post"})
 		auth.ExpiryMarginS = object.optionalInteger("expiry_margin_s", model.DefaultExpiryMarginS)
