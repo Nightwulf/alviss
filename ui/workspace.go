@@ -10,6 +10,7 @@ import (
 
 	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/resolve"
 	"nightwulf.org/alviss/secret"
 	"nightwulf.org/alviss/store"
 )
@@ -157,7 +158,7 @@ func (presenter *Presenter) EditorChanged(editorJSON string) {
 	refs := presenter.selectionReferences()
 	applyEditor(&values, state, refs)
 	request.Values.SetWorking(values)
-	presenter.screen.SetComposedURL(composedURL(request, refs, presenter.path))
+	presenter.screen.SetComposedURL(resolve.ComposedURL(request, refs, presenter.path))
 	if request.Modified() != wasModified {
 		presenter.showTitle()
 		presenter.showWorkspace()
@@ -177,7 +178,7 @@ func (presenter *Presenter) editGroup(id model.ULID, encoded json.RawMessage) {
 	}
 	wasModified := group.Modified()
 	values := group.Values.Working()
-	applyGroup(&values, state, newReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets))
+	applyGroup(&values, state, resolve.NewReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets))
 	group.Values.SetWorking(values)
 	if group.Modified() != wasModified {
 		presenter.showTitle()
@@ -197,7 +198,7 @@ func (presenter *Presenter) chooseFile(target string, position int, path string)
 		return
 	}
 	values := request.Values.Working()
-	relative := relativePath(presenter.path, path)
+	relative := resolve.RelativePath(presenter.path, path)
 	switch {
 	case target == "binary" && values.Body.Type == model.BodyBinary:
 		values.Body.Path = relative
@@ -564,7 +565,7 @@ func (presenter *Presenter) showSelected() {
 		switch item, _ := presenter.workspace.Item(presenter.selected); typed := item.(type) {
 		case *model.Request:
 			view := editorView(presenter.workspace, typed, refs)
-			view.ComposedURL = composedURL(typed, refs, presenter.path)
+			view.ComposedURL = resolve.ComposedURL(typed, refs, presenter.path)
 			presenter.screen.ShowRequest(encodeJSON(view))
 			return
 		case *model.Group:

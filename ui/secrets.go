@@ -11,6 +11,7 @@ import (
 
 	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/resolve"
 	"nightwulf.org/alviss/secret"
 	"nightwulf.org/alviss/state"
 	"nightwulf.org/alviss/template"
@@ -57,13 +58,13 @@ type fetchedSecrets struct {
 	used      []string
 }
 
-// source implements secretSource.
+// source implements resolve.SecretSource.
 func (recorder *secretRecorder) source(api *model.API, environment *model.Environment, declaration *model.Declaration) (string, bool, error) {
 	recorder.addresses[secret.Address{Workspace: recorder.workspace, API: api.ID, Environment: environment.ID, Secret: declaration.ID}] = true
-	return secretMask, environment == api.BaseEnvironment, nil
+	return resolve.SecretMask, environment == api.BaseEnvironment, nil
 }
 
-// source implements secretSource (SEC-014).
+// source implements resolve.SecretSource (SEC-014).
 func (fetched *fetchedSecrets) source(api *model.API, environment *model.Environment, declaration *model.Declaration) (string, bool, error) {
 	address := secret.Address{Workspace: fetched.workspace, API: api.ID, Environment: environment.ID, Secret: declaration.ID}
 	if err := fetched.errs[address]; err != nil {
@@ -160,8 +161,8 @@ func (presenter *Presenter) releaseStore() {
 // in its API and active environment.
 func (presenter *Presenter) secretAddresses(request *model.Request, api *model.API) []secret.Address {
 	recorder := &secretRecorder{workspace: presenter.workspace.ID, addresses: map[secret.Address]bool{}}
-	refs := newReferences(presenter.workspace, api, presenter.activeEnvironment(api), recorder.source)
-	prepare(presenter.workspace, request, refs, presenter.path)
+	refs := resolve.NewReferences(presenter.workspace, api, presenter.activeEnvironment(api), recorder.source)
+	resolve.Prepare(presenter.workspace, request, refs, presenter.path)
 	addresses := make([]secret.Address, 0, len(recorder.addresses))
 	for address := range recorder.addresses {
 		addresses = append(addresses, address)
@@ -374,12 +375,16 @@ func fetchSecrets(ctx context.Context, store secret.Store, workspace model.ULID,
 // assumedSecrets is the secret source of the editors, which never access the
 // secret store: every secret is assumed to have a masked value.
 func assumedSecrets(*model.API, *model.Environment, *model.Declaration) (string, bool, error) {
-	return secretMask, true, nil
+	return resolve.SecretMask, true, nil
 }
 
 // maskSecrets replaces every occurrence of the values in text, also in their
-// encoded forms, by the mask (SEC-012).
-func maskSecrets(text string, values []string) string {
+// encoded forms, by the mask, after replacing the keys of replacements by
+// their values (SEC-012).
+func maskSecrets(text string, values []string, replacements map[string]string) string {
+	for sent, shown := range replacements {
+		text = strings.ReplaceAll(text, sent, shown)
+	}
 	var forms []string
 	for _, value := range values {
 		if value == "" {
@@ -394,7 +399,7 @@ func maskSecrets(text string, values []string) string {
 	sort.Slice(forms, func(left, right int) bool { return len(forms[left]) > len(forms[right]) })
 	for _, form := range forms {
 		if form != "" {
-			text = strings.ReplaceAll(text, form, secretMask)
+			text = strings.ReplaceAll(text, form, resolve.SecretMask)
 		}
 	}
 	return text

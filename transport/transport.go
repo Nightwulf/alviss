@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -419,4 +420,22 @@ func responseHeaderSize(response *http.Response) int64 {
 		size += len("Transfer-Encoding: ") + len(strings.Join(response.TransferEncoding, ", ")) + 2
 	}
 	return int64(size + 2)
+}
+
+// HasHeader reports whether headers hold a header named name, compared
+// case-insensitively.
+func HasHeader(headers []Header, name string) bool {
+	for _, header := range headers {
+		if strings.EqualFold(header.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsAbsolute reports whether address is an absolute URL with scheme and
+// host.
+func IsAbsolute(address string) bool {
+	parsed, err := url.Parse(address)
+	return err == nil && parsed.Scheme != "" && parsed.Host != ""
 }

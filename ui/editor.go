@@ -3,8 +3,10 @@ package ui
 import (
 	"strings"
 
+	"nightwulf.org/alviss/auth"
 	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/resolve"
 )
 
 // workspaceSnapshot is the workspace tree as shown by the bridge, see
@@ -138,21 +140,21 @@ func itemEntries(items []model.Item) []treeEntry {
 
 // editorView returns the working values of request for the editor, with
 // templates in display form.
-func editorView(workspace *model.Workspace, request *model.Request, refs *references) requestEditorView {
+func editorView(workspace *model.Workspace, request *model.Request, refs *resolve.References) requestEditorView {
 	values := request.Values.Working()
-	inheritance, _ := workspace.InheritedIn(request.ID, refs.environment.ID)
+	inheritance, _ := workspace.InheritedIn(request.ID, refs.Environment.ID)
 	view := requestEditorView{
 		ID:        string(request.ID),
 		Name:      request.Name,
 		Modified:  request.Modified(),
 		Method:    values.Method,
-		URL:       refs.display(values.URL),
+		URL:       refs.Display(values.URL),
 		Query:     toRows(values.Query, refs),
 		Headers:   toRows(values.Headers, refs),
 		Inherited: inheritedRows(workspace, inheritance.Headers, values.SuppressHeaders, refs),
 		Body: bodyState{
 			Type:   values.Body.Type,
-			Text:   refs.display(strings.Join(values.Body.Lines, "\n")),
+			Text:   refs.Display(strings.Join(values.Body.Lines, "\n")),
 			Fields: toRows(values.Body.Fields, refs),
 			Parts:  []partRow{},
 			Path:   values.Body.Path,
@@ -162,10 +164,10 @@ func editorView(workspace *model.Workspace, request *model.Request, refs *refere
 		view.Body.Type = model.BodyNone
 	}
 	view.Auth = authView(values.Auth, true, refs)
-	auth, from := model.EffectiveAuth(inheritance, values.Auth, request.ID)
-	view.Auth.Applied = appliedAuth(workspace, auth, from, request.ID)
+	applied, from := model.EffectiveAuth(inheritance, values.Auth, request.ID)
+	view.Auth.Applied = auth.Describe(workspace, applied, from, request.ID)
 	for _, part := range values.Body.Parts {
-		row := partRow{Name: part.Name, Kind: part.Kind, Value: refs.display(part.Value), ContentType: part.ContentType, Enabled: part.Enabled}
+		row := partRow{Name: part.Name, Kind: part.Kind, Value: refs.Display(part.Value), ContentType: part.ContentType, Enabled: part.Enabled}
 		if part.Kind == model.PartFile {
 			row.Value = part.Path
 		}
@@ -175,9 +177,9 @@ func editorView(workspace *model.Workspace, request *model.Request, refs *refere
 }
 
 // groupView returns the working values of group for the group editor.
-func groupView(workspace *model.Workspace, group *model.Group, refs *references) groupEditorView {
+func groupView(workspace *model.Workspace, group *model.Group, refs *resolve.References) groupEditorView {
 	values := group.Values.Working()
-	inheritance, _ := workspace.InheritedIn(group.ID, refs.environment.ID)
+	inheritance, _ := workspace.InheritedIn(group.ID, refs.Environment.ID)
 	view := groupEditorView{
 		ID:        string(group.ID),
 		Name:      group.Name,
@@ -186,17 +188,17 @@ func groupView(workspace *model.Workspace, group *model.Group, refs *references)
 		Inherited: inheritedRows(workspace, inheritance.Headers, values.SuppressHeaders, refs),
 		Auth:      authView(values.Auth, true, refs),
 	}
-	auth, from := model.EffectiveAuth(inheritance, values.Auth, group.ID)
-	view.Auth.Applied = appliedAuth(workspace, auth, from, group.ID)
+	applied, from := model.EffectiveAuth(inheritance, values.Auth, group.ID)
+	view.Auth.Applied = auth.Describe(workspace, applied, from, group.ID)
 	return view
 }
 
 // applyEditor stores the editor state in values, converting templates to
 // storage form. Values the editor does not show stay unchanged. Only the
 // member of the body that belongs to its type is kept.
-func applyEditor(values *model.RequestValues, state editorState, refs *references) {
+func applyEditor(values *model.RequestValues, state editorState, refs *resolve.References) {
 	values.Method = state.Method
-	values.URL = refs.store(state.URL, values.URL)
+	values.URL = refs.Store(state.URL, values.URL)
 	values.Query = fromRows(state.Query, values.Query, refs)
 	values.Headers = fromRows(state.Headers, values.Headers, refs)
 	values.SuppressHeaders = applySuppressed(values.SuppressHeaders, state.SuppressHeaders)
@@ -207,7 +209,7 @@ func applyEditor(values *model.RequestValues, state editorState, refs *reference
 	body := model.Body{Type: state.Body.Type}
 	switch state.Body.Type {
 	case model.BodyJSON, model.BodyXML, model.BodyText:
-		text := refs.store(state.Body.Text, strings.Join(previous.Lines, "\n"))
+		text := refs.Store(state.Body.Text, strings.Join(previous.Lines, "\n"))
 		body.Lines = strings.Split(text, "\n")
 	case model.BodyFormURLEncoded:
 		body.Fields = fromRows(state.Body.Fields, previous.Fields, refs)
@@ -223,7 +225,7 @@ func applyEditor(values *model.RequestValues, state editorState, refs *reference
 				part.Path = row.Value
 			} else {
 				part.Kind = model.PartText
-				part.Value = refs.storeAny(row.Value, previousValues)
+				part.Value = refs.StoreAny(row.Value, previousValues)
 			}
 			body.Parts = append(body.Parts, part)
 		}
@@ -236,7 +238,7 @@ func applyEditor(values *model.RequestValues, state editorState, refs *reference
 }
 
 // applyGroup stores the edited state of a group in values.
-func applyGroup(values *model.GroupValues, state groupState, refs *references) {
+func applyGroup(values *model.GroupValues, state groupState, refs *resolve.References) {
 	values.Headers = fromRows(state.Headers, values.Headers, refs)
 	values.SuppressHeaders = applySuppressed(values.SuppressHeaders, state.SuppressHeaders)
 	if state.Auth != nil {
@@ -246,7 +248,7 @@ func applyGroup(values *model.GroupValues, state groupState, refs *references) {
 
 // inheritedRows returns the inherited headers with whether they are sent,
 // followed by the suppressed names that are not inherited (HTTP-023).
-func inheritedRows(workspace *model.Workspace, inherited []model.InheritedHeader, suppressed []string, refs *references) []inheritedRow {
+func inheritedRows(workspace *model.Workspace, inherited []model.InheritedHeader, suppressed []string, refs *resolve.References) []inheritedRow {
 	isSuppressed := map[string]bool{}
 	for _, name := range suppressed {
 		isSuppressed[strings.ToLower(name)] = true
@@ -256,7 +258,7 @@ func inheritedRows(workspace *model.Workspace, inherited []model.InheritedHeader
 	for _, header := range inherited {
 		rows = append(rows, inheritedRow{
 			Name:  header.Name,
-			Value: refs.display(header.Value),
+			Value: refs.Display(header.Value),
 			From:  sourceLabel(workspace, header.From),
 			Sent:  !isSuppressed[strings.ToLower(header.Name)],
 		})
@@ -302,24 +304,24 @@ func applySuppressed(previous, edited []string) []string {
 	return result
 }
 
-func toRows(headers []model.Header, refs *references) []editorRow {
+func toRows(headers []model.Header, refs *resolve.References) []editorRow {
 	rows := make([]editorRow, 0, len(headers))
 	for _, header := range headers {
-		rows = append(rows, editorRow{Name: header.Name, Value: refs.display(header.Value), Enabled: header.Enabled})
+		rows = append(rows, editorRow{Name: header.Name, Value: refs.Display(header.Value), Enabled: header.Enabled})
 	}
 	return rows
 }
 
 // fromRows converts edited rows into headers. Values that are unchanged
 // display forms of previous values keep their stored form.
-func fromRows(rows []editorRow, previous []model.Header, refs *references) []model.Header {
+func fromRows(rows []editorRow, previous []model.Header, refs *resolve.References) []model.Header {
 	previousValues := make([]string, 0, len(previous))
 	for _, header := range previous {
 		previousValues = append(previousValues, header.Value)
 	}
 	headers := make([]model.Header, 0, len(rows))
 	for _, row := range rows {
-		headers = append(headers, model.Header{Name: row.Name, Value: refs.storeAny(row.Value, previousValues), Enabled: row.Enabled})
+		headers = append(headers, model.Header{Name: row.Name, Value: refs.StoreAny(row.Value, previousValues), Enabled: row.Enabled})
 	}
 	return headers
 }

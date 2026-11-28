@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/resolve"
 	"nightwulf.org/alviss/secret"
 	"nightwulf.org/alviss/state"
 )
@@ -286,7 +287,7 @@ func TestTemplateAssistance(test *testing.T) {
 			test.Errorf("hover = %q", hover)
 		}
 		hover := presenter.TemplateHover(text, 20)
-		if strings.Contains(hover, "hunter2") || !strings.Contains(hover, secretMask) {
+		if strings.Contains(hover, "hunter2") || !strings.Contains(hover, resolve.SecretMask) {
 			test.Errorf("secret hover = %q", hover)
 		}
 		if hover := presenter.TemplateHover(text, 15); hover != "" {

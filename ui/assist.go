@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"nightwulf.org/alviss/i18n"
-	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/resolve"
 	"nightwulf.org/alviss/template"
 )
 
@@ -41,12 +41,6 @@ type completion struct {
 	Text  string `json:"text"`
 }
 
-type candidate struct {
-	name string
-	// final reports whether the name completes the expression.
-	final bool
-}
-
 // TemplateSpans returns the expressions, undefined references and syntax
 // errors in text, a template in display form, as JSON array of spans
 // (TPL-008, TPL-009, TPL-014). References are resolved in the API of the
@@ -58,8 +52,8 @@ func (presenter *Presenter) TemplateSpans(text string) string {
 	for _, expression := range parsed.Expressions() {
 		entry := span{Kind: spanExpression}
 		if refs != nil {
-			var unsupported *unsupportedError
-			if _, err := refs.value(expression); err != nil && !errors.As(err, &unsupported) {
+			var unsupported *resolve.UnsupportedError
+			if _, err := refs.Value(expression); err != nil && !errors.As(err, &unsupported) {
 				entry.Kind, entry.Message = spanUndefined, err.Error()
 			}
 		}
@@ -100,14 +94,14 @@ func (presenter *Presenter) TemplateHover(text string, position int) string {
 		if offset < expression.Start || offset >= expression.End {
 			continue
 		}
-		value, err := refs.value(expression)
+		value, err := refs.Value(expression)
 		switch {
 		case err != nil:
 			return err.Error()
-		case value.secret:
-			return i18n.Tr("%1 = %2 (secret)", refs.label(expression), secretMask)
+		case value.Secret:
+			return i18n.Tr("%1 = %2 (secret)", refs.Label(expression), resolve.SecretMask)
 		default:
-			return i18n.Tr("%1 = %2 (from %3)", refs.label(expression), value.value, value.source)
+			return i18n.Tr("%1 = %2 (from %3)", refs.Label(expression), value.Value, value.Source)
 		}
 	}
 	return ""
@@ -127,17 +121,17 @@ func (presenter *Presenter) TemplateCompletions(text string, position int) strin
 		if validSegments(segments) {
 			partial := segments[len(segments)-1]
 			closed := strings.HasPrefix(strings.TrimLeft(text[offset:], " \t"), "}}")
-			for _, candidate := range refs.candidates(segments[:len(segments)-1]) {
-				if !strings.HasPrefix(strings.ToLower(candidate.name), strings.ToLower(partial)) {
+			for _, candidate := range refs.Candidates(segments[:len(segments)-1]) {
+				if !strings.HasPrefix(strings.ToLower(candidate.Name), strings.ToLower(partial)) {
 					continue
 				}
-				insert := template.FormatName(candidate.name)
-				if candidate.final && !closed {
+				insert := template.FormatName(candidate.Name)
+				if candidate.Final && !closed {
 					insert += "}}"
-				} else if !candidate.final {
+				} else if !candidate.Final {
 					insert += "."
 				}
-				result.Items = append(result.Items, completion{Label: candidate.name, Text: insert})
+				result.Items = append(result.Items, completion{Label: candidate.Name, Text: insert})
 			}
 			result.Start, _ = utf16Range(text, offset-len(partial), offset)
 		}
@@ -148,7 +142,7 @@ func (presenter *Presenter) TemplateCompletions(text string, position int) strin
 
 // selectionReferences returns the references in the context of the API
 // owning the selected element, or nil.
-func (presenter *Presenter) selectionReferences() *references {
+func (presenter *Presenter) selectionReferences() *resolve.References {
 	if presenter.workspace == nil {
 		return nil
 	}
@@ -156,58 +150,7 @@ func (presenter *Presenter) selectionReferences() *references {
 	if api == nil {
 		return nil
 	}
-	return newReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets)
-}
-
-// candidates returns the names that may follow the given segments of an
-// expression.
-func (refs *references) candidates(segments []string) []candidate {
-	var result []candidate
-	declarations := func(declarations []*model.Declaration) {
-		for _, declaration := range declarations {
-			result = append(result, candidate{name: declaration.Name, final: true})
-		}
-	}
-	extractions := func(request *model.Request) {
-		if request == nil {
-			return
-		}
-		for _, extraction := range request.Values.Working().Extractions {
-			result = append(result, candidate{name: extraction.Name, final: true})
-		}
-	}
-	switch {
-	case len(segments) == 0:
-		for _, namespace := range []string{template.Env, template.Secret, template.Ref} {
-			result = append(result, candidate{name: namespace})
-		}
-	case len(segments) == 1 && segments[0] == template.Env:
-		declarations(refs.api.Variables)
-	case len(segments) == 1 && segments[0] == template.Secret:
-		declarations(refs.api.Secrets)
-	case len(segments) == 1 && segments[0] == template.Ref:
-		walkRequests(refs.api.Items, func(request *model.Request) {
-			result = append(result, candidate{name: request.Name})
-		})
-		for _, api := range refs.workspace.APIs {
-			if api != refs.api {
-				result = append(result, candidate{name: api.Name})
-			}
-		}
-	case len(segments) == 2 && segments[0] == template.Ref:
-		if request := requestNamed(refs.api, segments[1]); request != nil {
-			extractions(request)
-		} else if api := apiNamed(refs.workspace, segments[1]); api != nil {
-			walkRequests(api.Items, func(request *model.Request) {
-				result = append(result, candidate{name: request.Name})
-			})
-		}
-	case len(segments) == 3 && segments[0] == template.Ref:
-		if api := apiNamed(refs.workspace, segments[1]); api != nil {
-			extractions(requestNamed(api, segments[2]))
-		}
-	}
-	return result
+	return resolve.NewReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets)
 }
 
 func validSegments(segments []string) bool {

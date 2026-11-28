@@ -14,7 +14,7 @@ Alviss runs as a single process. A Go core contains all logic: data model, persi
 | `store` | Loading and saving, deterministic serialization, atomic write, lock, detection of external changes, schema migration |
 | `template` | Parser (SPECS Appendix B), syntax tree, evaluation, context-aware encoding |
 | `jsonpath` | JSONPath profile (SPECS Appendix D), including the path display form |
-| `resolve` | Dependency graph, extraction cache, resolution contexts, send operations |
+| `resolve` | Reference resolution and request preparation (URL, headers, body, template evaluation); from M6 also dependency graph, extraction cache, resolution contexts and send operations. |
 | `auth` | Authentication types, OAuth 2.0 Client Credentials, token cache |
 | `transport` | `net/http` clients per API and environment, `httptrace` metrics, cookie jars, TLS, proxy |
 | `secret` | Secret store interface and the backends Secret Service, Keychain and vault |

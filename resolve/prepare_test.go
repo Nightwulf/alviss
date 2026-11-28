@@ -1,4 +1,4 @@
-package ui
+package resolve
 
 import (
 	"encoding/json"
@@ -27,8 +27,8 @@ func TestPrepare(test *testing.T) {
 	test.Run("HTTP-001/a custom method is kept", func(test *testing.T) {
 		fixture := newSendFixture(test)
 		prepared := fixture.prepare(test, model.RequestValues{Method: "PURGE", URL: "http://example.org/"}, nil)
-		if prepared.request.Method != "PURGE" {
-			test.Errorf("method = %q", prepared.request.Method)
+		if prepared.Request.Method != "PURGE" {
+			test.Errorf("method = %q", prepared.Request.Method)
 		}
 	})
 
@@ -40,8 +40,8 @@ func TestPrepare(test *testing.T) {
 			{Name: "", Value: "nameless", Enabled: true},
 			{Name: "page", Value: "2", Enabled: true},
 		}}, nil)
-		if want := "http://example.org/search?a=1&q=a+b%26c&page=2"; prepared.request.URL != want {
-			test.Errorf("URL = %q, want %q", prepared.request.URL, want)
+		if want := "http://example.org/search?a=1&q=a+b%26c&page=2"; prepared.Request.URL != want {
+			test.Errorf("URL = %q, want %q", prepared.Request.URL, want)
 		}
 	})
 
@@ -51,8 +51,8 @@ func TestPrepare(test *testing.T) {
 			{Name: "B", Value: "2", Enabled: true}, {Name: "Off", Value: "x"}, {Name: "A", Value: "1", Enabled: true},
 		}}, nil)
 		want := []transport.Header{{Name: "B", Value: "2"}, {Name: "A", Value: "1"}}
-		if !reflect.DeepEqual(prepared.request.Headers, want) {
-			test.Errorf("headers = %v, want %v", prepared.request.Headers, want)
+		if !reflect.DeepEqual(prepared.Request.Headers, want) {
+			test.Errorf("headers = %v, want %v", prepared.Request.Headers, want)
 		}
 	})
 
@@ -70,13 +70,13 @@ func TestPrepare(test *testing.T) {
 		}
 		for path, want := range cases {
 			prepared := fixture.prepare(test, model.RequestValues{Method: "GET", URL: path}, staging)
-			if prepared.request.URL != want {
-				test.Errorf("URL for %q = %q, want %q", path, prepared.request.URL, want)
+			if prepared.Request.URL != want {
+				test.Errorf("URL for %q = %q, want %q", path, prepared.Request.URL, want)
 			}
 		}
 		prepared := fixture.prepare(test, model.RequestValues{Method: "GET", URL: "/users"}, nil)
-		if prepared.request.URL != "https://api.example.org/users" {
-			test.Errorf("URL in the base environment = %q", prepared.request.URL)
+		if prepared.Request.URL != "https://api.example.org/users" {
+			test.Errorf("URL in the base environment = %q", prepared.Request.URL)
 		}
 	})
 
@@ -94,8 +94,8 @@ func TestPrepare(test *testing.T) {
 		host := fixture.variable(test, "host", "base.example.org")
 		staging.Values.SetWorking(model.EnvironmentValues{Values: []model.Value{{Variable: model.Reference{ID: host.ID}, Value: "staging.example.org"}}})
 		prepared := fixture.prepare(test, model.RequestValues{Method: "GET", URL: fixture.stored(test, "https://{{env.host}}/{{env.version}}/items")}, staging)
-		if prepared.request.URL != "https://staging.example.org/v1/items" {
-			test.Errorf("URL = %q", prepared.request.URL)
+		if prepared.Request.URL != "https://staging.example.org/v1/items" {
+			test.Errorf("URL = %q", prepared.Request.URL)
 		}
 	})
 
@@ -110,9 +110,9 @@ func TestPrepare(test *testing.T) {
 			Headers: []model.Header{{Name: "X-Token", Value: "Bearer " + value, Enabled: true}},
 			Body:    model.Body{Type: model.BodyText, Lines: []string{"token " + value}},
 		}, nil)
-		body, _ := prepared.body()
-		if prepared.request.URL != "http://example.org/t0k3n?q=t0k3n" || prepared.request.Headers[0].Value != "Bearer t0k3n" || string(body) != "token t0k3n" {
-			test.Errorf("request = %+v, body = %q", prepared.request, body)
+		body, _ := prepared.Body()
+		if prepared.Request.URL != "http://example.org/t0k3n?q=t0k3n" || prepared.Request.Headers[0].Value != "Bearer t0k3n" || string(body) != "token t0k3n" {
+			test.Errorf("request = %+v, body = %q", prepared.Request, body)
 		}
 	})
 
@@ -121,8 +121,8 @@ func TestPrepare(test *testing.T) {
 		fixture.variable(test, "raw", "{{env.raw}}")
 		prepared := fixture.prepare(test, model.RequestValues{Method: "GET", URL: "http://example.org/",
 			Headers: []model.Header{{Name: "X", Value: fixture.stored(test, "{{env.raw}}"), Enabled: true}}}, nil)
-		if prepared.request.Headers[0].Value != "{{env.raw}}" {
-			test.Errorf("header = %q", prepared.request.Headers[0].Value)
+		if prepared.Request.Headers[0].Value != "{{env.raw}}" {
+			test.Errorf("header = %q", prepared.Request.Headers[0].Value)
 		}
 	})
 
@@ -131,8 +131,8 @@ func TestPrepare(test *testing.T) {
 		fixture.variable(test, "name", "a b/c?d")
 		value := fixture.stored(test, "{{env.name}}")
 		prepared := fixture.prepare(test, model.RequestValues{Method: "GET", URL: "http://example.org/items/" + value + "?filter=" + value}, nil)
-		if want := "http://example.org/items/a%20b%2Fc%3Fd?filter=a+b%2Fc%3Fd"; prepared.request.URL != want {
-			test.Errorf("URL = %q, want %q", prepared.request.URL, want)
+		if want := "http://example.org/items/a%20b%2Fc%3Fd?filter=a+b%2Fc%3Fd"; prepared.Request.URL != want {
+			test.Errorf("URL = %q, want %q", prepared.Request.URL, want)
 		}
 	})
 
@@ -143,7 +143,7 @@ func TestPrepare(test *testing.T) {
 		prepared := fixture.prepare(test, model.RequestValues{Method: "POST", URL: "http://example.org/", Body: model.Body{Type: model.BodyJSON, Lines: []string{
 			"{", `  "text": "` + fixture.stored(test, "{{env.quote}}") + `",`, `  "count": ` + fixture.stored(test, "{{env.count}}"), "}",
 		}}}, nil)
-		body, _ := prepared.body()
+		body, _ := prepared.Body()
 		var decoded map[string]any
 		if err := json.Unmarshal(body, &decoded); err != nil || decoded["text"] != `say "hi"` || decoded["count"] != float64(3) {
 			test.Errorf("body %q decodes to %v, %v", body, decoded, err)
@@ -158,7 +158,7 @@ func TestPrepare(test *testing.T) {
 			{Name: "off", Value: "x"},
 			{Name: "plain", Value: "1", Enabled: true},
 		}}}, nil)
-		body, _ := prepared.body()
+		body, _ := prepared.Body()
 		if string(body) != "first+name=a+b%26c%3Dd&plain=1" {
 			test.Errorf("body = %q", body)
 		}
@@ -198,8 +198,8 @@ func TestPrepare(test *testing.T) {
 			}
 		}
 		prepared := fixture.prepare(test, model.RequestValues{Method: "GET", URL: "http://example.org/x" + fixture.stored(test, "{{env.empty}}")}, nil)
-		if prepared.request.URL != "http://example.org/x" {
-			test.Errorf("an empty value is a value: %q", prepared.request.URL)
+		if prepared.Request.URL != "http://example.org/x" {
+			test.Errorf("an empty value is a value: %q", prepared.Request.URL)
 		}
 	})
 
@@ -211,7 +211,7 @@ func TestPrepare(test *testing.T) {
 		}
 		for bodyType, want := range cases {
 			prepared := fixture.prepare(test, model.RequestValues{Method: "POST", URL: "http://example.org/", Body: model.Body{Type: bodyType, Lines: []string{"x"}}}, nil)
-			got := headerValue(prepared.request.Headers, "Content-Type")
+			got := headerValue(prepared.Request.Headers, "Content-Type")
 			if !strings.HasPrefix(got, want) || (want == "" && got != "") {
 				test.Errorf("Content-Type for %s = %q, want %q", bodyType, got, want)
 			}
@@ -223,8 +223,8 @@ func TestPrepare(test *testing.T) {
 		prepared := fixture.prepare(test, model.RequestValues{Method: "POST", URL: "http://example.org/",
 			Headers: []model.Header{{Name: "content-type", Value: "application/vnd.example+json", Enabled: true}},
 			Body:    model.Body{Type: model.BodyJSON, Lines: []string{"{}"}}}, nil)
-		if len(prepared.request.Headers) != 1 || prepared.request.Headers[0].Value != "application/vnd.example+json" {
-			test.Errorf("headers = %v", prepared.request.Headers)
+		if len(prepared.Request.Headers) != 1 || prepared.Request.Headers[0].Value != "application/vnd.example+json" {
+			test.Errorf("headers = %v", prepared.Request.Headers)
 		}
 	})
 
@@ -234,7 +234,7 @@ func TestPrepare(test *testing.T) {
 		os.MkdirAll(filepath.Join(directory, "files"), 0o755)
 		os.WriteFile(filepath.Join(directory, "files", "data.bin"), []byte{0, 1, 2}, 0o644)
 		prepared := fixture.prepare(test, model.RequestValues{Method: "PUT", URL: "http://example.org/", Body: model.Body{Type: model.BodyBinary, Path: "files/data.bin"}}, nil)
-		if body, err := prepared.body(); err != nil || string(body) != "\x00\x01\x02" || headerValue(prepared.request.Headers, "Content-Type") != contentTypeBinary {
+		if body, err := prepared.Body(); err != nil || string(body) != "\x00\x01\x02" || headerValue(prepared.Request.Headers, "Content-Type") != contentTypeBinary {
 			test.Errorf("binary body = %q, %v", body, err)
 		}
 		fixture.variable(test, "note", "hello")
@@ -243,11 +243,11 @@ func TestPrepare(test *testing.T) {
 			{Name: "upload", Kind: model.PartFile, Path: "files/data.bin", ContentType: "image/png", Enabled: true},
 			{Name: "off", Kind: model.PartText, Value: "x"},
 		}}}, nil)
-		body, err := prepared.body()
+		body, err := prepared.Body()
 		if err != nil {
 			test.Fatal(err)
 		}
-		_, parameters, _ := mime.ParseMediaType(headerValue(prepared.request.Headers, "Content-Type"))
+		_, parameters, _ := mime.ParseMediaType(headerValue(prepared.Request.Headers, "Content-Type"))
 		reader := multipart.NewReader(strings.NewReader(string(body)), parameters["boundary"])
 		form, err := reader.ReadForm(1 << 20)
 		if err != nil {
@@ -270,8 +270,8 @@ func TestPrepare(test *testing.T) {
 		staging.Values.SetWorking(model.EnvironmentValues{Headers: []model.Header{{Name: "X-Stage", Value: "staging", Enabled: true}}})
 		prepared := fixture.prepare(test, model.RequestValues{Method: "GET", URL: "http://example.org/"}, staging)
 		want := []transport.Header{{Name: "X-Tenant", Value: "acme"}, {Name: "X-Stage", Value: "staging"}}
-		if !reflect.DeepEqual(prepared.request.Headers, want) {
-			test.Errorf("headers = %v, want %v", prepared.request.Headers, want)
+		if !reflect.DeepEqual(prepared.Request.Headers, want) {
+			test.Errorf("headers = %v, want %v", prepared.Request.Headers, want)
 		}
 	})
 
@@ -280,8 +280,8 @@ func TestPrepare(test *testing.T) {
 		fixture.api.Values.SetWorking(model.APIValues{Headers: []model.Header{{Name: "Accept", Value: "application/json", Enabled: true}, {Name: "X-Trace", Value: "1", Enabled: true}}})
 		prepared := fixture.prepare(test, model.RequestValues{Method: "GET", URL: "http://example.org/", SuppressHeaders: []string{"x-trace"},
 			Headers: []model.Header{{Name: "accept", Value: "text/plain", Enabled: true}}}, nil)
-		if want := []transport.Header{{Name: "accept", Value: "text/plain"}}; !reflect.DeepEqual(prepared.request.Headers, want) {
-			test.Errorf("headers = %v, want %v", prepared.request.Headers, want)
+		if want := []transport.Header{{Name: "accept", Value: "text/plain"}}; !reflect.DeepEqual(prepared.Request.Headers, want) {
+			test.Errorf("headers = %v, want %v", prepared.Request.Headers, want)
 		}
 	})
 }
@@ -294,8 +294,8 @@ func TestRelativePath(test *testing.T) {
 			"/work/api/data.bin":       "data.bin",
 		}
 		for path, want := range cases {
-			if got := relativePath("/work/api/workspace.json", path); got != want {
-				test.Errorf("relativePath(%q) = %q, want %q", path, got, want)
+			if got := RelativePath("/work/api/workspace.json", path); got != want {
+				test.Errorf("RelativePath(%q) = %q, want %q", path, got, want)
 			}
 		}
 	})
@@ -343,26 +343,26 @@ func (fixture *sendFixture) variable(test *testing.T, name, value string) *model
 // stored converts a template in display form into storage form.
 func (fixture *sendFixture) stored(test *testing.T, display string) string {
 	test.Helper()
-	stored := template.ToStorage(display, fixture.refs(nil).lookup)
+	stored := template.ToStorage(display, fixture.refs(nil).Lookup)
 	if _, err := template.Parse(stored, template.Storage); err != nil {
 		test.Fatalf("%q cannot be stored: %v", display, err)
 	}
 	return stored
 }
 
-func (fixture *sendFixture) refs(environment *model.Environment) *references {
+func (fixture *sendFixture) refs(environment *model.Environment) *References {
 	if environment == nil {
 		environment = fixture.api.BaseEnvironment
 	}
-	return newReferences(fixture.workspace, fixture.api, environment, (&fetchedSecrets{}).source)
+	return NewReferences(fixture.workspace, fixture.api, environment, noSecrets)
 }
 
-func (fixture *sendFixture) tryPrepare(values model.RequestValues, environment *model.Environment) (outgoing, error) {
+func (fixture *sendFixture) tryPrepare(values model.RequestValues, environment *model.Environment) (Outgoing, error) {
 	fixture.request.Values.SetWorking(values)
-	return prepare(fixture.workspace, fixture.request, fixture.refs(environment), fixture.path)
+	return Prepare(fixture.workspace, fixture.request, fixture.refs(environment), fixture.path)
 }
 
-func (fixture *sendFixture) prepare(test *testing.T, values model.RequestValues, environment *model.Environment) outgoing {
+func (fixture *sendFixture) prepare(test *testing.T, values model.RequestValues, environment *model.Environment) Outgoing {
 	test.Helper()
 	prepared, err := fixture.tryPrepare(values, environment)
 	if err != nil {
@@ -378,4 +378,9 @@ func headerValue(headers []transport.Header, name string) string {
 		}
 	}
 	return ""
+}
+
+// noSecrets is a secret source without values.
+func noSecrets(*model.API, *model.Environment, *model.Declaration) (string, bool, error) {
+	return "", false, nil
 }

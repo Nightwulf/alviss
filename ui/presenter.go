@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 
+	"nightwulf.org/alviss/auth"
 	"nightwulf.org/alviss/bridge"
 	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/resolve"
 	"nightwulf.org/alviss/secret"
 	"nightwulf.org/alviss/state"
 	"nightwulf.org/alviss/store"
@@ -58,7 +60,7 @@ type Presenter struct {
 	storeProblem string
 	settings     state.Settings
 	// tokens caches OAuth 2.0 access tokens; it is used by goroutines too.
-	tokens *tokenCache
+	tokens *auth.TokenCache
 
 	workspace *model.Workspace
 	path      string
@@ -87,7 +89,7 @@ func newPresenter(view screen, client *transport.Client, saved state.State, stor
 	if saved.ExpandedNodes == nil {
 		saved.ExpandedNodes = map[string][]string{}
 	}
-	return &Presenter{screen: view, client: client, saves: newSaver(), state: saved, stores: stores, settings: state.DefaultSettings(), tokens: newTokenCache()}
+	return &Presenter{screen: view, client: client, saves: newSaver(), state: saved, stores: stores, settings: state.DefaultSettings(), tokens: auth.NewTokenCache()}
 }
 
 // Handlers returns the handlers that connect the bridge to the presenter.
@@ -150,7 +152,7 @@ func (presenter *Presenter) Send(editorJSON string) {
 	}
 	environment := presenter.activeEnvironment(api)
 	method := request.Values.Working().Method
-	if environment == api.BaseEnvironment || !environment.Values.Working().Protected || safeMethod(method) {
+	if environment == api.BaseEnvironment || !environment.Values.Working().Protected || resolve.SafeMethod(method) {
 		presenter.start(request, api)
 		return
 	}
@@ -193,29 +195,29 @@ func (presenter *Presenter) send(ctx context.Context, workspace *model.Workspace
 		presenter.finish(view, encodeView(view))
 		return
 	}
-	refs := newReferences(presenter.workspace, api, presenter.activeEnvironment(api), fetched.source)
-	prepared, err := prepare(presenter.workspace, request, refs, presenter.path)
+	refs := resolve.NewReferences(presenter.workspace, api, presenter.activeEnvironment(api), fetched.source)
+	prepared, err := resolve.Prepare(presenter.workspace, request, refs, presenter.path)
 	if err != nil {
 		view := responseView{State: stateError, Error: i18n.Tr("The request cannot be sent: %1", err)}
 		presenter.finish(view, encodeView(view))
 		return
 	}
-	masked := append(fetched.used, prepared.sensitive...)
-	key := tokenKey{api: api.ID, environment: refs.environment.ID}
+	masked := append(fetched.used, prepared.Sensitive...)
+	key := auth.TokenKey{API: api.ID, Environment: refs.Environment.ID}
 	go func() {
 		response, tokens, err := presenter.execute(ctx, prepared, key)
 		masked = append(masked, tokens...)
 		var view responseView
-		var failedToken *tokenError
+		var failedToken *auth.TokenError
 		if errors.As(err, &failedToken) {
 			// The response of the token endpoint is shown (AUTH-011).
-			view = buildView(failedToken.response, nil, bridge.DecodeText)
+			view = buildView(failedToken.Response, nil, bridge.DecodeText)
 			view.State, view.Error = stateError, failedToken.Error()
 		} else {
 			view = buildView(response, err, bridge.DecodeText)
 		}
-		view.EffectiveRequest = maskSecrets(view.EffectiveRequest, masked)
-		view.Error = maskSecrets(view.Error, masked)
+		view.EffectiveRequest = maskSecrets(view.EffectiveRequest, masked, prepared.Replacements)
+		view.Error = maskSecrets(view.Error, masked, prepared.Replacements)
 		encoded := encodeView(view)
 		presenter.screen.Dispatch(func() { presenter.finish(view, encoded) })
 	}()

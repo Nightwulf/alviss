@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/resolve"
 	"nightwulf.org/alviss/secret"
 )
 
@@ -75,7 +76,7 @@ func TestSecrets(test *testing.T) {
 		if received != "p@ss word pw=p%40ss+word" {
 			test.Errorf("server received %q, error %q", received, screen.responses[0].Error)
 		}
-		if strings.Contains(effective, "p@ss") || strings.Contains(effective, "p%40ss") || !strings.Contains(effective, secretMask) {
+		if strings.Contains(effective, "p@ss") || strings.Contains(effective, "p%40ss") || !strings.Contains(effective, resolve.SecretMask) {
 			test.Errorf("effective request:\n%s", effective)
 		}
 	})
@@ -143,7 +144,7 @@ func TestSecrets(test *testing.T) {
 		presenter, screen, _, api, _ := newSecretPresenter(test)
 		setValue(test, presenter, screen, api, api.BaseEnvironment.ID, "hunter2")
 		hover := presenter.TemplateHover("{{secret.password}}", 3)
-		if strings.Contains(hover, "hunter2") || !strings.Contains(hover, secretMask) {
+		if strings.Contains(hover, "hunter2") || !strings.Contains(hover, resolve.SecretMask) {
 			test.Errorf("hover = %q", hover)
 		}
 	})
@@ -207,7 +208,7 @@ func TestVaultPresenter(test *testing.T) {
 func TestMaskSecrets(test *testing.T) {
 	test.Run("SEC-012/values are masked in all encoded forms", func(test *testing.T) {
 		text := `GET /a%2Fb%3Fc?q=a%2Fb%3Fc HTTP/1.1` + "\r\n" + `X: a/b?c` + "\r\n\r\n" + `{"v":"a/b?c","w":"YS9iP2M="}`
-		masked := maskSecrets(text, []string{"a/b?c", ""})
+		masked := maskSecrets(text, []string{"a/b?c", ""}, nil)
 		if strings.Contains(masked, "a/b") || strings.Contains(masked, "a%2Fb") || strings.Contains(masked, "YS9iP2M=") {
 			test.Errorf("masked = %q", masked)
 		}

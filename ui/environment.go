@@ -5,8 +5,10 @@ import (
 	"strings"
 	"time"
 
+	"nightwulf.org/alviss/auth"
 	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/model"
+	"nightwulf.org/alviss/resolve"
 	"nightwulf.org/alviss/secret"
 	"nightwulf.org/alviss/state"
 )
@@ -108,7 +110,7 @@ func (presenter *Presenter) activateEnvironment(apiID, environmentID model.ULID)
 	presenter.state.ActiveEnvironments[presenter.path][string(apiID)] = string(environmentID)
 	presenter.showEnvironments()
 	if request := presenter.workspace.Request(presenter.selected); request != nil {
-		presenter.screen.SetComposedURL(composedURL(request, presenter.selectionReferences(), presenter.path))
+		presenter.screen.SetComposedURL(resolve.ComposedURL(request, presenter.selectionReferences(), presenter.path))
 	}
 }
 
@@ -237,7 +239,7 @@ func (presenter *Presenter) editEnvironment(id model.ULID, encoded json.RawMessa
 	if environment == nil || json.Unmarshal(encoded, &state) != nil {
 		return
 	}
-	refs := newReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets)
+	refs := resolve.NewReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets)
 	wasModified := environment.Values.Modified()
 	values := environment.Values.Working()
 	applyEnvironment(&values, state, api, environment == api.BaseEnvironment, refs)
@@ -259,7 +261,7 @@ func (presenter *Presenter) editAPI(id model.ULID, encoded json.RawMessage) {
 	if api == nil || json.Unmarshal(encoded, &state) != nil {
 		return
 	}
-	refs := newReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets)
+	refs := resolve.NewReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets)
 	wasModified := api.Values.Modified()
 	values := api.Values.Working()
 	values.Headers = fromRows(state.Headers, values.Headers, refs)
@@ -276,13 +278,13 @@ func (presenter *Presenter) editAPI(id model.ULID, encoded json.RawMessage) {
 // elementLabel names an element for the user, including environments.
 func (presenter *Presenter) elementLabel(id model.ULID) string {
 	if environment, api := presenter.workspace.Environment(id); environment != nil {
-		return i18n.Tr("%1 of the API %2", environmentLabel(api, environment), api.Name)
+		return i18n.Tr("%1 of the API %2", resolve.EnvironmentLabel(api, environment), api.Name)
 	}
 	return presenter.workspace.ElementName(id)
 }
 
 // apiView returns the working values of api for the API editor.
-func apiView(api *model.API, refs *references) apiEditorView {
+func apiView(api *model.API, refs *resolve.References) apiEditorView {
 	view := apiEditorView{
 		ID:        string(api.ID),
 		Name:      api.Name,
@@ -292,10 +294,10 @@ func apiView(api *model.API, refs *references) apiEditorView {
 		Headers:   toRows(api.Values.Working().Headers, refs),
 		Auth:      authView(api.Values.Working().Auth, false, refs),
 	}
-	if auth := api.Values.Working().Auth; auth != nil && auth.Type != model.AuthNone {
-		view.Auth.Applied = appliedAuth(nil, auth, "", api.ID)
+	if applied := api.Values.Working().Auth; applied != nil && applied.Type != model.AuthNone {
+		view.Auth.Applied = auth.Describe(nil, applied, "", api.ID)
 	} else {
-		view.Auth.Applied = appliedAuth(nil, nil, "", api.ID)
+		view.Auth.Applied = auth.Describe(nil, nil, "", api.ID)
 	}
 	for _, declaration := range api.Variables {
 		view.Variables = append(view.Variables, declarationView{ID: string(declaration.ID), Name: declaration.Name})
@@ -312,7 +314,7 @@ func apiView(api *model.API, refs *references) apiEditorView {
 			Base:      environment == api.BaseEnvironment,
 			Modified:  environment.Values.Modified(),
 			Protected: values.Protected,
-			BaseURL:   refs.display(values.BaseURL),
+			BaseURL:   refs.Display(values.BaseURL),
 			Values:    []valueRow{},
 			Headers:   toRows(values.Headers, refs),
 		}
@@ -333,9 +335,9 @@ func apiView(api *model.API, refs *references) apiEditorView {
 // applyEnvironment stores the edited state of an environment in values. The
 // order of existing values is kept; values of variables that are no longer
 // declared stay unchanged.
-func applyEnvironment(values *model.EnvironmentValues, state environmentState, api *model.API, base bool, refs *references) {
+func applyEnvironment(values *model.EnvironmentValues, state environmentState, api *model.API, base bool, refs *resolve.References) {
 	values.Protected = state.Protected && !base
-	values.BaseURL = refs.store(state.BaseURL, values.BaseURL)
+	values.BaseURL = refs.Store(state.BaseURL, values.BaseURL)
 	values.Headers = fromRows(state.Headers, values.Headers, refs)
 	edited := map[model.ULID]valueRow{}
 	for _, row := range state.Values {
@@ -346,7 +348,7 @@ func applyEnvironment(values *model.EnvironmentValues, state environmentState, a
 	for _, value := range values.Values {
 		row, ok := edited[value.Variable.ID]
 		switch {
-		case !ok || !declares(api.Variables, value.Variable.ID):
+		case !ok || !api.DeclaresVariable(value.Variable.ID):
 			kept = append(kept, value)
 		case row.Set:
 			value.Value = row.Value

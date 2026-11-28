@@ -158,6 +158,16 @@ func (api *API) AllEnvironments() []*Environment {
 	return allEnvironments(api)
 }
 
+// DeclaresVariable reports whether the API declares the variable id.
+func (api *API) DeclaresVariable(id ULID) bool {
+	for _, declaration := range api.Variables {
+		if declaration.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 // VariableValue returns the working value of the variable id in the
 // environment active, or in the base environment if active supplies none
 // (ENV-003). It reports false if neither supplies a value.

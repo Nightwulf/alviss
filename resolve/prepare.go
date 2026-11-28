@@ -1,4 +1,4 @@
-package ui
+package resolve
 
 import (
 	"bytes"
@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"nightwulf.org/alviss/auth"
 	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/model"
 	"nightwulf.org/alviss/template"
@@ -26,21 +27,24 @@ const (
 	contentTypeBinary = "application/octet-stream"
 )
 
-// outgoing is a request prepared on the UI thread. Its body is read in the
+// Outgoing is a request prepared on the UI thread. Its body is read in the
 // goroutine that sends it, because it may come from files.
-type outgoing struct {
-	request transport.Request
-	body    func() ([]byte, error)
-	// oauth is set if the request needs an OAuth 2.0 access token.
-	oauth *oauthRequest
-	// sensitive holds further values to mask in the effective request, such
-	// as Basic credentials made of secrets (SEC-012).
-	sensitive []string
+type Outgoing struct {
+	Request transport.Request
+	Body    func() ([]byte, error)
+	// OAuth is set if the request needs an OAuth 2.0 access token.
+	OAuth *auth.ClientCredentials
+	// Sensitive holds further values to mask in the effective request, such
+	// as API keys (SEC-012).
+	Sensitive []string
+	// Replacements map text as sent to the text shown instead in the
+	// effective request (SEC-012).
+	Replacements map[string]string
 }
 
 // preparation evaluates the templates of one request.
 type preparation struct {
-	refs *references
+	refs *References
 	// directory is the directory of the workspace file, against which file
 	// paths are resolved (HTTP-005).
 	directory string
@@ -62,10 +66,10 @@ func (work preparation) url(values model.RequestValues) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !isAbsolute(address) {
-		baseText := work.refs.api.BaseURL(work.refs.environment.ID)
+	if !transport.IsAbsolute(address) {
+		baseText := work.refs.API.BaseURL(work.refs.Environment.ID)
 		if baseText == "" {
-			return "", errors.New(i18n.Tr("The URL %1 is not absolute, and %2 defines no base URL.", address, environmentLabel(work.refs.api, work.refs.environment)))
+			return "", errors.New(i18n.Tr("The URL %1 is not absolute, and %2 defines no base URL.", address, EnvironmentLabel(work.refs.API, work.refs.Environment)))
 		}
 		base, err := work.parse(baseText, i18n.Tr("the base URL"))
 		if err != nil {
@@ -88,7 +92,7 @@ func (work preparation) url(values model.RequestValues) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if !isAbsolute(address) {
+		if !transport.IsAbsolute(address) {
 			return "", errors.New(i18n.Tr("The base URL %1 is not absolute.", baseURL))
 		}
 	}
@@ -253,34 +257,17 @@ func (work preparation) parse(stored, what string) (*template.Template, error) {
 
 func (work preparation) evaluate(parsed *template.Template, context template.Context) (string, error) {
 	return parsed.Evaluate(context, func(expression *template.Expression) (string, error) {
-		value, err := work.refs.value(expression)
-		if work.markers != nil && (err != nil || value.secret) {
+		value, err := work.refs.Value(expression)
+		if work.markers != nil && (err != nil || value.Secret) {
 			marker := fmt.Sprintf("ALVISSMARKER%dX", len(work.markers))
-			work.markers[marker] = work.refs.label(expression)
+			work.markers[marker] = work.refs.Label(expression)
 			if err == nil {
-				work.markers[marker] = secretMask
+				work.markers[marker] = SecretMask
 			}
 			return marker, nil
 		}
-		return value.value, err
+		return value.Value, err
 	})
-}
-
-// composedURL returns the URL request is sent to, for display: the base URL
-// of the active environment joined with the request path, variables resolved
-// and secrets masked (HTTP-002). References that cannot be resolved are shown
-// as written.
-func composedURL(request *model.Request, refs *references, workspacePath string) string {
-	values := request.Values.Working()
-	work := preparation{refs: refs, directory: filepath.Dir(workspacePath), markers: map[string]string{}}
-	address, err := work.url(values)
-	if err != nil {
-		return refs.display(values.URL)
-	}
-	for marker, text := range work.markers {
-		address = strings.ReplaceAll(address, marker, text)
-	}
-	return address
 }
 
 // file resolves a path stored relative to the directory of the workspace
@@ -292,44 +279,83 @@ func (work preparation) file(path string) string {
 	return filepath.Join(work.directory, filepath.FromSlash(path))
 }
 
-// prepare evaluates the working values of request in its API and active
+// Prepare evaluates the working values of request in its API and active
 // environment (WS-009, TPL-001).
-func prepare(workspace *model.Workspace, request *model.Request, refs *references, workspacePath string) (outgoing, error) {
+func Prepare(workspace *model.Workspace, request *model.Request, refs *References, workspacePath string) (Outgoing, error) {
 	values := request.Values.Working()
 	if values.Method == "" {
-		return outgoing{}, errors.New(i18n.Tr("Enter a method."))
+		return Outgoing{}, errors.New(i18n.Tr("Enter a method."))
 	}
-	if strings.TrimSpace(values.URL) == "" && refs.api.BaseURL(refs.environment.ID) == "" {
-		return outgoing{}, errors.New(i18n.Tr("Enter a URL."))
+	if strings.TrimSpace(values.URL) == "" && refs.API.BaseURL(refs.Environment.ID) == "" {
+		return Outgoing{}, errors.New(i18n.Tr("Enter a URL."))
 	}
 	work := preparation{refs: refs, directory: filepath.Dir(workspacePath)}
 	address, err := work.url(values)
 	if err != nil {
-		return outgoing{}, err
+		return Outgoing{}, err
 	}
-	inheritance, _ := workspace.InheritedIn(request.ID, refs.environment.ID)
+	inheritance, _ := workspace.InheritedIn(request.ID, refs.Environment.ID)
 	headers, err := work.headers(model.EffectiveHeaders(inheritance.Headers, values.Headers, values.SuppressHeaders))
 	if err != nil {
-		return outgoing{}, err
+		return Outgoing{}, err
 	}
 	body, contentType, err := work.body(values.Body)
 	if err != nil {
-		return outgoing{}, err
+		return Outgoing{}, err
 	}
-	if contentType != "" && !hasHeader(headers, "Content-Type") {
+	if contentType != "" && !transport.HasHeader(headers, "Content-Type") {
 		headers = append(headers, transport.Header{Name: "Content-Type", Value: contentType})
 	}
-	prepared := outgoing{request: transport.Request{Method: values.Method, URL: address, Headers: headers}, body: body}
-	auth, _ := model.EffectiveAuth(inheritance, values.Auth, request.ID)
-	if err := work.applyAuth(auth, &prepared); err != nil {
-		return outgoing{}, err
+	prepared := Outgoing{Request: transport.Request{Method: values.Method, URL: address, Headers: headers}, Body: body}
+	authentication, _ := model.EffectiveAuth(inheritance, values.Auth, request.ID)
+	applied, err := auth.Apply(authentication, func(stored, what string) (string, error) {
+		return work.text(stored, i18n.Tr("the authentication field %1", what), template.Verbatim)
+	}, SecretMask)
+	if err != nil {
+		return Outgoing{}, err
 	}
+	for _, header := range applied.Headers {
+		if !transport.HasHeader(prepared.Request.Headers, header.Name) {
+			prepared.Request.Headers = append(prepared.Request.Headers, header)
+		}
+	}
+	if len(applied.Query) > 0 {
+		prepared.Request.URL = appendQuery(prepared.Request.URL, applied.Query)
+	}
+	prepared.OAuth, prepared.Sensitive, prepared.Replacements = applied.OAuth, applied.Sensitive, applied.Replacements
 	return prepared, nil
 }
 
-// relativePath returns path relative to the directory of the workspace file,
+// ComposedURL returns the URL request is sent to, for display: the base URL
+// of the active environment joined with the request path, variables resolved
+// and secrets masked (HTTP-002). References that cannot be resolved are shown
+// as written.
+func ComposedURL(request *model.Request, refs *References, workspacePath string) string {
+	values := request.Values.Working()
+	work := preparation{refs: refs, directory: filepath.Dir(workspacePath), markers: map[string]string{}}
+	address, err := work.url(values)
+	if err != nil {
+		return refs.Display(values.URL)
+	}
+	// An API key sent as query parameter is shown masked (SEC-012).
+	inheritance, _ := refs.Workspace.InheritedIn(request.ID, refs.Environment.ID)
+	authentication, _ := model.EffectiveAuth(inheritance, values.Auth, request.ID)
+	if authentication != nil && authentication.Type == model.AuthAPIKey && authentication.In == "query" {
+		if name, err := work.text(authentication.Name, i18n.Tr("the authentication field %1", "name"), template.Verbatim); err == nil && name != "" {
+			marker := fmt.Sprintf("ALVISSMARKER%dX", len(work.markers))
+			work.markers[marker] = SecretMask
+			address = appendQuery(address, []transport.Header{{Name: name, Value: marker}})
+		}
+	}
+	for marker, text := range work.markers {
+		address = strings.ReplaceAll(address, marker, text)
+	}
+	return address
+}
+
+// RelativePath returns path relative to the directory of the workspace file,
 // or path itself if that is impossible (HTTP-005).
-func relativePath(workspacePath, path string) string {
+func RelativePath(workspacePath, path string) string {
 	relative, err := filepath.Rel(filepath.Dir(workspacePath), path)
 	if err != nil {
 		return path
@@ -358,23 +384,9 @@ func appendQuery(rawURL string, parameters []transport.Header) string {
 	return base + separator + strings.Join(encoded, "&")
 }
 
-func isAbsolute(address string) bool {
-	parsed, err := url.Parse(address)
-	return err == nil && parsed.Scheme != "" && parsed.Host != ""
-}
-
-func hasHeader(headers []transport.Header, name string) bool {
-	for _, header := range headers {
-		if strings.EqualFold(header.Name, name) {
-			return true
-		}
-	}
-	return false
-}
-
-// safeMethod reports whether method may be sent to a protected environment
+// SafeMethod reports whether method may be sent to a protected environment
 // without confirmation (ENV-009).
-func safeMethod(method string) bool {
+func SafeMethod(method string) bool {
 	switch strings.ToUpper(method) {
 	case "GET", "HEAD", "OPTIONS":
 		return true
