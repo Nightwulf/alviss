@@ -211,6 +211,26 @@ func TestWorkspacePresenter(test *testing.T) {
 		}
 	})
 
+	test.Run("WS-020/a newer schema version is refused and the user informed", func(test *testing.T) {
+		path := filepath.Join(test.TempDir(), "newer.json")
+		newer := `{"schema_version": 2, "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AB", "name": "Future", "apis": [], "colour": "blue"}`
+		if err := os.WriteFile(path, []byte(newer), 0o644); err != nil {
+			test.Fatal(err)
+		}
+		presenter, screen := newTestPresenter(test)
+		presenter.Command(`{"command":"open_workspace","path":"` + path + `"}`)
+		pump(test, screen, func() bool { return len(screen.messages) > 0 })
+		if presenter.workspace != nil || !strings.Contains(screen.messages[0], "schema version 2 is not supported") {
+			test.Errorf("workspace open = %v, message = %q", presenter.workspace != nil, screen.messages[0])
+		}
+		if _, err := os.Stat(path + ".lock"); !os.IsNotExist(err) {
+			test.Errorf("the refused workspace is still locked: %v", err)
+		}
+		if readFile(test, path) != newer {
+			test.Error("the refused file was changed")
+		}
+	})
+
 	test.Run("ORG-008/moving to another API reports changed inherited settings", func(test *testing.T) {
 		presenter, screen, _ := newOpenPresenter(test)
 		requestID := addRequest(test, presenter, "list")
