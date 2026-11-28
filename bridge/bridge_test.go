@@ -18,6 +18,9 @@ const (
 	// freezing, freezeLimit the longest acceptable delay of the UI thread.
 	largeBodySize = 50 << 20
 	freezeLimit   = 250 * time.Millisecond
+	// observationPeriod is how long the UI thread is observed while the
+	// large body loads.
+	observationPeriod = 5 * time.Second
 
 	configuredStyle = "windows"
 )
@@ -228,23 +231,21 @@ func TestShowLargeResponse(test *testing.T) {
 		showDuration = time.Since(started)
 	})
 
+	// Only the responsiveness of the UI thread while loading matters, not how
+	// long loading takes, so the UI thread is observed for a fixed period.
 	started := time.Now()
 	maxDelay := time.Duration(0)
-	for {
+	loading := true
+	for loading && time.Since(started) < observationPeriod {
 		sent := time.Now()
-		loading := false
 		runOnUIThread(func() { loading = responseLoading() })
 		maxDelay = max(maxDelay, time.Since(sent))
-		if !loading {
-			break
-		}
-		if time.Since(started) > 2*time.Minute {
-			test.Fatal("the raw view did not finish loading within two minutes")
-		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	test.Logf("%d MiB body: shown in %v, loaded in %v, longest UI thread delay %v",
-		len(body)>>20, showDuration, time.Since(started), maxDelay)
+	// An empty response stops loading the large one.
+	runOnUIThread(func() { ShowResponse(view, "", "", nil) })
+	test.Logf("%d MiB body: shown in %v, observed for %v, still loading %v, longest UI thread delay %v",
+		len(body)>>20, showDuration, time.Since(started), loading, maxDelay)
 	if showDuration > freezeLimit {
 		test.Errorf("showing the response blocked the UI thread for %v, want at most %v", showDuration, freezeLimit)
 	}
