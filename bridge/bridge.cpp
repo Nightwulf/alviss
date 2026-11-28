@@ -12,6 +12,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontDatabase>
@@ -783,7 +784,13 @@ private:
 
 // Bodies are loaded into the raw view in portions of this size, so that the
 // event loop keeps running. Bodies above highlightLimit are not highlighted.
-constexpr qsizetype loadChunkSize = 256 * 1024;
+// The size of the portions adapts to the time inserting takes, so that each
+// portion keeps the UI thread busy for about loadBudget only, also on slow
+// machines.
+constexpr qsizetype initialChunkSize = 64 * 1024;
+constexpr qsizetype minimumChunkSize = 4 * 1024;
+constexpr qsizetype maximumChunkSize = 1024 * 1024;
+constexpr qint64 loadBudget = 40;
 constexpr qsizetype highlightLimit = 2 * 1024 * 1024;
 
 struct Actions {
@@ -894,6 +901,7 @@ struct Views {
     // whenever loading starts, which stops pending portions of older loads.
     QByteArray loadingData;
     qsizetype loadPosition = 0;
+    qsizetype chunkSize = initialChunkSize;
     int loadGeneration = 0;
     bool loading = false;
 };
@@ -2094,8 +2102,10 @@ void loadNextChunk(int generation) {
     if (generation != views.loadGeneration) {
         return;
     }
+    QElapsedTimer timer;
+    timer.start();
     const QByteArray &data = views.loadingData;
-    qsizetype end = qMin(views.loadPosition + loadChunkSize, data.size());
+    qsizetype end = qMin(views.loadPosition + views.chunkSize, data.size());
     while (end < data.size() && (static_cast<unsigned char>(data[end]) & 0xC0) == 0x80) {
         --end;
     }
@@ -2103,6 +2113,12 @@ void loadNextChunk(int generation) {
     cursor.movePosition(QTextCursor::End);
     cursor.insertText(QString::fromUtf8(data.constData() + views.loadPosition, end - views.loadPosition));
     views.loadPosition = end;
+    const qint64 elapsed = timer.elapsed();
+    if (elapsed > loadBudget) {
+        views.chunkSize = qMax(minimumChunkSize, views.chunkSize / 2);
+    } else if (elapsed < loadBudget / 4) {
+        views.chunkSize = qMin(maximumChunkSize, views.chunkSize * 2);
+    }
     if (views.loadPosition < data.size()) {
         QTimer::singleShot(0, views.responseBody, [generation]() { loadNextChunk(generation); });
         return;
@@ -2119,8 +2135,12 @@ void showBody() {
     views.loadPosition = 0;
     views.highlighter->setDocument(views.loadingData.size() <= highlightLimit ? views.responseBody->document() : nullptr);
     views.loading = !views.loadingData.isEmpty();
+    views.chunkSize = initialChunkSize;
+    // Even the first portion is loaded through the event loop, so that
+    // showing a response returns at once.
     if (views.loading) {
-        loadNextChunk(views.loadGeneration);
+        const int generation = views.loadGeneration;
+        QTimer::singleShot(0, views.responseBody, [generation]() { loadNextChunk(generation); });
     }
 }
 
