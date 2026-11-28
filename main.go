@@ -3,9 +3,14 @@ package main
 
 import (
 	"os"
+	"runtime"
 
 	"nightwulf.org/alviss/bridge"
 )
+
+func init() {
+	runtime.LockOSThread()
+}
 
 func main() {
 	os.Exit(bridge.Run())

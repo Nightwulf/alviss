@@ -1,0 +1,28 @@
+name: CI
+
+on: [push]
+
+jobs:
+  check:
+    runs-on: archlinux-base
+    steps:
+      - name: Checkout
+        uses: builtin:checkout
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Files not formatted with gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./...
