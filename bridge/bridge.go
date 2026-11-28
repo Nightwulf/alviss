@@ -13,20 +13,9 @@ package bridge
 import "C"
 
 import (
-	"encoding/json"
 	"runtime/cgo"
 	"sync/atomic"
 	"unsafe"
-)
-
-// Kinds of tree nodes.
-const (
-	KindObject  = "object"
-	KindArray   = "array"
-	KindString  = "string"
-	KindNumber  = "number"
-	KindBoolean = "boolean"
-	KindNull    = "null"
 )
 
 var (
@@ -36,28 +25,25 @@ var (
 	handlers Handlers
 )
 
-// TreeSource provides the nodes of a response tree on demand. Its methods are
-// called on the UI thread and must return quickly.
-type TreeSource interface {
-	// ChildCount returns the number of children of parent, where -1 denotes
-	// the top level.
-	ChildCount(parent int64) int64
-	// Children returns at most count children of parent, starting with the
-	// child at position first.
-	Children(parent, first, count int64) []TreeNode
-	// Path returns the path of node in display form.
-	Path(node int64) string
-}
-
-// TreeNode describes a node of a response tree.
-type TreeNode struct {
-	ID    int64  `json:"id"`
-	Label string `json:"label"`
-	// Value is the display text of a scalar. It is empty for containers.
-	Value string `json:"value,omitempty"`
-	Kind  string `json:"kind"`
-	// Empty reports whether a container has no children.
-	Empty bool `json:"empty,omitempty"`
+// ResponseSource provides the displayed text of a response body and its fold
+// regions on demand, so that the text stays in Go (RSP-015 to RSP-026). Its
+// methods are called on the UI thread and must return quickly. Lines are
+// counted from 0. all tells whether view all is enabled.
+type ResponseSource interface {
+	// Size returns the length of the displayed text in bytes.
+	Size(all bool) int64
+	// LineCount returns the number of lines of the displayed text.
+	LineCount(all bool) int64
+	// Read returns at most about count bytes of the displayed text from
+	// offset, ending at a character boundary and holding at least one
+	// character.
+	Read(offset, count int64) []byte
+	// FoldAt returns the last line and the fold level of the fold region
+	// starting at line, or false if none starts there.
+	FoldAt(line int64, all bool) (int64, int, bool)
+	// FoldsOfLevel returns the first and the last line of every fold region
+	// of level, one pair after the other.
+	FoldsOfLevel(level int, all bool) []int64
 }
 
 // Handlers receive the user's actions. They are called on the UI thread and
@@ -249,20 +235,20 @@ func SetSending(sending bool) {
 }
 
 // ShowResponse shows a response, described as JSON as at bridge_show_response
-// in bridge.h. body and prettyBody are the original and the pretty-printed
-// body; prettyBody is empty if the body cannot be pretty-printed. tree
-// provides the response tree, or is nil if the body is no JSON. It must be
-// called on the UI thread.
-func ShowResponse(responseView, body, prettyBody string, tree TreeSource) {
-	var treeHandle C.uintptr_t
-	if tree != nil {
-		treeHandle = C.uintptr_t(cgo.NewHandle(tree))
+// in bridge.h. source provides the displayed text, or is nil if the response
+// has no body. It must be called on the UI thread.
+func ShowResponse(responseView string, source ResponseSource) {
+	var handle C.uintptr_t
+	if source != nil {
+		handle = C.uintptr_t(cgo.NewHandle(source))
 	}
-	C.bridge_show_response(
-		stringData(responseView), C.size_t(len(responseView)),
-		stringData(body), C.size_t(len(body)),
-		stringData(prettyBody), C.size_t(len(prettyBody)),
-		treeHandle)
+	C.bridge_show_response(stringData(responseView), C.size_t(len(responseView)), handle)
+}
+
+// SetResponsePath shows the JSONPath at the cursor of the response view
+// (RSP-027). It must be called on the UI thread.
+func SetResponsePath(path string) {
+	C.bridge_set_response_path(stringData(path), C.size_t(len(path)))
 }
 
 // DecodeText converts data from the named character set to UTF-8. It reports
@@ -423,45 +409,71 @@ func bridgePasswordEntered(handle C.uintptr_t, data *C.char, length C.size_t, ac
 	answered(C.GoStringN(data, C.int(length)), accepted != 0)
 }
 
-// bridgeTreeChildCount returns the number of children of parent in the tree
-// referenced by handle. It is called on the UI thread.
+// bridgeResponseSize returns the length of the displayed text of the
+// response source referenced by handle. It is called on the UI thread.
 //
-//export bridgeTreeChildCount
-func bridgeTreeChildCount(handle C.uintptr_t, parent C.int64_t) C.int64_t {
-	return C.int64_t(treeSource(handle).ChildCount(int64(parent)))
+//export bridgeResponseSize
+func bridgeResponseSize(handle C.uintptr_t, all C.int) C.int64_t {
+	return C.int64_t(responseSource(handle).Size(all != 0))
 }
 
-// bridgeTreeChildren returns children of parent in the tree referenced by
-// handle as JSON array of TreeNode and stores its length in length. Ownership
-// of the returned buffer, allocated with malloc, passes to the bridge, which
+// bridgeResponseLineCount returns the number of lines of the displayed text
+// of the response source referenced by handle. It is called on the UI thread.
+//
+//export bridgeResponseLineCount
+func bridgeResponseLineCount(handle C.uintptr_t, all C.int) C.int64_t {
+	return C.int64_t(responseSource(handle).LineCount(all != 0))
+}
+
+// bridgeResponseRead returns a portion of the displayed text of the response
+// source referenced by handle and stores its length in length. Ownership of
+// the returned buffer, allocated with malloc, passes to the bridge, which
 // must release it with free. It is called on the UI thread.
 //
-//export bridgeTreeChildren
-func bridgeTreeChildren(handle C.uintptr_t, parent, first, count C.int64_t, length *C.size_t) *C.char {
-	children := treeSource(handle).Children(int64(parent), int64(first), int64(count))
-	encoded, err := json.Marshal(children)
-	if err != nil {
-		encoded = []byte("[]")
+//export bridgeResponseRead
+func bridgeResponseRead(handle C.uintptr_t, offset, count C.int64_t, length *C.size_t) *C.char {
+	return allocate(responseSource(handle).Read(int64(offset), int64(count)), length)
+}
+
+// bridgeResponseFoldAt reports whether a fold region starts at line in the
+// response source referenced by handle and stores its last line and its fold
+// level. It is called on the UI thread.
+//
+//export bridgeResponseFoldAt
+func bridgeResponseFoldAt(handle C.uintptr_t, line C.int64_t, all C.int, last *C.int64_t, level *C.int) C.int {
+	end, depth, ok := responseSource(handle).FoldAt(int64(line), all != 0)
+	if !ok {
+		return 0
 	}
-	return allocate(encoded, length)
+	*last, *level = C.int64_t(end), C.int(depth)
+	return 1
 }
 
-// bridgeTreePath returns the display path of node in the tree referenced by
-// handle and stores its length in length. Ownership of the returned buffer,
-// allocated with malloc, passes to the bridge, which must release it with
-// free. It is called on the UI thread.
+// bridgeResponseFoldsOfLevel returns the first and last lines of all fold
+// regions of level in the response source referenced by handle as array of
+// int64 pairs and stores the number of lines in count. Ownership of the
+// returned buffer, allocated with malloc, passes to the bridge, which must
+// release it with free. It is called on the UI thread.
 //
-//export bridgeTreePath
-func bridgeTreePath(handle C.uintptr_t, node C.int64_t, length *C.size_t) *C.char {
-	return allocate([]byte(treeSource(handle).Path(int64(node))), length)
+//export bridgeResponseFoldsOfLevel
+func bridgeResponseFoldsOfLevel(handle C.uintptr_t, level C.int, all C.int, count *C.size_t) *C.int64_t {
+	lines := responseSource(handle).FoldsOfLevel(int(level), all != 0)
+	*count = C.size_t(len(lines))
+	if len(lines) == 0 {
+		return nil
+	}
+	buffer := (*C.int64_t)(C.malloc(C.size_t(len(lines)) * 8))
+	copy(unsafe.Slice((*int64)(unsafe.Pointer(buffer)), len(lines)), lines)
+	return buffer
 }
 
-// bridgeTreeRelease releases the tree referenced by handle. The bridge calls
-// it exactly once for every tree handle passed to bridge_show_response, which
-// transfers ownership of handle back to Go. It is called on the UI thread.
+// bridgeResponseRelease releases the response source referenced by handle.
+// The bridge calls it exactly once for every handle passed to
+// bridge_show_response, which transfers ownership of handle back to Go. It is
+// called on the UI thread.
 //
-//export bridgeTreeRelease
-func bridgeTreeRelease(handle C.uintptr_t) {
+//export bridgeResponseRelease
+func bridgeResponseRelease(handle C.uintptr_t) {
 	cgo.Handle(handle).Delete()
 }
 
@@ -512,6 +524,24 @@ func bytesData(data []byte) *C.char {
 	return (*C.char)(unsafe.Pointer(&data[0]))
 }
 
+// setViewAll enables or disables view all. It must be called on the UI thread.
+func setViewAll(all bool) {
+	C.bridge_response_set_view_all(boolValue(all))
+}
+
+// clickFold clicks the fold marker at line with the left or right mouse
+// button and reports whether a fold region starts there. It must be called
+// on the UI thread.
+func clickFold(line int, right bool) bool {
+	return C.bridge_response_click_fold(C.int(line), boolValue(right)) != 0
+}
+
+// lineVisible reports whether line of the response view is shown. It must be
+// called on the UI thread.
+func lineVisible(line int) bool {
+	return C.bridge_response_line_visible(C.int(line)) != 0
+}
+
 // responseLoading reports whether the response view is still loading a body.
 // It must be called on the UI thread.
 func responseLoading() bool {
@@ -531,8 +561,8 @@ func appearance() ([]uint32, string) {
 	return result, C.GoString(&name[0])
 }
 
-func treeSource(handle C.uintptr_t) TreeSource {
-	return cgo.Handle(handle).Value().(TreeSource)
+func responseSource(handle C.uintptr_t) ResponseSource {
+	return cgo.Handle(handle).Value().(ResponseSource)
 }
 
 // allocate copies data into a buffer allocated with malloc and stores its

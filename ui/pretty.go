@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"encoding/json"
+	"sort"
 	"strings"
 )
 
@@ -32,7 +33,21 @@ func prettyJSON(text string) (string, bool) {
 // unchanged. It reports false if text contains no markup or an unterminated
 // construct.
 func prettyXML(text string) (string, bool) {
+	pretty, _, ok := prettyXMLFolds(text)
+	return pretty, ok
+}
+
+// prettyXMLFolds pretty-prints XML like prettyXML and also returns the fold
+// regions: every element spanning more than one line, sorted by first line.
+func prettyXMLFolds(text string) (string, []foldRegion, bool) {
 	var result strings.Builder
+	var folds []foldRegion
+	var open []int32
+	line := int32(0)
+	write := func(part string) {
+		result.WriteString(part)
+		line += int32(strings.Count(part, "\n"))
+	}
 	depth := 0
 	pending := ""
 	first := true
@@ -49,20 +64,30 @@ func prettyXML(text string) (string, bool) {
 		}
 		end, kind := markupEnd(text, pos)
 		if end < 0 {
-			return "", false
+			return "", nil, false
 		}
 		if kind == markupClose && depth > 0 {
 			depth--
 		}
 		if strings.TrimSpace(pending) == "" {
 			if !first {
-				result.WriteByte('\n')
+				write("\n")
 			}
-			result.WriteString(strings.Repeat(indent, depth))
+			write(strings.Repeat(indent, depth))
 		} else {
-			result.WriteString(pending)
+			write(pending)
 		}
-		result.WriteString(text[pos:end])
+		if kind == markupClose && len(open) > 0 {
+			start := open[len(open)-1]
+			open = open[:len(open)-1]
+			if line > start {
+				folds = append(folds, foldRegion{first: start, last: line, level: int32(len(open))})
+			}
+		}
+		if kind == markupOpen {
+			open = append(open, line)
+		}
+		write(text[pos:end])
 		if kind == markupOpen {
 			depth++
 		}
@@ -71,12 +96,13 @@ func prettyXML(text string) (string, bool) {
 		pos = end
 	}
 	if first {
-		return "", false
+		return "", nil, false
 	}
 	if strings.TrimSpace(pending) != "" {
-		result.WriteString(pending)
+		write(pending)
 	}
-	return result.String(), true
+	sort.Slice(folds, func(left, right int) bool { return folds[left].first < folds[right].first })
+	return result.String(), folds, true
 }
 
 // markupEnd returns the end of the markup construct starting at pos and its

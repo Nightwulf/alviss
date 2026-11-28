@@ -55,8 +55,8 @@ func TestBuildView(test *testing.T) {
 		if view.Metrics.TotalMicros != 1500 || !view.Metrics.Reused || view.Metrics.RequestBodyBytes != 7 {
 			test.Errorf("metrics = %+v", view.Metrics)
 		}
-		if view.Language != languageJSON || view.PrettyBody != "{\n  \"a\": 1\n}" {
-			test.Errorf("language = %q, pretty body = %q", view.Language, view.PrettyBody)
+		if view.Language != languageJSON || view.text.text != "{\n  \"a\": 1\n}" || !view.Paths {
+			test.Errorf("language = %q, displayed text = %q", view.Language, view.text.text)
 		}
 	})
 

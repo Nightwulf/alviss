@@ -34,6 +34,8 @@
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QMimeData>
+#include <QMouseEvent>
+#include <QPaintEvent>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
@@ -51,6 +53,7 @@
 #include <QStringListModel>
 #include <QStyle>
 #include <QStyleHints>
+#include <QStyleOption>
 #include <QStyledItemDelegate>
 #include <QSyntaxHighlighter>
 #include <QTabWidget>
@@ -72,6 +75,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -83,7 +87,7 @@ char *argValues[] = {appName, nullptr};
 
 enum class Language { Text, Json, Xml };
 
-// HighlightColors are the syntax highlighting colors of the raw view.
+// HighlightColors are the syntax highlighting colors of the response view.
 struct HighlightColors {
     QColor key;
     QColor string;
@@ -604,194 +608,394 @@ public:
     }
 };
 
-// JsonTreeModel shows a response tree whose data stays in Go. It asks Go for
-// the children of a node when the view needs them, in batches.
-class JsonTreeModel : public QAbstractItemModel {
+// The response view loads the displayed text from Go in portions, so that
+// the event loop keeps running. The size of the portions adapts to the time
+// inserting takes, so that each portion keeps the UI thread busy for about
+// loadBudget only, also on slow machines. Texts above highlightLimit are not
+// highlighted.
+constexpr qint64 initialChunkSize = 64 * 1024;
+constexpr qint64 minimumChunkSize = 4 * 1024;
+constexpr qint64 maximumChunkSize = 1024 * 1024;
+constexpr qint64 loadBudget = 40;
+constexpr qint64 highlightLimit = 2 * 1024 * 1024;
+
+class ResponseView;
+
+// FoldMargin is the margin of the response view with line numbers and fold
+// markers (RSP-018).
+class FoldMargin : public QWidget {
 public:
-    ~JsonTreeModel() override {
-        clear();
+    explicit FoldMargin(ResponseView *view);
+
+    QSize sizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+
+private:
+    ResponseView *view;
+};
+
+// ResponseView shows the displayed text of a response body, which stays in
+// Go, and folds it by hiding text blocks (RSP-015 to RSP-026). Lines are text
+// blocks, counted from 0.
+class ResponseView : public QPlainTextEdit {
+public:
+    ResponseView() {
+        margin = new FoldMargin(this);
+        setReadOnly(true);
+        setUndoRedoEnabled(false);
+        setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        highlighter = new SyntaxHighlighter(document());
+        // The highlighter belongs to the view, not to a document, because
+        // documents are replaced.
+        highlighter->setParent(this);
+        QObject::connect(this, &QPlainTextEdit::updateRequest, this, [this](const QRect &area, int scrolled) {
+            if (scrolled != 0) {
+                margin->scroll(0, scrolled);
+            } else {
+                margin->update(0, area.y(), margin->width(), area.height());
+            }
+        });
+        updateMarginWidth();
     }
 
-    // setTree shows the tree referenced by treeHandle, which may be 0, and
-    // releases the previous one. Ownership of treeHandle passes to the model.
-    void setTree(uintptr_t treeHandle) {
-        beginResetModel();
-        clear();
-        handle = treeHandle;
-        if (handle != 0) {
-            root.count = bridgeTreeChildCount(handle, -1);
+    ~ResponseView() override {
+        release();
+    }
+
+    // show shows the text of source, which may be 0, all fold regions
+    // expanded (RSP-022). Ownership of source passes to the view, which
+    // releases the previous one.
+    void show(uintptr_t source, Language language) {
+        release();
+        handle = source;
+        highlighter->setLanguage(language);
+        load(false);
+    }
+
+    // load loads the displayed text again, completely if all holds (RSP-024).
+    void load(bool all) {
+        ++generation;
+        viewAll = all;
+        collapsed.clear();
+        foldsReady = false;
+        highlighter->setDocument(nullptr);
+        replaceDocument();
+        position = 0;
+        size = handle != 0 ? bridgeResponseSize(handle, all ? 1 : 0) : 0;
+        // The margin fits the line numbers of the whole text from the start,
+        // so that it never widens while loading, which would lay out the
+        // whole text again.
+        lines = handle != 0 ? bridgeResponseLineCount(handle, all ? 1 : 0) : 1;
+        updateMarginWidth();
+        chunkSize = initialChunkSize;
+        loading = size > 0;
+        highlighter->setDocument(size <= highlightLimit ? document() : nullptr);
+        // Even the first portion is loaded through the event loop, so that
+        // showing a response returns at once.
+        if (loading) {
+            const int current = generation;
+            QTimer::singleShot(0, this, [this, current]() { loadNext(current); });
         }
-        endResetModel();
+        margin->update();
     }
 
-    QString path(const QModelIndex &index) const {
-        if (handle == 0 || !index.isValid()) {
-            return {};
+    bool isLoading() const {
+        return loading;
+    }
+
+    // rehighlight highlights the text again, for example after the colors
+    // changed.
+    void rehighlight() {
+        if (highlighter->document() != nullptr) {
+            highlighter->rehighlight();
         }
-        size_t length = 0;
-        char *data = bridgeTreePath(handle, nodeFor(index)->id, &length);
-        const QString text = QString::fromUtf8(data, static_cast<qsizetype>(length));
-        std::free(data);
-        return text;
     }
 
-    QModelIndex index(int row, int column, const QModelIndex &parent = {}) const override {
-        const Node *parentNode = nodeFor(parent);
-        if (row < 0 || row >= static_cast<int>(parentNode->children.size()) || column < 0 || column > 1) {
-            return {};
-        }
-        return createIndex(row, column, parentNode->children[static_cast<size_t>(row)].get());
-    }
-
-    QModelIndex parent(const QModelIndex &child) const override {
-        if (!child.isValid()) {
-            return {};
-        }
-        const Node *node = nodeFor(child);
-        if (node->parent == &root) {
-            return {};
-        }
-        return createIndex(node->parent->row, 0, node->parent);
-    }
-
-    int rowCount(const QModelIndex &parent = {}) const override {
-        if (parent.column() > 0) {
-            return 0;
-        }
-        return static_cast<int>(nodeFor(parent)->children.size());
-    }
-
-    int columnCount(const QModelIndex & = {}) const override {
-        return 2;
-    }
-
-    bool hasChildren(const QModelIndex &parent = {}) const override {
-        const Node *node = nodeFor(parent);
-        if (node == &root) {
-            return handle != 0 && root.count > 0;
-        }
-        return parent.column() == 0 && node->container && !node->empty;
-    }
-
-    bool canFetchMore(const QModelIndex &parent) const override {
-        if (!hasChildren(parent)) {
+    // foldAt reports whether a fold region starts at line and stores its last
+    // line and fold level. Fold regions are available once loading finished.
+    bool foldAt(int line, int *last, int *level) const {
+        if (!foldsReady || handle == 0) {
             return false;
         }
-        const Node *node = nodeFor(parent);
-        return node->count < 0 || static_cast<qint64>(node->children.size()) < node->count;
+        int64_t end = 0;
+        int depth = 0;
+        if (bridgeResponseFoldAt(handle, line, viewAll ? 1 : 0, &end, &depth) == 0) {
+            return false;
+        }
+        *last = static_cast<int>(end);
+        *level = depth;
+        return true;
     }
 
-    void fetchMore(const QModelIndex &parent) override {
-        if (!canFetchMore(parent)) {
-            return;
-        }
-        Node *node = nodeFor(parent);
-        if (node->count < 0) {
-            node->count = bridgeTreeChildCount(handle, node->id);
-        }
-        const qint64 first = static_cast<qint64>(node->children.size());
-        const qint64 count = qMin<qint64>(batchSize, node->count - first);
-        if (count <= 0) {
-            return;
-        }
-        size_t length = 0;
-        char *data = bridgeTreeChildren(handle, node->id, first, count, &length);
-        const QJsonArray children = QJsonDocument::fromJson(QByteArray(data, static_cast<qsizetype>(length))).array();
-        std::free(data);
-        if (children.isEmpty()) {
-            return;
-        }
-        beginInsertRows(parent, static_cast<int>(first), static_cast<int>(first + children.size() - 1));
-        for (const QJsonValue &value : children) {
-            const QJsonObject entry = value.toObject();
-            auto child = std::make_unique<Node>();
-            child->id = entry[QStringLiteral("id")].toInteger();
-            child->label = entry[QStringLiteral("label")].toString();
-            child->value = entry[QStringLiteral("value")].toString();
-            child->kind = entry[QStringLiteral("kind")].toString();
-            child->container = child->kind == QLatin1String("object") || child->kind == QLatin1String("array");
-            child->empty = entry[QStringLiteral("empty")].toBool();
-            child->parent = node;
-            child->row = static_cast<int>(node->children.size());
-            node->children.push_back(std::move(child));
-        }
-        endInsertRows();
+    bool isCollapsed(int line) const {
+        return collapsed.count(line) > 0;
     }
 
-    QVariant data(const QModelIndex &index, int role) const override {
-        if (!index.isValid() || role != Qt::DisplayRole) {
-            return {};
+    // clickFold handles a click on the fold marker at line: the left button
+    // toggles the fold region (RSP-019), the right button collapses or
+    // expands all fold regions of its level (RSP-020, RSP-021). It reports
+    // false if no fold region starts at line.
+    bool clickFold(int line, bool right) {
+        int last = 0;
+        int level = 0;
+        if (!foldAt(line, &last, &level)) {
+            return false;
         }
-        const Node *node = nodeFor(index);
-        if (index.column() == 0) {
-            return node->label;
+        const bool expand = isCollapsed(line);
+        if (!right) {
+            expand ? expandRegion(line, last) : collapseRegion(line, last);
+            refresh();
+            return true;
         }
-        if (!node->container) {
-            return node->value;
+        size_t count = 0;
+        int64_t *lines = bridgeResponseFoldsOfLevel(handle, level, viewAll ? 1 : 0, &count);
+        for (size_t idx = 0; idx + 1 < count; idx += 2) {
+            const int first = static_cast<int>(lines[idx]);
+            const int end = static_cast<int>(lines[idx + 1]);
+            expand ? expandRegion(first, end) : collapseRegion(first, end);
         }
-        const bool object = node->kind == QLatin1String("object");
-        if (node->empty) {
-            return object ? QStringLiteral("{}") : QStringLiteral("[]");
-        }
-        if (node->count >= 0) {
-            return object ? QCoreApplication::translate("ResponseTree", "{%1}").arg(node->count)
-                          : QCoreApplication::translate("ResponseTree", "[%1]").arg(node->count);
-        }
-        return object ? QStringLiteral("{…}") : QStringLiteral("[…]");
+        std::free(lines);
+        refresh();
+        return true;
     }
 
-    QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
-        if (orientation != Qt::Horizontal || role != Qt::DisplayRole) {
-            return {};
+    int marginWidth() const {
+        int digits = 1;
+        for (qint64 count = qMax<qint64>(1, lines); count >= 10; count /= 10) {
+            ++digits;
         }
-        return section == 0 ? QCoreApplication::translate("ResponseTree", "Name")
-                            : QCoreApplication::translate("ResponseTree", "Value");
+        return 3 * spacing() + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits + markerSize();
+    }
+
+    int spacing() const {
+        return 4;
+    }
+
+    int markerSize() const {
+        return fontMetrics().height();
+    }
+
+    void paintMargin(QPaintEvent *event) {
+        QPainter painter(margin);
+        painter.fillRect(event->rect(), palette().color(QPalette::AlternateBase));
+        painter.setPen(palette().color(QPalette::PlaceholderText));
+        const int numberWidth = margin->width() - 2 * spacing() - markerSize();
+        QTextBlock block = firstVisibleBlock();
+        qreal top = blockBoundingGeometry(block).translated(contentOffset()).top();
+        while (block.isValid() && top <= event->rect().bottom()) {
+            const qreal height = blockBoundingRect(block).height();
+            if (block.isVisible() && top + height >= event->rect().top()) {
+                const int line = block.blockNumber();
+                const int lineTop = static_cast<int>(top);
+                const int lineHeight = fontMetrics().height();
+                painter.drawText(0, lineTop, numberWidth, lineHeight, Qt::AlignRight, QString::number(line + 1));
+                int last = 0;
+                int level = 0;
+                if (foldAt(line, &last, &level)) {
+                    QStyleOption option;
+                    option.initFrom(margin);
+                    option.rect = QRect(numberWidth + spacing(), lineTop, markerSize(), lineHeight);
+                    style()->drawPrimitive(isCollapsed(line) ? QStyle::PE_IndicatorArrowRight : QStyle::PE_IndicatorArrowDown, &option, &painter, margin);
+                }
+            }
+            block = block.next();
+            top += height;
+        }
+    }
+
+    // lineAt returns the line shown at the vertical position y of the
+    // viewport.
+    int lineAt(int y) const {
+        return cursorForPosition(QPoint(0, y)).blockNumber();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QPlainTextEdit::resizeEvent(event);
+        const QRect area = contentsRect();
+        margin->setGeometry(QRect(area.left(), area.top(), marginWidth(), area.height()));
     }
 
 private:
-    struct Node {
-        qint64 id = -1;
-        Node *parent = nullptr;
-        int row = 0;
-        QString label;
-        QString value;
-        QString kind;
-        bool container = false;
-        bool empty = false;
-        // count is the number of children, or -1 while unknown.
-        qint64 count = -1;
-        std::vector<std::unique_ptr<Node>> children;
-    };
-
-    static constexpr qint64 batchSize = 1000;
-
-    Node *nodeFor(const QModelIndex &index) const {
-        return index.isValid() ? static_cast<Node *>(index.internalPointer()) : const_cast<Node *>(&root);
-    }
-
-    void clear() {
-        root.children.clear();
-        root.count = -1;
+    void release() {
+        ++generation;
         if (handle != 0) {
-            bridgeTreeRelease(handle);
+            bridgeResponseRelease(handle);
             handle = 0;
         }
     }
 
-    Node root;
+    // updateMarginWidth widens or narrows the margin when the number of
+    // digits of the line numbers changes, and only then, because changing
+    // the viewport margins lays out the text again.
+    void updateMarginWidth() {
+        const int width = marginWidth();
+        if (width == currentMarginWidth) {
+            return;
+        }
+        currentMarginWidth = width;
+        setViewportMargins(width, 0, 0, 0);
+        const QRect area = contentsRect();
+        margin->setGeometry(QRect(area.left(), area.top(), width, area.height()));
+    }
+
+    void loadNext(int current) {
+        if (current != generation || handle == 0) {
+            return;
+        }
+        QElapsedTimer timer;
+        timer.start();
+        size_t length = 0;
+        char *data = bridgeResponseRead(handle, position, chunkSize, &length);
+        if (length > 0) {
+            QTextCursor cursor(document());
+            cursor.movePosition(QTextCursor::End);
+            cursor.insertText(QString::fromUtf8(data, static_cast<qsizetype>(length)));
+        }
+        std::free(data);
+        position += static_cast<qint64>(length);
+        const qint64 elapsed = timer.elapsed();
+        if (elapsed > loadBudget) {
+            chunkSize = qMax(minimumChunkSize, chunkSize / 2);
+        } else if (elapsed < loadBudget / 4) {
+            chunkSize = qMin(maximumChunkSize, chunkSize * 2);
+        }
+        if (length > 0 && position < size) {
+            QTimer::singleShot(0, this, [this, current]() { loadNext(current); });
+            return;
+        }
+        loading = false;
+        foldsReady = true;
+        margin->update();
+    }
+
+    // replaceDocument shows a new, empty document. A large old document would
+    // block the UI thread while it is cleared or deleted, so it is taken
+    // apart in portions through the event loop instead.
+    void replaceDocument() {
+        QTextDocument *old = document();
+        if (old->characterCount() <= 1) {
+            return;
+        }
+        auto *fresh = new QTextDocument(this);
+        fresh->setDocumentLayout(new QPlainTextDocumentLayout(fresh));
+        fresh->setDefaultFont(old->defaultFont());
+        // The text control deletes a document it owns when it is replaced, so
+        // the view takes the old one over first.
+        old->setParent(this);
+        setDocument(fresh);
+        QTimer::singleShot(0, this, [this, old]() { dispose(old, initialChunkSize); });
+    }
+
+    // dispose removes a portion from the end of a document that is no longer
+    // shown and deletes it once it is small.
+    void dispose(QTextDocument *old, qint64 portion) {
+        const qint64 count = old->characterCount();
+        if (count <= portion) {
+            delete old;
+            return;
+        }
+        QElapsedTimer timer;
+        timer.start();
+        QTextCursor cursor(old);
+        cursor.setPosition(static_cast<int>(count - 1 - portion));
+        cursor.movePosition(QTextCursor::End, QTextCursor::KeepAnchor);
+        cursor.removeSelectedText();
+        const qint64 elapsed = timer.elapsed();
+        if (elapsed > loadBudget) {
+            portion = qMax(minimumChunkSize, portion / 2);
+        } else if (elapsed < loadBudget / 4) {
+            portion = qMin(maximumChunkSize, portion * 2);
+        }
+        QTimer::singleShot(0, this, [this, old, portion]() { dispose(old, portion); });
+    }
+
+    // collapseRegion hides the lines of a fold region after its first.
+    void collapseRegion(int first, int last) {
+        if (!collapsed.insert(first).second) {
+            return;
+        }
+        QTextBlock block = document()->findBlockByNumber(first + 1);
+        for (int line = first + 1; block.isValid() && line <= last; ++line) {
+            block.setVisible(false);
+            block = block.next();
+        }
+    }
+
+    // expandRegion shows the lines of a fold region again, except those of
+    // nested fold regions that stay collapsed.
+    void expandRegion(int first, int last) {
+        if (collapsed.erase(first) == 0) {
+            return;
+        }
+        QTextBlock block = document()->findBlockByNumber(first + 1);
+        for (int line = first + 1; block.isValid() && line <= last;) {
+            block.setVisible(true);
+            int nestedLast = 0;
+            int level = 0;
+            if (isCollapsed(line) && foldAt(line, &nestedLast, &level)) {
+                while (block.isValid() && line < nestedLast) {
+                    block = block.next();
+                    ++line;
+                }
+            }
+            block = block.next();
+            ++line;
+        }
+    }
+
+    // refresh lays out the text again after lines were hidden or shown and
+    // keeps the cursor on a visible line.
+    void refresh() {
+        document()->markContentsDirty(0, document()->characterCount());
+        QTextCursor cursor = textCursor();
+        QTextBlock block = cursor.block();
+        while (block.isValid() && !block.isVisible()) {
+            block = block.previous();
+        }
+        if (block.isValid() && block != cursor.block()) {
+            cursor.setPosition(block.position());
+            setTextCursor(cursor);
+        }
+        viewport()->update();
+        margin->update();
+    }
+
+    FoldMargin *margin = nullptr;
+    int currentMarginWidth = -1;
+    SyntaxHighlighter *highlighter = nullptr;
     uintptr_t handle = 0;
+    bool viewAll = false;
+    bool loading = false;
+    bool foldsReady = false;
+    int generation = 0;
+    qint64 position = 0;
+    qint64 size = 0;
+    // lines is the number of lines of the displayed text.
+    qint64 lines = 1;
+    qint64 chunkSize = initialChunkSize;
+    // collapsed holds the first lines of the collapsed fold regions.
+    std::unordered_set<int> collapsed;
 };
 
-// Bodies are loaded into the raw view in portions of this size, so that the
-// event loop keeps running. Bodies above highlightLimit are not highlighted.
-// The size of the portions adapts to the time inserting takes, so that each
-// portion keeps the UI thread busy for about loadBudget only, also on slow
-// machines.
-constexpr qsizetype initialChunkSize = 64 * 1024;
-constexpr qsizetype minimumChunkSize = 4 * 1024;
-constexpr qsizetype maximumChunkSize = 1024 * 1024;
-constexpr qint64 loadBudget = 40;
-constexpr qsizetype highlightLimit = 2 * 1024 * 1024;
+FoldMargin::FoldMargin(ResponseView *view) : QWidget(view), view(view) {}
+
+QSize FoldMargin::sizeHint() const {
+    return {view->marginWidth(), 0};
+}
+
+void FoldMargin::paintEvent(QPaintEvent *event) {
+    view->paintMargin(event);
+}
+
+void FoldMargin::mousePressEvent(QMouseEvent *event) {
+    if (event->button() == Qt::LeftButton || event->button() == Qt::RightButton) {
+        view->clickFold(view->lineAt(static_cast<int>(event->position().y())), event->button() == Qt::RightButton);
+    }
+}
 
 struct Actions {
     QAction *newWorkspace = nullptr;
@@ -885,29 +1089,19 @@ struct Views {
     QLabel *duration = nullptr;
     QLabel *size = nullptr;
     QLabel *notice = nullptr;
-    QTabWidget *bodyTabs = nullptr;
-    QCheckBox *pretty = nullptr;
-    QPlainTextEdit *responseBody = nullptr;
-    SyntaxHighlighter *highlighter = nullptr;
-    QTreeView *tree = nullptr;
-    JsonTreeModel *treeModel = nullptr;
-    QLineEdit *path = nullptr;
+    // viewAll shows the complete body; it is shown only for a body longer
+    // than the displayed beginning (RSP-023 to RSP-025).
+    QCheckBox *viewAll = nullptr;
+    ResponseView *responseView = nullptr;
+    // responsePath shows the JSONPath at the cursor where paths is set
+    // (RSP-027); pathTimer delays asking Go while the cursor moves.
+    QLineEdit *responsePath = nullptr;
+    QTimer *pathTimer = nullptr;
+    bool paths = false;
     QTableWidget *responseHeaders = nullptr;
     QTableWidget *metrics = nullptr;
     QPlainTextEdit *effectiveRequest = nullptr;
-    QByteArray originalBody;
-    QByteArray prettyBody;
-    // The body being loaded into the raw view. loadGeneration changes
-    // whenever loading starts, which stops pending portions of older loads.
-    QByteArray loadingData;
-    qsizetype loadPosition = 0;
-    qsizetype chunkSize = initialChunkSize;
-    int loadGeneration = 0;
-    bool loading = false;
 };
-
-constexpr int rawTab = 0;
-constexpr int treeTab = 1;
 
 constexpr int requestPage = 0;
 constexpr int apiPage = 1;
@@ -942,8 +1136,8 @@ void applyAppearance() {
     } else {
         QApplication::setPalette(QApplication::style()->standardPalette());
     }
-    if (views.highlighter != nullptr) {
-        views.highlighter->rehighlight();
+    if (views.responseView != nullptr) {
+        views.responseView->rehighlight();
     }
     TemplateEdit::rehighlightAll();
     if (mainWindow != nullptr) {
@@ -2098,114 +2292,6 @@ QTableWidget *createReadOnlyTable(const QStringList &labels) {
     return table;
 }
 
-void loadNextChunk(int generation) {
-    if (generation != views.loadGeneration) {
-        return;
-    }
-    QElapsedTimer timer;
-    timer.start();
-    const QByteArray &data = views.loadingData;
-    qsizetype end = qMin(views.loadPosition + views.chunkSize, data.size());
-    while (end < data.size() && (static_cast<unsigned char>(data[end]) & 0xC0) == 0x80) {
-        --end;
-    }
-    QTextCursor cursor(views.responseBody->document());
-    cursor.movePosition(QTextCursor::End);
-    cursor.insertText(QString::fromUtf8(data.constData() + views.loadPosition, end - views.loadPosition));
-    views.loadPosition = end;
-    const qint64 elapsed = timer.elapsed();
-    if (elapsed > loadBudget) {
-        views.chunkSize = qMax(minimumChunkSize, views.chunkSize / 2);
-    } else if (elapsed < loadBudget / 4) {
-        views.chunkSize = qMin(maximumChunkSize, views.chunkSize * 2);
-    }
-    if (views.loadPosition < data.size()) {
-        QTimer::singleShot(0, views.responseBody, [generation]() { loadNextChunk(generation); });
-        return;
-    }
-    views.loading = false;
-    views.loadingData.clear();
-}
-
-void showBody() {
-    const bool pretty = views.pretty->isChecked() && !views.prettyBody.isEmpty();
-    ++views.loadGeneration;
-    views.responseBody->clear();
-    views.loadingData = pretty ? views.prettyBody : views.originalBody;
-    views.loadPosition = 0;
-    views.highlighter->setDocument(views.loadingData.size() <= highlightLimit ? views.responseBody->document() : nullptr);
-    views.loading = !views.loadingData.isEmpty();
-    views.chunkSize = initialChunkSize;
-    // Even the first portion is loaded through the event loop, so that
-    // showing a response returns at once.
-    if (views.loading) {
-        const int generation = views.loadGeneration;
-        QTimer::singleShot(0, views.responseBody, [generation]() { loadNextChunk(generation); });
-    }
-}
-
-void expandToLevel(int level) {
-    views.tree->collapseAll();
-    std::function<void(const QModelIndex &, int)> expand = [&](const QModelIndex &parent, int depth) {
-        while (views.treeModel->canFetchMore(parent)) {
-            views.treeModel->fetchMore(parent);
-        }
-        if (depth > level) {
-            return;
-        }
-        for (int row = 0; row < views.treeModel->rowCount(parent); ++row) {
-            const QModelIndex child = views.treeModel->index(row, 0, parent);
-            if (views.treeModel->hasChildren(child)) {
-                expand(child, depth + 1);
-                views.tree->expand(child);
-            }
-        }
-    };
-    expand(QModelIndex(), 1);
-}
-
-QWidget *createTreeView() {
-    auto *container = new QWidget();
-    auto *layout = new QVBoxLayout(container);
-    auto *collapseAll = new QPushButton(QCoreApplication::translate("ResponseTree", "Collapse all"));
-    auto *levelOne = new QPushButton(QCoreApplication::translate("ResponseTree", "Level 1"));
-    auto *levelTwo = new QPushButton(QCoreApplication::translate("ResponseTree", "Level 2"));
-    auto *expandAll = new QPushButton(QCoreApplication::translate("ResponseTree", "Expand all"));
-    // Two rows of buttons keep the column narrow.
-    auto *outer = new QHBoxLayout();
-    outer->addWidget(collapseAll);
-    outer->addWidget(expandAll);
-    outer->addStretch();
-    auto *levels = new QHBoxLayout();
-    levels->addWidget(levelOne);
-    levels->addWidget(levelTwo);
-    levels->addStretch();
-    layout->addLayout(outer);
-    layout->addLayout(levels);
-
-    views.treeModel = new JsonTreeModel();
-    views.tree = new QTreeView();
-    views.tree->setUniformRowHeights(true);
-    views.tree->setModel(views.treeModel);
-    views.treeModel->setParent(views.tree);
-    views.tree->header()->setSectionResizeMode(0, QHeaderView::Interactive);
-    views.tree->header()->setStretchLastSection(true);
-    layout->addWidget(views.tree);
-
-    views.path = new QLineEdit();
-    views.path->setReadOnly(true);
-    views.path->setPlaceholderText(QCoreApplication::translate("ResponseTree", "Select a node to see its path"));
-    layout->addWidget(views.path);
-
-    QObject::connect(collapseAll, &QPushButton::clicked, views.tree, []() { views.tree->collapseAll(); });
-    QObject::connect(levelOne, &QPushButton::clicked, views.tree, []() { expandToLevel(1); });
-    QObject::connect(levelTwo, &QPushButton::clicked, views.tree, []() { expandToLevel(2); });
-    QObject::connect(expandAll, &QPushButton::clicked, views.tree, []() { expandToLevel(INT_MAX); });
-    QObject::connect(views.tree->selectionModel(), &QItemSelectionModel::currentChanged, views.tree,
-                     [](const QModelIndex &current) { views.path->setText(views.treeModel->path(current)); });
-    return container;
-}
-
 QWidget *createResponseView() {
     auto *view = new QWidget();
     auto *layout = new QVBoxLayout(view);
@@ -2224,25 +2310,32 @@ QWidget *createResponseView() {
     layout->addWidget(views.notice);
 
     auto *tabs = new QTabWidget();
-    auto *rawTabWidget = new QWidget();
-    auto *rawLayout = new QVBoxLayout(rawTabWidget);
-    views.pretty = new QCheckBox(QCoreApplication::translate("ResponseView", "Pretty-print"));
-    views.pretty->setChecked(true);
-    views.pretty->setEnabled(false);
-    views.responseBody = new QPlainTextEdit();
-    views.responseBody->setReadOnly(true);
-    views.responseBody->setUndoRedoEnabled(false);
-    views.responseBody->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    views.highlighter = new SyntaxHighlighter(views.responseBody->document());
-    rawLayout->addWidget(views.pretty);
-    rawLayout->addWidget(views.responseBody);
-    QObject::connect(views.pretty, &QCheckBox::toggled, view, showBody);
-
-    views.bodyTabs = new QTabWidget();
-    views.bodyTabs->addTab(rawTabWidget, QCoreApplication::translate("ResponseView", "Raw"));
-    views.bodyTabs->addTab(createTreeView(), QCoreApplication::translate("ResponseView", "Tree"));
-    views.bodyTabs->setTabEnabled(treeTab, false);
-    auto *bodyTab = views.bodyTabs;
+    auto *bodyTab = new QWidget();
+    auto *bodyLayout = new QVBoxLayout(bodyTab);
+    views.viewAll = new QCheckBox(QCoreApplication::translate("ResponseView", "View all"));
+    views.viewAll->setToolTip(QCoreApplication::translate("ResponseView", "The body is long, so only its beginning is shown. Show the complete body."));
+    views.viewAll->hide();
+    views.responseView = new ResponseView();
+    views.responsePath = new QLineEdit();
+    views.responsePath->setReadOnly(true);
+    views.responsePath->setPlaceholderText(QCoreApplication::translate("ResponseView", "Place the cursor on a value to see its JSONPath"));
+    views.responsePath->hide();
+    bodyLayout->addWidget(views.viewAll);
+    bodyLayout->addWidget(views.responseView, 1);
+    bodyLayout->addWidget(views.responsePath);
+    views.pathTimer = new QTimer(view);
+    views.pathTimer->setSingleShot(true);
+    views.pathTimer->setInterval(150);
+    QObject::connect(views.viewAll, &QCheckBox::toggled, view, [](bool all) { views.responseView->load(all); });
+    QObject::connect(views.responseView, &QPlainTextEdit::cursorPositionChanged, view, []() {
+        if (views.paths) {
+            views.pathTimer->start();
+        }
+    });
+    QObject::connect(views.pathTimer, &QTimer::timeout, view, []() {
+        const QTextCursor cursor = views.responseView->textCursor();
+        sendCommand({{"command", "response_path"}, {"line", cursor.blockNumber()}, {"column", cursor.positionInBlock()}});
+    });
 
     views.responseHeaders = createReadOnlyTable({
         QCoreApplication::translate("ResponseView", "Name"),
@@ -2730,10 +2823,7 @@ void bridge_set_sending(int sending) {
     }
 }
 
-void bridge_show_response(const char *view, size_t view_length,
-                          const char *body, size_t body_length,
-                          const char *pretty_body, size_t pretty_body_length,
-                          uintptr_t tree_handle) {
+void bridge_show_response(const char *view, size_t view_length, uintptr_t source) {
     const QJsonObject response = QJsonDocument::fromJson(QByteArray(view, static_cast<qsizetype>(view_length))).object();
     const QString state = response[QStringLiteral("state")].toString();
     const QJsonObject metrics = response[QStringLiteral("metrics")].toObject();
@@ -2757,22 +2847,18 @@ void bridge_show_response(const char *view, size_t view_length,
     views.notice->setText(notice);
     views.notice->setVisible(!notice.isEmpty());
 
-    // The old body is removed before the language changes, so that it is not
-    // highlighted again.
-    ++views.loadGeneration;
-    views.responseBody->clear();
-    views.originalBody = QByteArray(body, static_cast<qsizetype>(body_length));
-    views.prettyBody = QByteArray(pretty_body, static_cast<qsizetype>(pretty_body_length));
-    views.pretty->setEnabled(!views.prettyBody.isEmpty());
-    views.highlighter->setLanguage(languageFromName(response[QStringLiteral("language")].toString()));
-    showBody();
-
-    views.treeModel->setTree(tree_handle);
-    views.path->clear();
-    views.bodyTabs->setTabEnabled(treeTab, tree_handle != 0);
-    if (tree_handle == 0) {
-        views.bodyTabs->setCurrentIndex(rawTab);
+    // A new response is shown with view all disabled (RSP-025) and all fold
+    // regions expanded (RSP-022).
+    {
+        const QSignalBlocker blocker(views.viewAll);
+        views.viewAll->setChecked(false);
     }
+    views.viewAll->setVisible(response[QStringLiteral("truncated")].toBool());
+    views.paths = response[QStringLiteral("paths")].toBool();
+    views.pathTimer->stop();
+    views.responsePath->clear();
+    views.responsePath->setVisible(views.paths);
+    views.responseView->show(source, languageFromName(response[QStringLiteral("language")].toString()));
 
     QList<QStringList> headerRows;
     for (const QJsonValue &header : response[QStringLiteral("headers")].toArray()) {
@@ -3057,7 +3143,24 @@ void bridge_appearance(unsigned int *colors, int count, char *style_name, size_t
 }
 
 int bridge_response_loading(void) {
-    return views.loading;
+    return views.responseView->isLoading();
+}
+
+void bridge_set_response_path(const char *path, size_t length) {
+    views.responsePath->setText(QString::fromUtf8(path, static_cast<qsizetype>(length)));
+}
+
+void bridge_response_set_view_all(int all) {
+    views.viewAll->setChecked(all != 0);
+}
+
+int bridge_response_click_fold(int line, int right) {
+    return views.responseView->clickFold(line, right != 0);
+}
+
+int bridge_response_line_visible(int line) {
+    const QTextBlock block = views.responseView->document()->findBlockByNumber(line);
+    return block.isValid() && block.isVisible();
 }
 
 char *bridge_decode_text(const char *charset, const char *data, size_t length, size_t *result_length) {
