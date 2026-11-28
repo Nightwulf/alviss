@@ -525,37 +525,7 @@ Order of work: T-12, T-13, T-14, T-16, T-17, T-52, T-18.
   - A lifetime taken from a response field is honored.
   - Sensitive values are masked wherever they are displayed.
 
-### T-34 Resolver
-
-- **Milestone:** M6 – Extractions & chaining
-- **Labels:** `area/ext`, `type/feature`
-- **Requirements:** EXT-009, EXT-010, EXT-011, EXT-012, EXT-013, EXT-014, EXT-015, EXT-016, EXT-017, EXT-018
-- **Depends on:** T-21, T-33
-- **Description:** Create package `resolve`: dependency graph, cycle detection, execution of producing requests at most once per send operation, auto-execution rules with confirmation, abort on failure, the cache per environment and resolution context, and its invalidation.
-- **Acceptance criteria:**
-  - In a diamond-shaped dependency, the shared producing request runs once.
-  - A cycle is reported with all participating requests.
-  - Values cached for one environment are never used in another.
-
-### T-35 Selection of multiple matches
-
-- **Milestone:** M6 – Extractions & chaining
-- **Labels:** `area/ext`, `type/feature`
-- **Requirements:** EXT-021, EXT-022, EXT-023
-- **Depends on:** T-34
-- **Description:** When an extraction yields several nodes during a send operation, pause the operation, show the matches, continue with the selected value and cache it.
-- **Acceptance criteria:**
-  - Cancelling the selection aborts the send operation without side effects on the cache.
-
-### T-36 Retry on 401 and chain display
-
-- **Milestone:** M6 – Extractions & chaining
-- **Labels:** `area/ext`, `type/feature`
-- **Requirements:** EXT-019, EXT-020
-- **Depends on:** T-31, T-34
-- **Description:** Implement retry on 401 for extractions and the display of the automatically executed requests of each send operation.
-- **Acceptance criteria:**
-  - The display lists every automatically executed request with status and duration.
+Chaining (T-34, T-35, T-36) is deferred; see `TODO.md`.
 
 ---
 

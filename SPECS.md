@@ -143,21 +143,21 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **EXT-006** Where an extraction yields a JSON string, the client shall use its content; otherwise the client shall use the compact JSON serialization of the node.
 - **EXT-007** Where an extraction is marked as sensitive, the client shall treat its value according to SEC-012 and SEC-013.
 - **EXT-008** Where an extraction defines a lifetime, either fixed or taken from a response field, the client shall consider the cached value expired when that lifetime has elapsed.
-- **EXT-009** The client shall cache extracted values separately per environment and per *resolution context*.
-- **EXT-010** When a template references an extraction without a valid cached value, the client shall execute the *producing request* first.
-- **EXT-011** The client shall execute each producing request at most once per *send operation*.
-- **EXT-012** Before executing a request, the client shall determine all transitive *dependencies*. If the dependencies contain a cycle, then the client shall refuse to send the request and display the cycle.
-- **EXT-013** The client shall treat a producing request as *auto-executable* if its method is GET, HEAD or OPTIONS or if the user has marked it as auto-executable.
-- **EXT-014** Where a producing request is not auto-executable, the client shall require confirmation before executing it automatically.
-- **EXT-015** If a producing request fails with a transport error, a status outside 2xx or a failed extraction, then the client shall abort the send operation and display the failing request and its response.
-- **EXT-016** When the user sends a request directly, the client shall update the cached values of its extractions from the response.
-- **EXT-017** When the user saves a modified producing request, the client shall discard the cached values of its extractions.
-- **EXT-018** When the user invalidates a request's cache, the client shall discard the cached values of its extractions.
-- **EXT-019** Where retry on 401 is enabled for an extraction, when a request referencing it receives status 401, the client shall discard the cached value, execute the producing request again and repeat the request once.
-- **EXT-020** The client shall display for each send operation the automatically executed requests with their status and duration.
-- **EXT-021** If a JSONPath expression yields more than one node during a send operation, then the client shall pause the send operation, display the matches and use the match the user selects.
-- **EXT-022** When the user cancels the selection, the client shall abort the send operation.
-- **EXT-023** The client shall cache a selected value like any other extracted value.
+- **EXT-009** *(withdrawn, deferred to `TODO.md`)* The client shall cache extracted values separately per environment and per *resolution context*.
+- **EXT-010** *(withdrawn, deferred to `TODO.md`)* When a template references an extraction without a valid cached value, the client shall execute the *producing request* first.
+- **EXT-011** *(withdrawn, deferred to `TODO.md`)* The client shall execute each producing request at most once per *send operation*.
+- **EXT-012** *(withdrawn, deferred to `TODO.md`)* Before executing a request, the client shall determine all transitive *dependencies*. If the dependencies contain a cycle, then the client shall refuse to send the request and display the cycle.
+- **EXT-013** *(withdrawn, deferred to `TODO.md`)* The client shall treat a producing request as *auto-executable* if its method is GET, HEAD or OPTIONS or if the user has marked it as auto-executable.
+- **EXT-014** *(withdrawn, deferred to `TODO.md`)* Where a producing request is not auto-executable, the client shall require confirmation before executing it automatically.
+- **EXT-015** *(withdrawn, deferred to `TODO.md`)* If a producing request fails with a transport error, a status outside 2xx or a failed extraction, then the client shall abort the send operation and display the failing request and its response.
+- **EXT-016** *(withdrawn, deferred to `TODO.md`)* When the user sends a request directly, the client shall update the cached values of its extractions from the response.
+- **EXT-017** *(withdrawn, deferred to `TODO.md`)* When the user saves a modified producing request, the client shall discard the cached values of its extractions.
+- **EXT-018** *(withdrawn, deferred to `TODO.md`)* When the user invalidates a request's cache, the client shall discard the cached values of its extractions.
+- **EXT-019** *(withdrawn, deferred to `TODO.md`)* Where retry on 401 is enabled for an extraction, when a request referencing it receives status 401, the client shall discard the cached value, execute the producing request again and repeat the request once.
+- **EXT-020** *(withdrawn, deferred to `TODO.md`)* The client shall display for each send operation the automatically executed requests with their status and duration.
+- **EXT-021** *(withdrawn, deferred to `TODO.md`)* If a JSONPath expression yields more than one node during a send operation, then the client shall pause the send operation, display the matches and use the match the user selects.
+- **EXT-022** *(withdrawn, deferred to `TODO.md`)* When the user cancels the selection, the client shall abort the send operation.
+- **EXT-023** *(withdrawn, deferred to `TODO.md`)* The client shall cache a selected value like any other extracted value.
 
 ### 2.8 HTTP – Request execution
 
