@@ -19,7 +19,7 @@ Alviss runs as a single process. A Go core contains all logic: data model, persi
 | `transport` | `net/http` clients per API and environment, `httptrace` metrics, cookie jars, TLS, proxy |
 | `secret` | Secret store interface and the backends Secret Service, Keychain and vault |
 | `dbus` | Minimal D-Bus client covering only what the Secret Service backend needs |
-| `importer` | Insomnia v4 and Bruno JSON importers |
+| `importer` | Importers for Insomnia v4 JSON, Bruno OpenCollection YAML (single file and ZIP) and OpenAPI 3.0/3.1 |
 | `state` | State file and retained responses |
 | `i18n` | Translation function |
 | `ui` | Go-side presenters that drive the views through the bridge |
@@ -74,6 +74,8 @@ Directories holding retained responses are created with mode `0700`, files with 
 - Go 1.27 and Qt 6.
 - A C++ compiler supporting C++17 and `pkg-config` are required. The `bridge` package locates Qt through `#cgo pkg-config: Qt6Widgets`.
 - `go build` in the repository root builds the application. A `Makefile` exists only for packaging.
+- The version is set with `-ldflags "-X main.version=$(git describe --tags)"` (PLAT-015). Builds without this flag report `dev`.
+- Dependencies besides the Go standard library and `golang.org/x`: `go.yaml.in/yaml/v3` for the YAML-based import formats, approved by the maintainer.
 
 ## 8. Testing
 
@@ -88,7 +90,7 @@ A Gitea Actions workflow under `.gitea/workflows/` runs on every push on the run
 
 ## 10. Packaging
 
-- **Linux:** a PKGBUILD for Arch Linux and a `.deb` package.
+- **Linux:** a PKGBUILD for Arch Linux and a `.deb` package, both with desktop file and icon. The PKGBUILD clones the repository and derives `pkgver` from `git describe --tags`. The `.deb` is built by a script run manually in an Ubuntu 26.04 system; automated builds may follow later.
 - **macOS:** an application bundle with the bundle identifier `org.nightwulf.alviss`, distributed through a Homebrew formula that builds from source.
 
 ## 11. User interface layout
@@ -107,12 +109,13 @@ The application uses the configured widget style and never forces a specific Qt 
 
 | Menu | Entries |
 |---|---|
-| File | New workspace, Open workspace, Save, Close workspace, Quit |
+| File | New workspace, Open workspace, Save, Close workspace, Import (Insomnia…, Bruno…, OpenAPI…), Quit |
 | Edit | Undo, Redo, Cut, Copy, Paste, Find, Find next, Find previous, Preferences |
 | Workspace | New API, New group, New request, Rename, Duplicate, Delete |
 | Request | Send, Cancel, Save response body |
+| Help | About Alviss, About Qt |
 
-The context menu of the workspace tree offers New API, New group, New request, Rename, Duplicate and Delete, depending on the selected element. The context menu of the response view offers Copy and Select all, and from M7 Create extraction. All commands have platform-conventional keyboard shortcuts (PLAT-007). Menu entries for environments, secrets, import and export are added in the milestones that introduce these functions. Folding is operated with the mouse on the fold markers: left click toggles one fold region, right click collapses or expands all fold regions of the same fold level (RSP-019 to RSP-021).
+The context menu of the workspace tree offers New API, New group, New request, Rename, Duplicate and Delete, depending on the selected element. The context menu of the response view offers Copy and Select all, and with M6 Create extraction. All commands have platform-conventional keyboard shortcuts (PLAT-007). On macOS, About Alviss and Preferences appear in the application menu. Menu entries for environments, secrets and export are added in the milestones that introduce these functions. Folding is operated with the mouse on the fold markers: left click toggles one fold region, right click collapses or expands all fold regions of the same fold level (RSP-019 to RSP-021).
 
 ### 11.2 Manual verification
 

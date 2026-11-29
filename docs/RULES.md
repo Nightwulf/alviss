@@ -38,7 +38,7 @@ Rules for everyone working on Alviss, human or agent.
 - Errors are compared with `errors.Is`, never with `==`.
 
 **Dependencies**
-- Only the Go standard library and `golang.org/x/…` are used. Any other dependency requires the maintainer's explicit approval.
+- Only the Go standard library and `golang.org/x/…` are used. Any other dependency requires the maintainer's explicit approval. Approved so far: `go.yaml.in/yaml/v3`.
 
 **Checks**
 - `gofmt` and `go vet` report nothing, and `go test ./...` passes.
