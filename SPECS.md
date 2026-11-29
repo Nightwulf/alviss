@@ -197,6 +197,8 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **MET-008** The client shall persist *retained responses* outside the workspace file in a per-user directory that only the user can read.
 - **MET-009** Where a request defines a sensitive extraction, the client shall retain its last response in memory only.
 - **MET-010** When the user deletes a request, the client shall delete its retained response.
+- **MET-011** When the user selects a request that has a retained response, the client shall display the retained response.
+- **MET-012** While the client displays a retained response, the client shall display the date and time the response was received.
 
 ### 2.10 RSP – Response view
 
@@ -250,10 +252,21 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **XCH-003** When the user imports a file, the client shall display a preview of the elements to be imported.
 - **XCH-004** If an imported element has the same identifier as an existing element, then the client shall let the user choose between replacing the existing element and importing a copy with new identifiers.
 - **XCH-005** If an imported API has the same name as an existing API, then the client shall require the user to rename one of them.
-- **XCH-006** The client shall import Insomnia v4 JSON exports, mapping workspaces to APIs, folders to groups, and base and sub environments to base environment and environments.
-- **XCH-007** The client shall import Bruno JSON collection exports, mapping collections to APIs, folders to groups, and environments to environments.
+- **XCH-006** *(withdrawn, replaced by XCH-010)* The client shall import Insomnia v4 JSON exports, mapping workspaces to APIs, folders to groups, and base and sub environments to base environment and environments.
+- **XCH-007** *(withdrawn, replaced by XCH-011 and XCH-012)* The client shall import Bruno JSON collection exports, mapping collections to APIs, folders to groups, and environments to environments.
 - **XCH-008** When importing a foreign format, the client shall convert template expressions where an equivalent exists and report every element it could not convert.
 - **XCH-009** When importing a foreign format, the client shall let the user mark imported variables as secrets and store their values in the secret store.
+- **XCH-010** The client shall import Insomnia JSON exports in export formats 3 and 4, mapping workspaces to APIs, folders to groups, and base and sub environments to base environment and environments.
+- **XCH-011** The client shall import Bruno collection exports in the OpenCollection YAML format, both as a single YAML file and as a ZIP archive, mapping collections to APIs, folders to groups, and environments to environments.
+- **XCH-012** If a Bruno ZIP archive contains a collection in the `.bru` format, then the client shall refuse the import and report that the format is not supported.
+- **XCH-013** The client shall create an API with its requests from an OpenAPI 3.0 or 3.1 document in JSON or YAML.
+- **XCH-014** When creating an API from an OpenAPI document, the client shall create one environment with the base URL for every entry of `servers`, replacing server variables with their default values.
+- **XCH-015** When creating an API from an OpenAPI document, the client shall create one group per tag and one request per operation, placing an operation with several tags in the group of its first tag and an operation without tag directly in the API.
+- **XCH-016** When creating a request from an OpenAPI operation, the client shall declare an API variable for every path parameter and reference it in the request path.
+- **XCH-017** When creating a request from an OpenAPI operation, the client shall add every query and header parameter as a disabled entry, with its example or default value as value.
+- **XCH-018** When creating a request from an OpenAPI operation with a request body, the client shall use the example of its first media type as body.
+- **XCH-019** When creating an API from an OpenAPI document, the client shall convert the security schemes HTTP Bearer, HTTP Basic, API key in header or query, and OAuth 2.0 client credentials into authentication configurations, and report every other security scheme as not converted.
+- **XCH-020** If an OpenAPI document contains a reference to another document or is a Swagger 2.0 document, then the client shall refuse the import and report the reason.
 
 ### 2.13 PRIV – Privacy
 
@@ -273,6 +286,11 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **PLAT-008** The client shall use a dark color scheme for its entire user interface by default, while keeping the configured widget style.
 - **PLAT-009** The client shall offer the appearance settings light, dark and system, and apply a change without restart.
 - **PLAT-010** Where the appearance is set to system, the client shall follow the light or dark color scheme of the system.
+- **PLAT-011** When the client starts, the client shall display a splash screen with the Alviss image until the main window is ready, for at least 1.5 seconds.
+- **PLAT-012** When the user clicks the splash screen, the client shall close it.
+- **PLAT-013** Where the splash screen is disabled in the preferences, the client shall start without it.
+- **PLAT-014** When the user invokes *About Alviss*, the client shall display the Alviss image, the name, the version, the license GPL-3.0-only and a link to the repository.
+- **PLAT-015** The client shall report as its version the output of `git describe --tags` for the commit it was built from.
 
 ---
 

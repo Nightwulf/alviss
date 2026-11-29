@@ -61,8 +61,9 @@ These apply to every ticket in addition to its own criteria:
 | M5.5 – Foldable response view | After this milestone you can read every JSON or XML response pretty-printed in a single response view and fold it: a left click on a fold marker collapses or expands one fold region, a right click collapses or expands all fold regions of the same level. Bodies above 10 MiB show their beginning, and *view all* shows them completely. The cursor position shows its JSONPath. |
 | M6 – Extractions & chaining | Values from responses feed other requests automatically. |
 | M7 – Response view & search | Configurable size limit, binary bodies, JSONPath evaluator, search. |
-| M8 – HTTP completeness & persistence | TLS options, proxy, redirects, cookies, retained responses, logging. |
-| M9 – Import & export | Export, import, Insomnia and Bruno importers. |
+| M7.5 – Ready for daily work | After this milestone you can install Alviss as a Debian or Arch package, see the last response of every request when you select it, also after a restart, import your collections from Insomnia, Bruno and OpenAPI, and see the splash screen and the About dialog. |
+| M8 – HTTP completeness & persistence | TLS options, proxy, redirects, cookies, logging. |
+| M9 – Import & export | Export. |
 | M10 – Platform integration & packaging | Native look, packages for Linux and macOS. |
 
 ---
@@ -565,6 +566,91 @@ Chaining (T-34, T-35, T-36) is deferred; see `TODO.md`.
 
 ---
 
+## M7.5 – Ready for daily work
+
+Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone the maintainer tags version v1.0.0.
+
+### T-59 Debian and Arch packages
+
+- **Milestone:** M7.5 – Ready for daily work
+- **Labels:** `area/build`, `area/plat`, `type/feature`
+- **Requirements:** PLAT-015
+- **Depends on:** —
+- **Description:** Set the version from `git describe --tags` at build time (ARCHITECTURE §7). Create a desktop file and install the existing icon `media/alviss.png`. Create a PKGBUILD for Arch Linux that clones the repository and derives `pkgver` from `git describe --tags`. Create a script that builds a `.deb` for Ubuntu 26.04 on amd64 when run manually in an Ubuntu 26.04 system with Go 1.27 and the Qt 6 development packages installed; the package depends on the Qt 6 runtime packages of Ubuntu. Both live under `packaging/`. Only amd64 is built; the full platform matrix stays in T-50.
+- **Acceptance criteria:**
+  - Both packages install, start and uninstall cleanly; Alviss appears in the application menu with its icon.
+  - The version shown by the client matches `git describe --tags` of the built commit.
+
+### T-43 Retained responses
+
+- **Milestone:** M7.5 – Ready for daily work
+- **Labels:** `area/met`, `type/feature`
+- **Requirements:** MET-007, MET-008, MET-010, MET-011, MET-012 (MET-009 follows with the extractions in M6)
+- **Depends on:** T-16, T-18
+- **Description:** Retain the last response of every request with metrics and effective request, persist it in the state directory with restrictive permissions, and delete retained responses of deleted requests. When a request is selected, show its retained response together with the date and time it was received.
+- **Acceptance criteria:**
+  - Retained responses survive a restart.
+  - Manual verification: send a request, select another request, select the first one again and see its last response; restart Alviss, select it and see the response with its date and time of receipt.
+  - Files are created with mode `0600` in directories with mode `0700`.
+
+### T-46 Import preview and conflicts
+
+- **Milestone:** M7.5 – Ready for daily work
+- **Labels:** `area/xch`, `type/feature`
+- **Requirements:** XCH-003, XCH-004, XCH-005
+- **Depends on:** T-13
+- **Description:** Preview imported elements and resolve conflicts of identifiers and API names as specified.
+- **Acceptance criteria:**
+  - Importing a copy assigns new identifiers and rewrites all references among the imported elements.
+
+### T-47 Insomnia importer
+
+- **Milestone:** M7.5 – Ready for daily work
+- **Labels:** `area/xch`, `type/feature`
+- **Requirements:** XCH-008, XCH-009, XCH-010
+- **Depends on:** T-25, T-46
+- **Description:** Import Insomnia JSON exports in export formats 3 and 4 (Insomnia up to the last fully open source versions) with the specified mapping, convert template expressions, report unconvertible elements and let the user mark variables as secrets.
+- **Acceptance criteria:**
+  - Test fixtures cover folders, sub environments and unconvertible elements.
+  - Manual verification: import an export of the maintainer's Insomnia 5 installation and send an imported request.
+
+### T-57 Splash screen and About
+
+- **Milestone:** M7.5 – Ready for daily work
+- **Labels:** `area/plat`, `type/feature`
+- **Requirements:** PLAT-011, PLAT-012, PLAT-013, PLAT-014
+- **Depends on:** T-55, T-59
+- **Description:** Show a splash screen with `media/splash.png` (1024 × 1024 px, shown at 512 × 512 logical pixels, transparent corners) at start until the main window is ready, for at least 1.5 seconds; a click closes it. Add a setting to the preferences dialog that disables it (default enabled). Add the menu Help with About Alviss and About Qt (on macOS, About Alviss goes to the application menu). The About dialog shows `media/about.png` (256 × 256 px, shown at 128 × 128 logical pixels), the name, the version, the license GPL-3.0-only and a link to https://github.com/nightwulf/alviss. Both images are embedded with `go:embed` and provided by the maintainer.
+- **Acceptance criteria:**
+  - The splash screen closes on click and never stays after the main window is ready and 1.5 seconds have passed.
+  - With the setting disabled, Alviss starts without splash screen.
+
+### T-48 Bruno importer
+
+- **Milestone:** M7.5 – Ready for daily work
+- **Labels:** `area/xch`, `type/feature`
+- **Requirements:** XCH-008, XCH-009, XCH-011, XCH-012
+- **Depends on:** T-25, T-46
+- **Description:** Import Bruno collection exports in the OpenCollection YAML format, as single YAML file and as ZIP archive, using `go.yaml.in/yaml/v3`, with the specified mapping, convert template expressions, report unconvertible elements such as scripts and let the user mark variables as secrets.
+- **Acceptance criteria:**
+  - Test fixtures cover folders, environments and scripts, as single file and as ZIP archive.
+  - A ZIP archive with a `.bru` collection is refused with a message.
+  - Manual verification: import a collection exported from a current Bruno version and send an imported request.
+
+### T-58 OpenAPI import
+
+- **Milestone:** M7.5 – Ready for daily work
+- **Labels:** `area/xch`, `type/feature`
+- **Requirements:** XCH-008, XCH-009, XCH-013, XCH-014, XCH-015, XCH-016, XCH-017, XCH-018, XCH-019, XCH-020
+- **Depends on:** T-46
+- **Description:** Create an API with groups, requests, environments and authentication configurations from an OpenAPI 3.0 or 3.1 document in JSON or YAML, using `go.yaml.in/yaml/v3`. References are resolved only within the document. The creation is one-time; there is no later synchronization.
+- **Acceptance criteria:**
+  - Test fixtures cover tags, operations without tag, path, query and header parameters, request body examples, servers with variables and every supported security scheme.
+  - A Swagger 2.0 document and a document with an external reference are refused with a message.
+  - Manual verification: import the OpenAPI document of a real API, select the generated environment and send a generated request.
+
+---
+
 ## M8 – HTTP completeness & persistence
 
 ### T-40 TLS options
@@ -597,17 +683,6 @@ Chaining (T-34, T-35, T-36) is deferred; see `TODO.md`.
 - **Acceptance criteria:**
   - Cookies of one environment are never sent in another.
 
-### T-43 Retained responses
-
-- **Milestone:** M8 – HTTP completeness & persistence
-- **Labels:** `area/met`, `type/feature`
-- **Requirements:** MET-007, MET-008, MET-009, MET-010
-- **Depends on:** T-16, T-18, T-33
-- **Description:** Retain the last response of every request with metrics and effective request, persist it in the state directory with restrictive permissions, keep responses of requests with sensitive extractions in memory only, and delete retained responses of deleted requests.
-- **Acceptance criteria:**
-  - Retained responses survive a restart, except those of requests with sensitive extractions.
-  - Files are created with mode `0600` in directories with mode `0700`.
-
 ### T-44 Logging and network policy
 
 - **Milestone:** M8 – HTTP completeness & persistence
@@ -633,36 +708,6 @@ Chaining (T-34, T-35, T-36) is deferred; see `TODO.md`.
 - **Acceptance criteria:**
   - An exported group can be imported into an empty workspace and its requests can be sent.
 
-### T-46 Import preview and conflicts
-
-- **Milestone:** M9 – Import & export
-- **Labels:** `area/xch`, `type/feature`
-- **Requirements:** XCH-003, XCH-004, XCH-005
-- **Depends on:** T-45
-- **Description:** Preview imported elements and resolve conflicts of identifiers and API names as specified.
-- **Acceptance criteria:**
-  - Importing a copy assigns new identifiers and rewrites all references among the imported elements.
-
-### T-47 Insomnia importer
-
-- **Milestone:** M9 – Import & export
-- **Labels:** `area/xch`, `type/feature`
-- **Requirements:** XCH-006, XCH-008, XCH-009
-- **Depends on:** T-25, T-46
-- **Description:** Import Insomnia v4 JSON exports with the specified mapping, convert template expressions, report unconvertible elements and let the user mark variables as secrets.
-- **Acceptance criteria:**
-  - Test fixtures cover folders, sub environments and unconvertible elements.
-
-### T-48 Bruno importer
-
-- **Milestone:** M9 – Import & export
-- **Labels:** `area/xch`, `type/feature`
-- **Requirements:** XCH-007, XCH-008, XCH-009
-- **Depends on:** T-25, T-46
-- **Description:** Import Bruno JSON collection exports with the specified mapping, convert template expressions, report unconvertible elements such as scripts and let the user mark variables as secrets.
-- **Acceptance criteria:**
-  - Test fixtures cover folders, environments and scripts.
-
 ---
 
 ## M10 – Platform integration & packaging
@@ -682,8 +727,8 @@ Chaining (T-34, T-35, T-36) is deferred; see `TODO.md`.
 - **Milestone:** M10 – Platform integration & packaging
 - **Labels:** `area/build`, `area/plat`, `type/feature`
 - **Requirements:** PLAT-001, PLAT-002
-- **Depends on:** T-49
-- **Description:** Create a PKGBUILD for Arch Linux and a `.deb` package, with desktop file and icon. Verify the client on KDE Plasma and GNOME, Wayland and X11, and on x86-64, arm64 and riscv64.
+- **Depends on:** T-49, T-59
+- **Description:** Extend the packages of T-59 to arm64 and riscv64. Verify the client on KDE Plasma and GNOME, Wayland and X11, and on x86-64, arm64 and riscv64.
 - **Acceptance criteria:**
   - Both packages install, start and uninstall cleanly.
 

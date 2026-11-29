@@ -24,7 +24,7 @@ These are planned for a later version. They are not part of the current specific
 - **Multi-step request chains**, such as region search → hotel search → offers → availability check → booking.
 - **OAuth 2.0 flows with redirect**, in particular authorization code with PKCE.
 - **HTTP/2.**
-- **Import from OpenAPI and curl.**
+- **Import from curl.**
 - **Built-in template functions**, such as relative dates, UUIDs and timestamps.
 - **GraphQL body type.**
 - **Request and response history.** Version 1 retains only the last response per request.

@@ -4,7 +4,7 @@ Topics deferred for later. Each entry is turned into requirements in `SPECS.md` 
 
 ## Chaining
 
-Deferred from M6. Requests are executed automatically as dependencies, so that templates can use values extracted from the responses of other requests. Extractions themselves (EXT-001 to EXT-008, T-33) and the JSONPath evaluator (T-32) stay in M6.
+Deferred from M6. Requests are executed automatically as dependencies, so that templates can use values extracted from the responses of other requests. Extractions themselves (EXT-001 to EXT-008, T-33) and creating them from the response view (T-38) stay in M6; the JSONPath evaluator (T-32) was moved to M7 and is done.
 
 ### Requirements
 

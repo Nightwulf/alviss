@@ -47,7 +47,7 @@ Terms used in `SPECS.md` and the documents under `docs/`.
 - **Modified** – The state of an element whose working values differ from its saved values.
 - **Structural change** – Creating, deleting, renaming, moving, duplicating or reordering an element.
 - **Effective request** – The request as actually transmitted, after template resolution and including headers added by the client.
-- **Retained response** – The last response of a request, kept together with its metrics and effective request.
+- **Retained response** – The last response of a request, kept together with its metrics, its effective request and the time it was received.
 - **Response view** – The single textual view of a response body. JSON and XML bodies are pretty-printed, highlighted and divided into fold regions.
 - **Fold region** – A JSON object or array, or an XML element, that spans more than one line of the response view and can be collapsed to its first line.
 - **Fold level** – The nesting depth of a fold region. The outermost fold region has level 0, each nested fold region has the level of its enclosing region plus one.
