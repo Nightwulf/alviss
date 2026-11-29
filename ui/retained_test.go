@@ -197,6 +197,9 @@ func TestRetainedResponseFailures(t *testing.T) {
 		presenter, screen, _ := newOpenPresenter(t)
 		presenter.responses = nil
 		id := addRequest(t, presenter, "request")
+		// The empty view is shown before sending; a response arriving first
+		// would discard it.
+		pump(t, screen, func() bool { return len(screen.views) > 0 })
 		presenter.Send(editorJSON("GET", server.URL+"/", ""))
 		pump(t, screen, func() bool { return len(screen.responses) > 0 })
 		screen.answer = true

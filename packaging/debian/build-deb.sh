@@ -1,24 +1,21 @@
 #!/bin/sh
 # Builds a .deb of Alviss for Ubuntu 26.04 on amd64. Run it in an Ubuntu
-# 26.04 system with Go 1.27, git, a C++ compiler, pkg-config, qt6-base-dev and
+# 26.04 system with Go 1.27, a C++ compiler, pkg-config, qt6-base-dev and
 # dpkg-dev installed. The package is written to the parent directory of the
-# repository. MAINTAINER sets the Maintainer field.
+# repository. VERSION, the only argument, is the version of the package and
+# of the application, such as 1.0.0. MAINTAINER sets the Maintainer field.
 set -eu
+
+if [ $# -ne 1 ]; then
+    echo "usage: $0 VERSION" >&2
+    exit 2
+fi
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# The version is the output of git describe --tags (PLAT-015), or of git
-# describe --tags --all where no tag is reachable.
-version=$(cd "$root" && (git describe --tags 2>/dev/null || git describe --tags --all))
-# Debian versions consist of digits, letters and . + ~ and start with a digit:
-# v1.0.0-3-gabc123 becomes 1.0.0+3.gabc123.
-debversion=$(printf '%s' "$version" | sed -e 's/^v//' -e 's/-\([0-9][0-9]*\)-g/+\1.g/' -e 's/[^A-Za-z0-9.+~]/./g')
-case "$debversion" in
-[0-9]*) ;;
-*) debversion="0~$debversion" ;;
-esac
+version=$1
 
 stage="$work/stage"
 (cd "$root" && go build -trimpath -ldflags "-X main.version=$version" -o "$work/alviss" .)
@@ -35,7 +32,7 @@ depends=$(cd "$work/shlibs" && dpkg-shlibdeps -O -e "$stage/usr/bin/alviss" | se
 mkdir -p "$stage/DEBIAN"
 cat > "$stage/DEBIAN/control" <<CONTROL
 Package: alviss
-Version: $debversion
+Version: $version
 Section: devel
 Priority: optional
 Architecture: amd64
@@ -48,6 +45,6 @@ Description: Native desktop client for REST and RESTful APIs
  templates, secrets and authentication, and shows the responses.
 CONTROL
 
-output="$(dirname "$root")/alviss_${debversion}_amd64.deb"
+output="$(dirname "$root")/alviss_${version}_amd64.deb"
 dpkg-deb --build --root-owner-group "$stage" "$output"
 echo "$output"
