@@ -9,7 +9,9 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-version=$(make -s -C "$root/packaging" version)
+# The version is the output of git describe --tags (PLAT-015), or of git
+# describe --tags --all where no tag is reachable.
+version=$(cd "$root" && (git describe --tags 2>/dev/null || git describe --tags --all))
 # Debian versions consist of digits, letters and . + ~ and start with a digit:
 # v1.0.0-3-gabc123 becomes 1.0.0+3.gabc123.
 debversion=$(printf '%s' "$version" | sed -e 's/^v//' -e 's/-\([0-9][0-9]*\)-g/+\1.g/' -e 's/[^A-Za-z0-9.+~]/./g')
@@ -19,8 +21,10 @@ case "$debversion" in
 esac
 
 stage="$work/stage"
-make -C "$root/packaging" build BUILDDIR="$work/build"
-make -C "$root/packaging" install BUILDDIR="$work/build" DESTDIR="$stage" PREFIX=/usr
+(cd "$root" && go build -trimpath -ldflags "-X main.version=$version" -o "$work/alviss" .)
+install -Dm755 "$work/alviss" "$stage/usr/bin/alviss"
+install -Dm644 "$root/packaging/alviss.desktop" "$stage/usr/share/applications/alviss.desktop"
+install -Dm644 "$root/media/alviss.png" "$stage/usr/share/icons/hicolor/512x512/apps/alviss.png"
 
 # dpkg-shlibdeps derives the runtime dependencies, such as the Qt 6 packages,
 # from the libraries the binary links against.

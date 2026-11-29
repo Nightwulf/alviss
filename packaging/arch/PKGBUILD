@@ -8,15 +8,21 @@ arch=('x86_64')
 url='https://github.com/nightwulf/alviss'
 license=('GPL-3.0-only')
 depends=('qt6-base')
-makedepends=('gcc' 'git' 'go' 'make' 'pkgconf')
+makedepends=('gcc' 'git' 'go' 'pkgconf')
 source=('git+https://github.com/nightwulf/alviss.git')
 sha256sums=('SKIP')
 
-# pkgver is derived from git describe --tags, or git describe --tags --all
-# where no tag is reachable; characters pacman does not allow become dots.
+# version is the output of git describe --tags (PLAT-015), or of git describe
+# --tags --all where no tag is reachable.
+version() {
+  git describe --tags 2>/dev/null || git describe --tags --all
+}
+
+# pkgver is the version without the leading v; characters pacman does not
+# allow become dots.
 pkgver() {
   cd "$srcdir/alviss"
-  make -s -C packaging version | sed -e 's/^v//' -e 's/[^A-Za-z0-9._+]/./g'
+  version | sed -e 's/^v//' -e 's/[^A-Za-z0-9._+]/./g'
 }
 
 prepare() {
@@ -33,10 +39,12 @@ build() {
   export CGO_CXXFLAGS="$CXXFLAGS"
   export CGO_LDFLAGS="$LDFLAGS"
   export GOFLAGS='-buildmode=pie -mod=readonly -modcacherw'
-  make -C packaging build BUILDDIR="$srcdir/build"
+  go build -trimpath -ldflags "-X main.version=$(version)" -o "$srcdir/build/alviss" .
 }
 
 package() {
   cd "$srcdir/alviss"
-  make -C packaging install BUILDDIR="$srcdir/build" DESTDIR="$pkgdir" PREFIX=/usr
+  install -Dm755 "$srcdir/build/alviss" "$pkgdir/usr/bin/alviss"
+  install -Dm644 packaging/alviss.desktop "$pkgdir/usr/share/applications/alviss.desktop"
+  install -Dm644 media/alviss.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/alviss.png"
 }

@@ -73,7 +73,7 @@ Retained responses live in `responses/<workspace ULID>/` of the state directory:
 
 - Go 1.27 and Qt 6.
 - A C++ compiler supporting C++17 and `pkg-config` are required. The `bridge` package locates Qt through `#cgo pkg-config: Qt6Widgets`.
-- `go build` in the repository root builds the application. A `Makefile` exists only for packaging.
+- `go build` in the repository root builds the application.
 - The version is set with `-ldflags "-X main.version=$(git describe --tags)"` (PLAT-015). Builds without this flag report `dev`.
 - Dependencies besides the Go standard library and `golang.org/x`: `go.yaml.in/yaml/v3` for the YAML-based import formats, approved by the maintainer.
 
