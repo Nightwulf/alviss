@@ -19,7 +19,7 @@ Alviss runs as a single process. A Go core contains all logic: data model, persi
 | `transport` | `net/http` clients per API and environment, `httptrace` metrics, cookie jars, TLS, proxy |
 | `secret` | Secret store interface and the backends Secret Service, Keychain and vault |
 | `dbus` | Minimal D-Bus client covering only what the Secret Service backend needs |
-| `importer` | Importers for Insomnia JSON (export formats 3 and 4), Bruno OpenCollection YAML (single file and ZIP) and OpenAPI 3.0/3.1 |
+| `importer` | Importers for Insomnia v4 JSON, Bruno OpenCollection YAML (single file and ZIP) and OpenAPI 3.0/3.1 |
 | `state` | State file and retained responses |
 | `i18n` | Translation function |
 | `ui` | Go-side presenters that drive the views through the bridge |

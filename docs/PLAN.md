@@ -609,10 +609,10 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 - **Labels:** `area/xch`, `type/feature`
 - **Requirements:** XCH-008, XCH-009, XCH-010
 - **Depends on:** T-25, T-46
-- **Description:** Import Insomnia JSON exports in export formats 3 and 4 (Insomnia up to the last fully open source versions) with the specified mapping, convert template expressions, report unconvertible elements and let the user mark variables as secrets.
+- **Description:** Import Insomnia v4 JSON exports, as written by Insomnia 2023.5.8, with the specified mapping, convert template expressions, report unconvertible elements and let the user mark variables as secrets.
 - **Acceptance criteria:**
   - Test fixtures cover folders, sub environments and unconvertible elements.
-  - Manual verification: import an export of the maintainer's Insomnia 5 installation and send an imported request.
+  - Manual verification: import a v4 JSON export of the maintainer's Insomnia 2023.5.8 installation and send an imported request.
 
 ### T-57 Splash screen and About
 

@@ -256,7 +256,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **XCH-007** *(withdrawn, replaced by XCH-011 and XCH-012)* The client shall import Bruno JSON collection exports, mapping collections to APIs, folders to groups, and environments to environments.
 - **XCH-008** When importing a foreign format, the client shall convert template expressions where an equivalent exists and report every element it could not convert.
 - **XCH-009** When importing a foreign format, the client shall let the user mark imported variables as secrets and store their values in the secret store.
-- **XCH-010** The client shall import Insomnia JSON exports in export formats 3 and 4, mapping workspaces to APIs, folders to groups, and base and sub environments to base environment and environments.
+- **XCH-010** The client shall import Insomnia v4 JSON exports, mapping workspaces to APIs, folders to groups, and base and sub environments to base environment and environments.
 - **XCH-011** The client shall import Bruno collection exports in the OpenCollection YAML format, both as a single YAML file and as a ZIP archive, mapping collections to APIs, folders to groups, and environments to environments.
 - **XCH-012** If a Bruno ZIP archive contains a collection in the `.bru` format, then the client shall refuse the import and report that the format is not supported.
 - **XCH-013** The client shall create an API with its requests from an OpenAPI 3.0 or 3.1 document in JSON or YAML.
