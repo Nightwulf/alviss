@@ -233,6 +233,13 @@ func ShowImportPreview(preview string) {
 	C.bridge_show_import_preview(stringData(preview), C.size_t(len(preview)))
 }
 
+// AskNewWorkspace asks for the file of a new workspace for an import,
+// proposing the file name proposed, as described at bridge_ask_new_workspace
+// in bridge.h (XCH-026). It must be called on the UI thread.
+func AskNewWorkspace(proposed string) {
+	C.bridge_ask_new_workspace(stringData(proposed), C.size_t(len(proposed)))
+}
+
 // ShowPreferences shows the preferences dialog with the settings, given as
 // JSON as described at bridge_show_preferences in bridge.h. It must be called
 // on the UI thread.

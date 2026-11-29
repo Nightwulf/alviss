@@ -67,7 +67,8 @@ func OpenAPI(data []byte, secrets Secrets) (*Result, error) {
 		return nil, err
 	}
 	info := asObject(root.get("info"))
-	conversion := &openAPIImport{build: build, api: build.addAPI(text(info.get("title"))), root: root, groups: map[string]*model.Group{}}
+	build.result.Name = text(info.get("title"))
+	conversion := &openAPIImport{build: build, api: build.addAPI(build.result.Name), root: root, groups: map[string]*model.Group{}}
 	conversion.servers()
 	conversion.tags()
 	conversion.securityDefault()

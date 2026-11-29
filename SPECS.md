@@ -256,7 +256,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **XCH-007** *(withdrawn, replaced by XCH-011 and XCH-012)* The client shall import Bruno JSON collection exports, mapping collections to APIs, folders to groups, and environments to environments.
 - **XCH-008** When importing a foreign format, the client shall convert template expressions where an equivalent exists and report every element it could not convert.
 - **XCH-009** When importing a foreign format, the client shall let the user mark imported variables as secrets and store their values in the secret store.
-- **XCH-010** The client shall import Insomnia v4 JSON exports, mapping workspaces to APIs, folders to groups, and base and sub environments to base environment and environments.
+- **XCH-010** *(withdrawn, replaced by XCH-021 to XCH-025)* The client shall import Insomnia v4 JSON exports, mapping workspaces to APIs, folders to groups, and base and sub environments to base environment and environments.
 - **XCH-011** The client shall import Bruno collection exports in the OpenCollection YAML format, both as a single YAML file and as a ZIP archive, mapping collections to APIs, folders to groups, and environments to environments.
 - **XCH-012** If a Bruno ZIP archive contains a collection in the `.bru` format, then the client shall refuse the import and report that the format is not supported.
 - **XCH-013** The client shall create an API with its requests from an OpenAPI 3.0 or 3.1 document in JSON or YAML.
@@ -267,6 +267,13 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **XCH-018** When creating a request from an OpenAPI operation with a request body, the client shall use the example of its first media type as body.
 - **XCH-019** When creating an API from an OpenAPI document, the client shall convert the security schemes HTTP Bearer, HTTP Basic, API key in header or query, and OAuth 2.0 client credentials into authentication configurations, and report every other security scheme as not converted.
 - **XCH-020** If an OpenAPI document contains a reference to another document or is a Swagger 2.0 document, then the client shall refuse the import and report the reason.
+- **XCH-021** The client shall import Insomnia v4 JSON exports, mapping the Insomnia workspace to the workspace, every top-level folder to an API, deeper folders to groups, and requests outside any folder to an additional API named after the Insomnia workspace.
+- **XCH-022** When importing an Insomnia workspace, the client shall copy its base environment and sub environments into the base environment and environments of every created API, and add the environment variables of a top-level folder to the base environment of its API, where they take precedence over copied variables of the same name.
+- **XCH-023** Where all request URLs of a created API begin with the same Insomnia variable, the client shall use the value of that variable in each environment as the base URL of that environment and the remainder of each URL as the request path.
+- **XCH-024** Where all request URLs of a created API are literal and share scheme, host and port, the client shall use them as the base URL of the base environment and the remainder of each URL as the request path.
+- **XCH-025** Where neither XCH-023 nor XCH-024 applies to a created API, the client shall keep each complete URL as the request path and report the API as having no base URL.
+- **XCH-026** When the user invokes the import of an Insomnia export or an OpenAPI document while no workspace is open, the client shall create a new workspace as with *New workspace*, proposing the name of the Insomnia workspace or the title of the OpenAPI document, and import into it.
+- **XCH-027** When the user invokes the import of an Insomnia export or an OpenAPI document while a workspace is open, the client shall add the created APIs to that workspace.
 
 ### 2.13 PRIV – Privacy
 

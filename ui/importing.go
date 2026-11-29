@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"strings"
 
 	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/importer"
@@ -71,11 +72,20 @@ type importedSecret struct {
 	Name string `json:"name"`
 }
 
+// newWorkspaceFormats are the formats that can be imported while no
+// workspace is open (XCH-026).
+var newWorkspaceFormats = map[string]bool{"insomnia": true, "openapi": true}
+
+// unsafeFileName matches the characters that are replaced in a proposed file
+// name.
+const unsafeFileName = "/\\:*?\"<>|"
+
 // startImport reads and converts the file at path of the format in a
-// goroutine and shows the preview.
+// goroutine and shows the preview. Without open workspace, only the formats
+// of newWorkspaceFormats are imported.
 func (presenter *Presenter) startImport(format, path string) {
 	convert := importers[format]
-	if convert == nil || path == "" || !presenter.writable() {
+	if convert == nil || path == "" || (presenter.workspace == nil && !newWorkspaceFormats[format]) || !presenter.importable() {
 		return
 	}
 	go func() {
@@ -94,9 +104,16 @@ func (presenter *Presenter) startImport(format, path string) {
 	}()
 }
 
+// importable reports whether an import is possible: into a new workspace
+// while none is open (XCH-026), else into the open workspace if it is
+// writable (XCH-027).
+func (presenter *Presenter) importable() bool {
+	return presenter.workspace == nil || presenter.writable()
+}
+
 // previewImport shows the result of an import for confirmation (XCH-003).
 func (presenter *Presenter) previewImport(job *importJob) {
-	if !presenter.writable() {
+	if !presenter.importable() {
 		return
 	}
 	presenter.pendingImport = job
@@ -127,8 +144,10 @@ func (presenter *Presenter) importPreview() importPreview {
 // used by an API of the workspace or used by another pending API (XCH-005).
 func (presenter *Presenter) importConflicts() []bool {
 	taken := map[string]int{}
-	for _, api := range presenter.workspace.APIs {
-		taken[api.Name] += 2
+	if presenter.workspace != nil {
+		for _, api := range presenter.workspace.APIs {
+			taken[api.Name] += 2
+		}
 	}
 	for _, api := range presenter.pendingImport.result.APIs {
 		taken[api.Name]++
@@ -154,7 +173,9 @@ func (presenter *Presenter) acceptImport(encoded json.RawMessage) {
 		presenter.finishImport(job, job.result, answer.Names)
 		return
 	}
-	if presenter.store == nil {
+	// Without open workspace, the secret store is known once the new
+	// workspace exists; storeImportedSecrets reports its absence.
+	if presenter.store == nil && presenter.workspace != nil {
 		presenter.screen.ShowMessage(i18n.Tr(textNoSecretStore))
 		return
 	}
@@ -180,7 +201,8 @@ func (presenter *Presenter) acceptImport(encoded json.RawMessage) {
 }
 
 // finishImport adds the APIs of result with names to the workspace and
-// stores the secret values, unless a name conflicts.
+// stores the secret values, unless a name conflicts. Without open workspace,
+// the user is asked for the file of a new workspace first (XCH-026).
 func (presenter *Presenter) finishImport(job *importJob, result *importer.Result, names []string) {
 	job.result = result
 	for idx, api := range result.APIs {
@@ -193,6 +215,27 @@ func (presenter *Presenter) finishImport(job *importJob, result *importer.Result
 			return
 		}
 	}
+	if presenter.workspace == nil {
+		presenter.screen.AskNewWorkspace(proposedFileName(result.Name))
+		return
+	}
+	presenter.insertImport(result)
+}
+
+// importIntoNewWorkspace creates a new workspace at path as with New
+// workspace and adds the pending import to it (XCH-026).
+func (presenter *Presenter) importIntoNewWorkspace(path string) {
+	job := presenter.pendingImport
+	if job == nil || path == "" || presenter.workspace != nil {
+		return
+	}
+	presenter.newWorkspace(path)
+	presenter.insertImport(job.result)
+}
+
+// insertImport adds the APIs of result to the workspace and stores the
+// secret values.
+func (presenter *Presenter) insertImport(result *importer.Result) {
 	presenter.pendingImport = nil
 	presenter.structural(func() (model.ULID, error) {
 		for _, api := range result.APIs {
@@ -209,7 +252,11 @@ func (presenter *Presenter) finishImport(job *importJob, result *importer.Result
 // storeImportedSecrets stores the values of imported secrets in a goroutine.
 func (presenter *Presenter) storeImportedSecrets(values []importer.SecretValue) {
 	store := presenter.store
-	if store == nil || len(values) == 0 {
+	if len(values) == 0 {
+		return
+	}
+	if store == nil {
+		presenter.screen.ShowMessage(i18n.Tr("No secret store is available, so the imported secret values were not stored."))
 		return
 	}
 	type entry struct {
@@ -237,6 +284,22 @@ func (presenter *Presenter) storeImportedSecrets(values []importer.SecretValue) 
 			})
 		}
 	}()
+}
+
+// proposedFileName returns the file name proposed for a new workspace named
+// name: characters not allowed in file names become dashes, and an empty
+// name becomes Unnamed.
+func proposedFileName(name string) string {
+	name = strings.Map(func(char rune) rune {
+		if char < ' ' || strings.ContainsRune(unsafeFileName, char) {
+			return '-'
+		}
+		return char
+	}, strings.TrimSpace(name))
+	if name == "" {
+		name = i18n.Tr("Unnamed")
+	}
+	return name + ".json"
 }
 
 // cancelImport discards the pending import.

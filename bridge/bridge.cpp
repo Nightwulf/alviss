@@ -1151,6 +1151,7 @@ struct Actions {
     QAction *save = nullptr;
     QAction *closeWorkspace = nullptr;
     QMenu *import = nullptr;
+    QAction *importBruno = nullptr;
     QAction *quit = nullptr;
     QAction *newAPI = nullptr;
     QAction *newGroup = nullptr;
@@ -1357,7 +1358,10 @@ void updateActions() {
     const bool hasAPI = views.workspaceModel->rowCount() > 0;
     actions.save->setEnabled(writable);
     actions.closeWorkspace->setEnabled(views.workspaceOpen);
-    actions.import->setEnabled(writable);
+    // Insomnia and OpenAPI are also imported into a new workspace while none
+    // is open (XCH-026); Bruno only into an open one.
+    actions.import->setEnabled(writable || !views.workspaceOpen);
+    actions.importBruno->setEnabled(writable);
     actions.newAPI->setEnabled(writable);
     actions.newGroup->setEnabled(writable && hasAPI);
     actions.newRequest->setEnabled(writable && hasAPI);
@@ -3030,7 +3034,7 @@ void createMenus(QMainWindow *window) {
     addAction(actions.import, QCoreApplication::translate("Menu", "&Insomnia…"), {}, [importFrom]() {
         importFrom(QStringLiteral("insomnia"), QCoreApplication::translate("Menu", "Insomnia v4 exports (*.json);;All files (*)"));
     });
-    addAction(actions.import, QCoreApplication::translate("Menu", "&Bruno…"), {}, [importFrom]() {
+    actions.importBruno = addAction(actions.import, QCoreApplication::translate("Menu", "&Bruno…"), {}, [importFrom]() {
         importFrom(QStringLiteral("bruno"), QCoreApplication::translate("Menu", "Bruno collections (*.yml *.yaml *.zip);;All files (*)"));
     });
     addAction(actions.import, QCoreApplication::translate("Menu", "&OpenAPI…"), {}, [importFrom]() {
@@ -3218,6 +3222,21 @@ QTreeWidgetItem *addImportedNames(QTreeWidgetItem *parent, const QString &title,
         (new QTreeWidgetItem(node))->setText(0, name.toString());
     }
     return node;
+}
+
+void bridge_ask_new_workspace(const char *name, size_t length) {
+    auto *dialog = new QFileDialog(mainWindow, QCoreApplication::translate("Menu", "New workspace"), QString(),
+                                   QCoreApplication::translate("Menu", "Workspace files (*.json)"));
+    dialog->setOptions(fileDialogOptions);
+    dialog->setAcceptMode(QFileDialog::AcceptSave);
+    dialog->setDefaultSuffix(QStringLiteral("json"));
+    dialog->selectFile(QString::fromUtf8(name, static_cast<qsizetype>(length)));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    QObject::connect(dialog, &QFileDialog::fileSelected, dialog, [](const QString &path) {
+        sendCommand({{"command", "import_workspace"}, {"path", path}});
+    });
+    QObject::connect(dialog, &QFileDialog::rejected, dialog, []() { sendCommand({{"command", "import_cancel"}}); });
+    dialog->open();
 }
 
 void bridge_show_import_preview(const char *data, size_t length) {

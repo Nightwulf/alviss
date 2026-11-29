@@ -20,26 +20,36 @@ func TestInsomnia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shop := result.APIs[0]
+	shop := apiNamed(t, result, "Shop")
+	orders := apiNamed(t, result, "Orders")
 	refs := displayForm(shop)
 
-	t.Run("XCH-010/workspaces become APIs, names made unique", func(t *testing.T) {
+	t.Run("XCH-021/top-level folders become APIs, followed by an API for the requests outside folders, names made unique", func(t *testing.T) {
 		var names []string
 		for _, api := range result.APIs {
 			names = append(names, api.Name)
 		}
-		if !reflect.DeepEqual(names, []string{"Shop", "Billing", "Shop 2"}) {
+		want := []string{"Orders", "Plain", "Partners", "Hosts", "Odd", "Broken", "Glued", "Undefined", "Empty", "Shop", "Billing", "Billing 2"}
+		if !reflect.DeepEqual(names, want) {
 			t.Errorf("APIs = %v", names)
 		}
 	})
 
-	t.Run("XCH-010/the base environment and its sub environments become the environments", func(t *testing.T) {
-		var environments []string
-		for _, environment := range shop.Environments {
-			environments = append(environments, environment.Name)
+	t.Run("XCH-026/the name of the first Insomnia workspace is proposed", func(t *testing.T) {
+		if result.Name != "Shop" {
+			t.Errorf("Name = %q", result.Name)
 		}
-		if !reflect.DeepEqual(environments, []string{"Staging", "Production", "Staging 2"}) {
-			t.Errorf("environments = %v", environments)
+	})
+
+	t.Run("XCH-022/every API receives the base environment and the sub environments", func(t *testing.T) {
+		for _, api := range result.APIs {
+			var environments []string
+			for _, environment := range api.Environments {
+				environments = append(environments, environment.Name)
+			}
+			if api.Name != "Billing" && api.Name != "Billing 2" && !reflect.DeepEqual(environments, []string{"Staging", "Production", "Staging 2"}) {
+				t.Errorf("%s: environments = %v", api.Name, environments)
+			}
 		}
 		var variables []string
 		for _, variable := range shop.Variables {
@@ -49,53 +59,126 @@ func TestInsomnia(t *testing.T) {
 		if !reflect.DeepEqual(variables, want) {
 			t.Errorf("variables = %v", variables)
 		}
-		values := map[string]string{}
-		for _, value := range shop.BaseEnvironment.Values.Saved().Values {
-			values[value.Variable.Name] = value.Value
-		}
+		values := savedValues(shop.BaseEnvironment)
 		if values["base_url"] != "https://shop.example.org" || values["auth.user"] != "flat" || values["count"] != "3" {
 			t.Errorf("base values = %v", values)
 		}
-		staging := shop.Environments[0].Values.Saved().Values
-		if len(staging) != 2 || staging[0].Value != "https://staging.example.org" {
+		if staging := savedValues(shop.Environments[0]); len(staging) != 2 || staging["base_url"] != "https://staging.example.org" {
 			t.Errorf("staging values = %v", staging)
 		}
 	})
 
-	t.Run("XCH-010/folders become groups in their order, with their authentication", func(t *testing.T) {
+	t.Run("XCH-022/folder variables go into the base environment and replace copied variables of the same name", func(t *testing.T) {
+		if values := savedValues(orders.BaseEnvironment); values["folder_var"] != "x" || values["base_url"] != "https://shop.example.org" {
+			t.Errorf("orders base values = %v", values)
+		}
+		partners := apiNamed(t, result, "Partners")
+		if values := savedValues(partners.BaseEnvironment); values["base_url"] != "https://{{ _.partner_host }}" || values["partner_host"] != "partners.example.org" {
+			t.Errorf("partners base values = %v", values)
+		}
+		if staging := savedValues(partners.Environments[0]); len(staging) != 1 || staging["only_staging"] != "yes" {
+			t.Errorf("partners staging values = %v", staging)
+		}
+		if production := savedValues(partners.Environments[1]); len(production) != 0 {
+			t.Errorf("partners production values = %v", production)
+		}
+	})
+
+	t.Run("XCH-023/the values of the variable all URLs begin with become the base URLs", func(t *testing.T) {
+		want := []string{"https://shop.example.org", "https://staging.example.org", "https://prod.example.org", ""}
+		if got := baseURLs(orders); !reflect.DeepEqual(got, want) {
+			t.Errorf("orders base URLs = %q", got)
+		}
+		if list := find(orders, "list orders").Values.Saved().URL; list != "/orders" {
+			t.Errorf("list orders URL = %q", list)
+		}
+		partners := apiNamed(t, result, "Partners")
+		if got := baseURLs(partners); displayForm(partners)(got[0]) != "https://{{env.partner_host}}" || got[1] != "" || got[2] != "" {
+			t.Errorf("partners base URLs = %q", got)
+		}
+		if path := find(partners, "partners").Values.Saved().URL; path != "/partners" {
+			t.Errorf("partners URL = %q", path)
+		}
+	})
+
+	t.Run("XCH-024/literal URLs with a common scheme, host and port become base URL and paths", func(t *testing.T) {
+		cases := map[string][2]string{"Shop": {"https://shop.example.org", "form"}, "Plain": {"https://shop.example.org", "duplicate"},
+			"Billing 2": {"https://billing.example.org", "invoices"}}
+		for name, want := range cases {
+			api := apiNamed(t, result, name)
+			if got := baseURLs(api); got[0] != want[0] || strings.Join(got[1:], "") != "" {
+				t.Errorf("%s: base URLs = %q", name, got)
+			}
+			if path := find(api, want[1]).Values.Saved().URL; !strings.HasPrefix(path, "/") {
+				t.Errorf("%s: URL of %s = %q", name, want[1], path)
+			}
+		}
+		if path := find(shop, "case").Values.Saved().URL; path != "/case" {
+			t.Errorf("case URL = %q", path)
+		}
+	})
+
+	t.Run("XCH-025/other APIs keep the complete URLs and are reported as having no base URL", func(t *testing.T) {
+		cases := map[string][2]string{"Hosts": {"host a", "https://a.example.org/x"}, "Odd": {"odd b", "{{env.token}}/b"},
+			"Broken": {"broken", "http://host:abc/x"}, "Glued": {"glued", "https://api{{env.token}}.example.org"},
+			"Undefined": {"undefined", "{{env.nowhere}}/x"}}
+		for name, want := range cases {
+			api := apiNamed(t, result, name)
+			if got := baseURLs(api); strings.Join(got, "") != "" {
+				t.Errorf("%s: base URLs = %q", name, got)
+			}
+			if path := displayForm(api)(find(api, want[0]).Values.Saved().URL); path != want[1] {
+				t.Errorf("%s: URL = %q", name, path)
+			}
+			if !reported(result, name, "no base URL") {
+				t.Errorf("%s is not reported", name)
+			}
+		}
+		for _, name := range []string{"Empty", "Billing", "Shop", "Orders"} {
+			if reported(result, name, "no base URL") {
+				t.Errorf("%s is reported", name)
+			}
+		}
+	})
+
+	t.Run("XCH-021/the authentication of a top-level folder becomes the authentication of its API", func(t *testing.T) {
+		auth := orders.Values.Saved().Auth
+		if auth == nil || auth.Type != model.AuthBearer || displayForm(orders)(auth.Token) != "{{env.token}}" {
+			t.Errorf("orders auth = %+v", auth)
+		}
+		for _, name := range []string{"Plain", "Empty"} {
+			if auth := apiNamed(t, result, name).Values.Saved().Auth; auth != nil {
+				t.Errorf("%s auth = %+v", name, auth)
+			}
+		}
+	})
+
+	t.Run("XCH-021/deeper folders become groups in their order, with their authentication", func(t *testing.T) {
 		var top []string
-		for _, item := range shop.Items {
+		for _, item := range orders.Items {
 			top = append(top, item.ItemName())
 		}
-		want := []string{"Orders", "Plain", "form", "upload", "binary", "xml", "text", "graphql", "raw text", "api key header",
-			"api key query", "api key cookie", "oauth", "oauth basic", "oauth code", "token prefix", "digest", "disabled auth",
-			"template tags", "settings", "duplicate 2", "Unnamed"}
-		if !reflect.DeepEqual(top, want) {
-			t.Errorf("items = %v", top)
-		}
-		orders := shop.Items[0].(*model.Group)
-		var inner []string
-		for _, item := range orders.Items {
-			inner = append(inner, item.ItemName())
-		}
-		if !reflect.DeepEqual(inner, []string{"create order", "list orders", "Archive"}) {
-			t.Errorf("orders = %v", inner)
-		}
-		auth := orders.Values.Saved().Auth
-		if auth == nil || auth.Type != model.AuthBearer || refs(auth.Token) != "{{env.token}}" {
-			t.Errorf("orders auth = %+v", auth)
+		if !reflect.DeepEqual(top, []string{"create order", "list orders", "Archive"}) {
+			t.Errorf("orders = %v", top)
 		}
 		if archive := orders.Items[2].(*model.Group).Values.Saved().Auth; archive == nil || archive.Type != model.AuthNone {
 			t.Errorf("archive auth = %+v", archive)
 		}
-		if plain := shop.Items[1].(*model.Group).Values.Saved().Auth; plain != nil {
-			t.Errorf("plain auth = %+v", plain)
+		var items []string
+		for _, item := range shop.Items {
+			items = append(items, item.ItemName())
+		}
+		want := []string{"form", "upload", "binary", "xml", "text", "graphql", "raw text", "api key header",
+			"api key query", "api key cookie", "oauth", "oauth basic", "oauth code", "token prefix", "digest", "disabled auth",
+			"template tags", "settings", "duplicate", "Unnamed", "case", "duplicate 2"}
+		if !reflect.DeepEqual(items, want) {
+			t.Errorf("items = %v", items)
 		}
 	})
 
 	t.Run("XCH-008/XCH-010/requests keep URL, parameters, headers and bodies with converted expressions", func(t *testing.T) {
-		list := find(shop, "list orders").Values.Saved()
-		if refs(list.URL) != "{{env.base_url}}/orders" || list.Method != "GET" {
+		list := find(orders, "list orders").Values.Saved()
+		if list.URL != "/orders" || list.Method != "GET" {
 			t.Errorf("list = %+v", list)
 		}
 		if len(list.Query) != 2 || refs(list.Query[0].Value) != "{{env.count}}" || !list.Query[0].Enabled || list.Query[1].Enabled {
@@ -104,7 +187,7 @@ func TestInsomnia(t *testing.T) {
 		if len(list.Headers) != 2 || refs(list.Headers[1].Value) != "{{env.token}}" || list.Headers[1].Enabled {
 			t.Errorf("headers = %+v", list.Headers)
 		}
-		create := find(shop, "create order").Values.Saved()
+		create := find(orders, "create order").Values.Saved()
 		if create.Method != "POST" || create.Body.Type != model.BodyJSON || refs(strings.Join(create.Body.Lines, "\n")) != "{\n  \"user\": \"{{env.\"auth.user\"}}\"\n}" {
 			t.Errorf("create = %+v", create)
 		}
@@ -136,6 +219,9 @@ func TestInsomnia(t *testing.T) {
 		}
 		if duplicate := find(shop, "duplicate 2"); duplicate == nil {
 			t.Error("the second request named duplicate was not renamed")
+		}
+		if duplicate := find(apiNamed(t, result, "Plain"), "duplicate"); duplicate == nil {
+			t.Error("a request of another API named duplicate was renamed")
 		}
 	})
 
@@ -180,7 +266,8 @@ func TestInsomnia(t *testing.T) {
 		}
 		want := map[string]string{
 			"Base Environment: templated": "Template expressions in variable values",
-			"Orders":                      "Folder environments",
+			"Nested":                      "below the top level",
+			"Partners: base_url":          "Template expressions in variable values",
 			"api key cookie":              "apikey (cookie)",
 			"oauth code":                  "oauth2 (authorization_code)",
 			"token prefix":                "prefix Token",
@@ -214,9 +301,12 @@ func TestInsomnia(t *testing.T) {
 		if tags := find(shop, "template tags").Values.Saved(); !strings.Contains(tags.URL, `\{{ _.base_url | upper }}`) {
 			t.Errorf("url = %q", tags.URL)
 		}
+		if len(reported["Base Environment: templated"]) != 1 || reported["Orders"] != nil {
+			t.Errorf("problems copied with the environments are repeated: %v", reported)
+		}
 	})
 
-	t.Run("XCH-010/the result can be saved as it is", func(t *testing.T) {
+	t.Run("XCH-021/the result can be saved as it is", func(t *testing.T) {
 		assertSavable(t, result)
 	})
 
@@ -234,7 +324,7 @@ func TestInsomnia(t *testing.T) {
 				t.Error("token is still a variable")
 			}
 		}
-		if auth := api.Items[0].(*model.Group).Values.Saved().Auth; displayForm(api)(auth.Token) != "{{secret.token}}" {
+		if auth := api.Values.Saved().Auth; displayForm(api)(auth.Token) != "{{secret.token}}" {
 			t.Errorf("token = %q", auth.Token)
 		}
 		want := []SecretValue{{API: api.ID, Environment: api.BaseEnvironment.ID, Secret: api.Secrets[0].ID, Value: "fake-token"}}
@@ -246,19 +336,80 @@ func TestInsomnia(t *testing.T) {
 				t.Error("the secret value is kept in the environment")
 			}
 		}
+		if shop := apiNamed(t, secretResult, "Shop"); len(shop.Secrets) != 0 {
+			t.Errorf("Shop secrets = %v", shop.Secrets)
+		}
+		assertSavable(t, secretResult)
+	})
+
+	t.Run("XCH-009/XCH-023/a base URL variable marked as secret is referenced by the base URL", func(t *testing.T) {
+		secretResult, err := Insomnia(data, func(api int, name string) bool { return api == 0 && name == "base_url" })
+		if err != nil {
+			t.Fatal(err)
+		}
+		api := secretResult.APIs[0]
+		got := baseURLs(api)
+		if displayForm(api)(got[0]) != "{{secret.base_url}}" || strings.Join(got[1:], "") != "" {
+			t.Errorf("base URLs = %q", got)
+		}
+		if len(secretResult.SecretValues) != 3 {
+			t.Errorf("secret values = %+v", secretResult.SecretValues)
+		}
 		assertSavable(t, secretResult)
 	})
 }
 
 func TestInsomniaRefused(t *testing.T) {
-	t.Run("XCH-010/files that are no Insomnia v4 exports are refused", func(t *testing.T) {
+	t.Run("XCH-021/files that are no Insomnia v4 exports or hold nothing to import are refused", func(t *testing.T) {
 		for _, text := range []string{"not json", `{"_type":"export","__export_format":3,"resources":[]}`, `{"_type":"other","__export_format":4}`,
-			`{"_type":"export","__export_format":4,"resources":[{"_id":"req","parentId":"","_type":"request","name":"r"}]}`} {
+			`{"_type":"export","__export_format":4,"resources":[{"_id":"req","parentId":"","_type":"request","name":"r"}]}`,
+			`{"_type":"export","__export_format":4,"resources":[{"_id":"wrk","parentId":null,"_type":"workspace","name":"w"}]}`} {
 			if _, err := Insomnia([]byte(text), nil); err == nil {
 				t.Errorf("Insomnia(%s) succeeded", text)
 			}
 		}
 	})
+}
+
+// apiNamed returns the API named name of result.
+func apiNamed(t *testing.T, result *Result, name string) *model.API {
+	t.Helper()
+	for _, api := range result.APIs {
+		if api.Name == name {
+			return api
+		}
+	}
+	t.Fatalf("no API named %s", name)
+	return nil
+}
+
+// savedValues returns the saved variable values of environment by name.
+func savedValues(environment *model.Environment) map[string]string {
+	values := map[string]string{}
+	for _, value := range environment.Values.Saved().Values {
+		values[value.Variable.Name] = value.Value
+	}
+	return values
+}
+
+// baseURLs returns the saved base URLs of the base environment and the
+// environments of api.
+func baseURLs(api *model.API) []string {
+	var urls []string
+	for _, environment := range api.AllEnvironments() {
+		urls = append(urls, environment.Values.Saved().BaseURL)
+	}
+	return urls
+}
+
+// reported reports whether a problem of element contains part.
+func reported(result *Result, element, part string) bool {
+	for _, problem := range result.Problems {
+		if problem.Element == element && strings.Contains(problem.Reason, part) {
+			return true
+		}
+	}
+	return false
 }
 
 // find returns the request named name of api.

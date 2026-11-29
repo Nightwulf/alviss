@@ -296,6 +296,16 @@ void bridge_set_response_path(const char *path, size_t length);
 // thread.
 void bridge_show_import_preview(const char *preview, size_t length);
 
+// bridge_ask_new_workspace asks for the file of a new workspace for an
+// import while no workspace is open, proposing the file name name, length
+// bytes of UTF-8 (XCH-026). The bridge answers with
+//   {"command": "import_workspace", "path": string}
+// or, if the user cancels,
+//   {"command": "import_cancel"}
+// name belongs to the caller and is copied. It must be called on the UI
+// thread.
+void bridge_ask_new_workspace(const char *name, size_t length);
+
 // bridge_show_search shows the result of a search in the response view
 // (SRCH-001 to SRCH-011). summary holds view_length bytes of JSON
 //   {"serial": int, "count": int, "total": int, "error": string,

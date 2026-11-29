@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -97,11 +98,48 @@ type insomniaImport struct {
 	raw      map[string]map[string]any
 }
 
+// insomniaAPI is an API built from a top-level folder or from the requests
+// outside any folder (XCH-021).
+type insomniaAPI struct {
+	*apiBuilder
+	// variables holds the variable values of every environment as in the
+	// export, after the folder variables were applied.
+	variables map[*model.Environment]map[string]insomniaValue
+	// requests are the converted requests with their URLs as in the export;
+	// the URLs are converted once the base URL is known.
+	requests []insomniaRequest
+}
+
+type insomniaRequest struct {
+	request *model.Request
+	name    string
+	url     string
+}
+
+// insomniaValue is a variable value with the element it comes from.
+type insomniaValue struct {
+	value   string
+	element string
+}
+
+// insomniaLeadingVariable matches an expression at the beginning of a URL.
+var insomniaLeadingVariable = regexp.MustCompile(`^\{\{(.*?)\}\}`)
+
+// insomniaOrigin matches a URL beginning with a literal scheme, host and
+// port.
+var insomniaOrigin = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*)://([^/?#{}\s]+)(.*)$`)
+
+// defaultPorts are the ports of URLs without port.
+var defaultPorts = map[string]string{"http": "80", "https": "443"}
+
 // Insomnia converts an Insomnia v4 JSON export, as written by Insomnia
-// 2023.5.8 (XCH-010): every workspace becomes an API, folders become groups,
-// the base environment becomes the base environment and its sub environments
-// become environments. Template expressions are converted where an
-// equivalent exists (XCH-008).
+// 2023.5.8 (XCH-021): every top-level folder of a workspace becomes an API,
+// deeper folders become groups, and the requests outside any folder become
+// an additional API named after the workspace. Every API receives the base
+// environment and the sub environments of the workspace (XCH-022) and a
+// base URL where its URLs allow one (XCH-023 to XCH-025). Template
+// expressions are converted where an equivalent exists (XCH-008). The name
+// of the first workspace is proposed for a new workspace (XCH-026).
 func Insomnia(data []byte, secrets Secrets) (*Result, error) {
 	var export insomniaExport
 	if err := json.Unmarshal(data, &export); err != nil || export.Type != "export" || export.Format != 4 {
@@ -127,67 +165,242 @@ func Insomnia(data []byte, secrets Secrets) (*Result, error) {
 		sort.SliceStable(list, func(left, right int) bool { return list[left].SortKey < list[right].SortKey })
 	}
 	var apis []*apiBuilder
+	workspaces := 0
 	for _, resource := range export.Resources {
 		switch {
 		case resource.Type == "workspace" && resource.ParentID == "":
-			apis = append(apis, conversion.workspace(resource))
+			if workspaces == 0 {
+				build.result.Name = resource.Name
+			}
+			workspaces++
+			apis = append(apis, conversion.workspace(resource)...)
 		case !known[resource.ParentID]:
 			build.problem(resource.Name, "The element belongs to nothing in the export.")
 		}
 	}
-	if len(apis) == 0 {
+	if workspaces == 0 {
 		return nil, errors.New(i18n.Tr("The export contains no workspace."))
+	}
+	if len(apis) == 0 {
+		return nil, errors.New(i18n.Tr("The export contains neither folders nor requests."))
 	}
 	return build.finish(apis)
 }
 
-func (conversion *insomniaImport) workspace(workspace insomniaResource) *apiBuilder {
-	api := conversion.build.addAPI(workspace.Name)
-	children := conversion.children[workspace.ID]
-	// Environments come first, so that variables are declared with values
-	// before requests refer to them.
-	for _, child := range children {
-		if child.Type == "environment" {
-			conversion.environments(api, child)
+// workspace converts the top-level folders of workspace into APIs, followed
+// by an API for the requests outside any folder, if there are any.
+func (conversion *insomniaImport) workspace(workspace insomniaResource) []*apiBuilder {
+	var environments, requests []insomniaResource
+	var apis []*apiBuilder
+	for _, child := range conversion.children[workspace.ID] {
+		switch child.Type {
+		case "environment":
+			environments = append(environments, child)
+		case "request":
+			requests = append(requests, child)
 		}
 	}
-	for _, child := range children {
-		if child.Type != "environment" {
-			conversion.item(api, &api.api.Items, child)
+	for _, child := range conversion.children[workspace.ID] {
+		switch child.Type {
+		case "environment", "request":
+		case "request_group":
+			api := conversion.api(child.Name, environments, conversion.variables(child.Name, child.Environment))
+			api.api.Values.Update(func(values *model.APIValues) {
+				if auth := conversion.auth(api, child); auth != nil && auth.Type != model.AuthNone {
+					values.Auth = auth
+				}
+			})
+			for _, item := range conversion.children[child.ID] {
+				conversion.item(api, &api.api.Items, item)
+			}
+			apis = append(apis, conversion.baseURL(api))
+		default:
+			var ignored []model.Item
+			conversion.item(nil, &ignored, child)
+		}
+	}
+	if len(requests) > 0 {
+		api := conversion.api(workspace.Name, environments, nil)
+		for _, request := range requests {
+			conversion.item(api, &api.api.Items, request)
+		}
+		apis = append(apis, conversion.baseURL(api))
+	}
+	return apis
+}
+
+// api adds an API named name with copies of the environments of the
+// workspace. The folder variables go into its base environment and replace
+// the variables of the same name of all environments (XCH-022).
+func (conversion *insomniaImport) api(name string, environments []insomniaResource, folder map[string]insomniaValue) *insomniaAPI {
+	api := &insomniaAPI{apiBuilder: conversion.build.addAPI(name), variables: map[*model.Environment]map[string]insomniaValue{}}
+	base := map[string]insomniaValue{}
+	for _, environment := range environments {
+		for name, value := range conversion.variables(environment.Name, environment.Data) {
+			base[name] = value
+		}
+	}
+	for name, value := range folder {
+		base[name] = value
+	}
+	conversion.values(api, api.api.BaseEnvironment, base)
+	for _, environment := range environments {
+		for _, sub := range conversion.children[environment.ID] {
+			values := conversion.variables(sub.Name, sub.Data)
+			for name := range folder {
+				delete(values, name)
+			}
+			conversion.values(api, api.environment(sub.Name), values)
 		}
 	}
 	return api
 }
 
-// environments converts the base environment and its sub environments.
-func (conversion *insomniaImport) environments(api *apiBuilder, base insomniaResource) {
-	conversion.values(api, api.api.BaseEnvironment, base)
-	for _, sub := range conversion.children[base.ID] {
-		conversion.values(api, api.environment(sub.Name), sub)
+// variables returns the variables of the data of an Insomnia environment,
+// nested objects as variables with dotted names. Data that is no object
+// holds no variables.
+func (conversion *insomniaImport) variables(element string, source json.RawMessage) map[string]insomniaValue {
+	var data map[string]any
+	json.Unmarshal(source, &data)
+	flat := map[string]string{}
+	for _, name := range flatten("", data, flat) {
+		conversion.build.problem(element+": "+name, "The variable is defined more than once; the last value is used.")
+	}
+	variables := map[string]insomniaValue{}
+	for name, value := range flat {
+		variables[name] = insomniaValue{value: value, element: element + ": " + name}
+	}
+	return variables
+}
+
+// values sets the variables in environment.
+func (conversion *insomniaImport) values(api *insomniaAPI, environment *model.Environment, variables map[string]insomniaValue) {
+	api.variables[environment] = map[string]insomniaValue{}
+	for _, name := range sortedKeys(variables) {
+		variable := variables[name]
+		if strings.Contains(variable.value, "{{") || strings.Contains(variable.value, "{%") {
+			conversion.build.problem(variable.element, "Template expressions in variable values are kept as text.")
+		}
+		api.setValue(environment, variable.element, name, variable.value)
+		if strings.TrimSpace(name) != "" {
+			api.variables[environment][name] = variable
+		}
 	}
 }
 
-// values sets the values of the data of an Insomnia environment. Nested
-// objects become variables with dotted names.
-func (conversion *insomniaImport) values(api *apiBuilder, environment *model.Environment, source insomniaResource) {
-	var data map[string]any
-	json.Unmarshal(source.Data, &data)
-	flat := map[string]string{}
-	for _, name := range flatten("", data, flat) {
-		conversion.build.problem(source.Name+": "+name, "The variable is defined more than once; the last value is used.")
+// baseURL sets the base URLs of api and the URLs of its requests: the value
+// of a variable all URLs begin with (XCH-023), else the scheme, host and port
+// all URLs share (XCH-024), else none, keeping the complete URLs (XCH-025).
+func (conversion *insomniaImport) baseURL(api *insomniaAPI) *apiBuilder {
+	if len(api.requests) == 0 {
+		return api.apiBuilder
 	}
-	for _, name := range sortedKeys(flat) {
-		value := flat[name]
-		element := source.Name + ": " + name
-		if strings.Contains(value, "{{") || strings.Contains(value, "{%") {
-			conversion.build.problem(element, "Template expressions in variable values are kept as text.")
+	if name, paths, ok := api.commonVariable(); ok {
+		for _, environment := range api.api.AllEnvironments() {
+			variable, ok := api.variables[environment][name]
+			if !ok {
+				continue
+			}
+			baseURL := conversion.text(api, variable.element)(variable.value)
+			if api.secret[name] {
+				if environment != api.api.BaseEnvironment {
+					continue
+				}
+				// The value is in the secret store; the reference resolves
+				// it in every environment.
+				baseURL = api.reference(name)
+			}
+			setBaseURL(environment, baseURL)
 		}
-		api.setValue(environment, element, name, value)
+		api.setURLs(conversion, paths)
+		return api.apiBuilder
 	}
+	if origin, paths, ok := api.commonOrigin(); ok {
+		setBaseURL(api.api.BaseEnvironment, origin)
+		api.setURLs(conversion, paths)
+		return api.apiBuilder
+	}
+	conversion.build.problem(api.api.Name, "The API has no base URL; its requests keep their complete URLs.")
+	paths := make([]string, len(api.requests))
+	for idx, request := range api.requests {
+		paths[idx] = request.url
+	}
+	api.setURLs(conversion, paths)
+	return api.apiBuilder
+}
+
+// commonVariable returns the variable all URLs begin with and the remainders
+// of the URLs, if the variable has a value in an environment.
+func (api *insomniaAPI) commonVariable() (string, []string, bool) {
+	var common string
+	paths := make([]string, len(api.requests))
+	for idx, request := range api.requests {
+		trimmed := strings.TrimSpace(request.url)
+		match := insomniaLeadingVariable.FindStringSubmatch(trimmed)
+		if match == nil {
+			return "", nil, false
+		}
+		name, ok := insomniaName(strings.TrimSpace(match[1]))
+		if !ok || (idx > 0 && name != common) {
+			return "", nil, false
+		}
+		common, paths[idx] = name, trimmed[len(match[0]):]
+	}
+	for _, values := range api.variables {
+		if _, ok := values[common]; ok {
+			return common, paths, true
+		}
+	}
+	return "", nil, false
+}
+
+// commonOrigin returns the literal scheme, host and port all URLs begin with,
+// as written in the first URL, and the remainders of the URLs.
+func (api *insomniaAPI) commonOrigin() (string, []string, bool) {
+	var origin, key string
+	paths := make([]string, len(api.requests))
+	for idx, request := range api.requests {
+		match := insomniaOrigin.FindStringSubmatch(strings.TrimSpace(request.url))
+		if match == nil || (match[3] != "" && !strings.ContainsAny(match[3][:1], "/?#")) {
+			return "", nil, false
+		}
+		address, err := url.Parse(match[1] + "://" + match[2])
+		if err != nil {
+			return "", nil, false
+		}
+		scheme := strings.ToLower(address.Scheme)
+		port := address.Port()
+		if port == "" {
+			port = defaultPorts[scheme]
+		}
+		current := scheme + "://" + address.User.String() + "@" + strings.ToLower(address.Hostname()) + ":" + port
+		if idx == 0 {
+			origin, key = match[1]+"://"+match[2], current
+		} else if current != key {
+			return "", nil, false
+		}
+		paths[idx] = match[3]
+	}
+	return origin, paths, true
+}
+
+// setURLs converts the URLs of the requests, given as paths in their order.
+func (api *insomniaAPI) setURLs(conversion *insomniaImport, paths []string) {
+	for idx, request := range api.requests {
+		values := request.request.Values.Working()
+		values.URL = conversion.text(api, request.name)(paths[idx])
+		request.request.Values.SetWorking(values)
+	}
+}
+
+func setBaseURL(environment *model.Environment, baseURL string) {
+	values := environment.Values.Working()
+	values.BaseURL = baseURL
+	environment.Values.SetWorking(values)
 }
 
 // item converts a folder or request into items.
-func (conversion *insomniaImport) item(api *apiBuilder, items *[]model.Item, resource insomniaResource) {
+func (conversion *insomniaImport) item(api *insomniaAPI, items *[]model.Item, resource insomniaResource) {
 	switch resource.Type {
 	case "request_group":
 		*items = append(*items, conversion.folder(api, resource))
@@ -202,10 +415,10 @@ func (conversion *insomniaImport) item(api *apiBuilder, items *[]model.Item, res
 	}
 }
 
-func (conversion *insomniaImport) folder(api *apiBuilder, resource insomniaResource) *model.Group {
+func (conversion *insomniaImport) folder(api *insomniaAPI, resource insomniaResource) *model.Group {
 	group := conversion.build.group(resource.Name)
 	if environment := strings.TrimSpace(string(resource.Environment)); environment != "" && environment != "{}" && environment != "null" {
-		conversion.build.problem(resource.Name, "Folder environments are not supported.")
+		conversion.build.problem(resource.Name, "Variables of folders below the top level are not supported.")
 	}
 	group.Values = model.NewTracked(model.GroupValues{Auth: conversion.auth(api, resource)})
 	for _, child := range conversion.children[resource.ID] {
@@ -214,7 +427,7 @@ func (conversion *insomniaImport) folder(api *apiBuilder, resource insomniaResou
 	return group
 }
 
-func (conversion *insomniaImport) request(api *apiBuilder, resource insomniaResource) *model.Request {
+func (conversion *insomniaImport) request(api *insomniaAPI, resource insomniaResource) *model.Request {
 	request := conversion.build.request(api.uniqueRequestName(resource.Name))
 	element := resource.Name
 	text := conversion.text(api, element)
@@ -222,7 +435,7 @@ func (conversion *insomniaImport) request(api *apiBuilder, resource insomniaReso
 	if values.Method == "" {
 		values.Method = "GET"
 	}
-	values.URL = text(resource.URL)
+	api.requests = append(api.requests, insomniaRequest{request: request, name: element, url: resource.URL})
 	values.Query = pairs(resource.Parameters, text)
 	values.Headers = pairs(resource.Headers, text)
 	if resource.PreRequest != "" || resource.AfterResponse != "" {
@@ -273,7 +486,7 @@ func (conversion *insomniaImport) body(resource insomniaResource, text func(stri
 
 // auth converts the authentication of a request or folder. An unsupported
 // authentication is reported and not applied.
-func (conversion *insomniaImport) auth(api *apiBuilder, resource insomniaResource) *model.Auth {
+func (conversion *insomniaImport) auth(api *insomniaAPI, resource insomniaResource) *model.Auth {
 	source := resource.Authentication
 	element := resource.Name
 	text := conversion.text(api, element)
@@ -318,7 +531,7 @@ func (conversion *insomniaImport) auth(api *apiBuilder, resource insomniaResourc
 
 // text returns the conversion of the templates of element. Template tags
 // such as {% uuid %} have no equivalent and are reported (XCH-008).
-func (conversion *insomniaImport) text(api *apiBuilder, element string) func(string) string {
+func (conversion *insomniaImport) text(api *insomniaAPI, element string) func(string) string {
 	return func(value string) string {
 		if strings.Contains(value, "{%") {
 			conversion.build.problem(element, "Template tags such as {%% uuid %%} have no equivalent and are kept as text.")

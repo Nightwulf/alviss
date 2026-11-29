@@ -64,9 +64,17 @@ func newBuilder(secrets Secrets) (*builder, error) {
 	return &builder{scratch: scratch, secrets: secrets, result: &Result{}}, nil
 }
 
-// problem records an element that could not be converted.
+// problem records an element that could not be converted. A problem already
+// recorded is not recorded again, as environments copied into several APIs
+// would repeat theirs.
 func (build *builder) problem(element, reason string, arguments ...any) {
-	build.result.Problems = append(build.result.Problems, Problem{Element: element, Reason: i18n.Tr(reason, arguments...)})
+	entry := Problem{Element: element, Reason: i18n.Tr(reason, arguments...)}
+	for _, recorded := range build.result.Problems {
+		if recorded == entry {
+			return
+		}
+	}
+	build.result.Problems = append(build.result.Problems, entry)
 }
 
 // fail records the first error of the model. Such errors occur only if no

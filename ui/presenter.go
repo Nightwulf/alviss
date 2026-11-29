@@ -43,6 +43,7 @@ type screen interface {
 	SetAppearance(mode string)
 	ShowPreferences(settings string)
 	ShowImportPreview(preview string)
+	AskNewWorkspace(proposed string)
 }
 
 // bridgeScreen implements screen through the bridge.
@@ -367,6 +368,7 @@ func (bridgeScreen) ShowMessage(text string)          { bridge.ShowMessage(text)
 func (bridgeScreen) SetAppearance(mode string)        { bridge.SetAppearance(mode) }
 func (bridgeScreen) ShowPreferences(settings string)  { bridge.ShowPreferences(settings) }
 func (bridgeScreen) ShowImportPreview(preview string) { bridge.ShowImportPreview(preview) }
+func (bridgeScreen) AskNewWorkspace(proposed string)  { bridge.AskNewWorkspace(proposed) }
 func (bridgeScreen) Confirm(question string, answered func(bool)) {
 	bridge.Confirm(question, answered)
 }
