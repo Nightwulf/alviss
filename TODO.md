@@ -68,3 +68,7 @@ Removed from the M6 milestone in Gitea: #34, #35, #36.
 - Whether cycles (EXT-012) are detected in the whole dependency graph or only in the part that has to be executed because no valid value is cached.
 - How retry on 401 for OAuth 2.0 (AUTH-012) and for extractions (EXT-019) work together, so that a request is repeated at most once.
 - Until chaining exists, a template referencing an extraction cannot be resolved, and sending refuses it with a message.
+
+## Packaging version
+
+For now, `packaging/arch/PKGBUILD` and `packaging/debian/build-deb.sh` take the version by hand (the PKGBUILD as `pkgver`, the script as argument), at the maintainer's request. The goal stays as documented: the version comes from `git describe --tags` (PLAT-015, ARCHITECTURE §7 and §10, T-59). Both files still have to be switched over; SPECS and ARCHITECTURE are not to be adapted to the interim state.
