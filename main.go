@@ -4,6 +4,7 @@ package main
 import (
 	_ "embed"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 
@@ -22,23 +23,33 @@ var icon []byte
 // -ldflags "-X main.version=<version>".
 var version = "dev"
 
+// The functions and the error output main uses. Tests replace them.
+var (
+	loadState              = state.Load
+	loadSettings           = state.LoadSettings
+	saveState              = state.Save
+	runUI                  = bridge.Run
+	exit                   = os.Exit
+	stderr       io.Writer = os.Stderr
+)
+
 func init() {
 	runtime.LockOSThread()
 }
 
 func main() {
-	saved, err := state.Load()
+	saved, err := loadState()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "alviss:", err)
+		fmt.Fprintln(stderr, "alviss:", err)
 	}
-	settings, err := state.LoadSettings()
+	settings, err := loadSettings()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "alviss:", err)
+		fmt.Fprintln(stderr, "alviss:", err)
 	}
 	presenter := ui.NewPresenter(transport.NewClient(version), saved, settings)
-	exitCode := bridge.Run(presenter.Handlers(), presenter.WindowState(), icon)
-	if err := state.Save(presenter.Shutdown()); err != nil {
-		fmt.Fprintln(os.Stderr, "alviss:", err)
+	exitCode := runUI(presenter.Handlers(), presenter.WindowState(), icon)
+	if err := saveState(presenter.Shutdown()); err != nil {
+		fmt.Fprintln(stderr, "alviss:", err)
 	}
-	os.Exit(exitCode)
+	exit(exitCode)
 }
