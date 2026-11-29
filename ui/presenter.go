@@ -333,8 +333,8 @@ func (bridgeScreen) Confirm(question string, answered func(bool)) {
 }
 
 // ShowResponse shows view, whose JSON description is encodedView.
-// not testable: forwards to the bridge, see above.
 func (bridgeScreen) ShowResponse(view responseView, encodedView string) {
+	// not testable: forwards to the bridge, see above.
 	var source bridge.ResponseSource
 	if view.text != nil {
 		source = view.text
@@ -342,12 +342,14 @@ func (bridgeScreen) ShowResponse(view responseView, encodedView string) {
 	bridge.ShowResponse(encodedView, source)
 }
 
-// not testable: forwards to the bridge, see above.
-func (bridgeScreen) SetResponsePath(path string) { bridge.SetResponsePath(path) }
+func (bridgeScreen) SetResponsePath(path string) {
+	// not testable: forwards to the bridge, see above.
+	bridge.SetResponsePath(path)
+}
 
 // ShowSearch shows a search result, whose JSON description is summary.
-// not testable: forwards to the bridge, see above.
 func (bridgeScreen) ShowSearch(summary string, result *searchResult) {
+	// not testable: forwards to the bridge, see above.
 	var source bridge.SearchResult
 	if result != nil {
 		source = result

@@ -198,7 +198,7 @@ func privateBus(t *testing.T) string {
 	if err != nil {
 		t.Skip("dbus-daemon is not installed")
 	}
-	directory := t.TempDir()
+	directory := socketDirectory(t)
 	config := filepath.Join(directory, "bus.conf")
 	address := "unix:path=" + filepath.Join(directory, "bus")
 	writeFile(t, config, `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
@@ -272,4 +272,17 @@ func writeFile(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// socketDirectory returns a new directory with a short path for Unix sockets,
+// whose paths are limited to 108 bytes, and removes it when the test ends.
+// t.TempDir is not used, because its path contains the name of the test.
+func socketDirectory(t *testing.T) string {
+	t.Helper()
+	directory, err := os.MkdirTemp("", "dbus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(directory) })
+	return directory
 }

@@ -206,7 +206,7 @@ func TestMessageEncoding(t *testing.T) {
 
 func newFakeBus(t *testing.T, handle func(net.Conn, *bufio.Reader)) *fakeBus {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "bus")
+	path := filepath.Join(socketDirectory(t), "bus")
 	listener, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
