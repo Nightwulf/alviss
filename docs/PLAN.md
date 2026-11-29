@@ -62,6 +62,7 @@ These apply to every ticket in addition to its own criteria:
 | M6 – Extractions & chaining | Values from responses feed other requests automatically. |
 | M7 – Response view & search | Configurable size limit, binary bodies, JSONPath evaluator, search. |
 | M7.5 – Ready for daily work | After this milestone you can install Alviss as a Debian or Arch package, see the last response of every request when you select it, also after a restart, import your collections from Insomnia, Bruno and OpenAPI, and see the splash screen and the About dialog. |
+| M7.6 – Insomnia workspaces | After this milestone you can import a complete Insomnia workspace with its top-level folders as APIs, with base URLs separated from request paths, also when no workspace is open; OpenAPI documents can be imported without an open workspace as well. |
 | M8 – HTTP completeness & persistence | TLS options, proxy, redirects, cookies, logging. |
 | M9 – Import & export | Export and import of Alviss files. |
 | M10 – Platform integration & packaging | Native look, packages for Linux and macOS. |
@@ -648,6 +649,21 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
   - Test fixtures cover tags, operations without tag, path, query and header parameters, request body examples, servers with variables and every supported security scheme.
   - A Swagger 2.0 document and a document with an external reference are refused with a message.
   - Manual verification: import the OpenAPI document of a real API, select the generated environment and send a generated request.
+
+---
+
+## M7.6 – Insomnia workspaces
+
+### T-60 Insomnia workspaces and import without open workspace
+
+- **Milestone:** M7.6 – Insomnia workspaces
+- **Labels:** `area/xch`, `type/feature`
+- **Requirements:** XCH-021, XCH-022, XCH-023, XCH-024, XCH-025, XCH-026, XCH-027
+- **Depends on:** T-47, T-58
+- **Description:** Change the Insomnia importer of T-47 to the mapping of XCH-021: the Insomnia workspace becomes the workspace, top-level folders become APIs, deeper folders groups, and requests outside any folder an additional API named after the Insomnia workspace. Copy the workspace environments into every API and add the variables of top-level folders to the base environment of their API. Derive base URL and request path per API as specified; report APIs without base URL. Enable Import → Insomnia… and Import → OpenAPI… also without an open workspace: then create a new workspace as with New workspace, proposing the name of the Insomnia workspace or the OpenAPI title, and import into it. Import → Bruno… stays as it is until the Bruno import has been tested.
+- **Acceptance criteria:**
+  - Test fixtures cover several top-level folders, nested folders, requests outside folders, folder variables, URLs beginning with a common variable, literal URLs with a common host and URLs with different hosts.
+  - Manual verification: import the maintainer's Insomnia workspace without an open workspace; every top-level folder appears as an API, and requests are sent with base URL and path separated.
 
 ---
 
