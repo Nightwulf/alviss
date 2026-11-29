@@ -109,7 +109,7 @@ The application uses the configured widget style and never forces a specific Qt 
 
 | Menu | Entries |
 |---|---|
-| File | New workspace, Open workspace, Save, Close workspace, Import (Insomnia…, Bruno…, OpenAPI…), Quit |
+| File | New workspace, Open workspace, Save, Close workspace, Import (Insomnia…, Bruno…, OpenAPI…; from M9 also Alviss…), Quit |
 | Edit | Undo, Redo, Cut, Copy, Paste, Find, Find next, Find previous, Preferences |
 | Workspace | New API, New group, New request, Rename, Duplicate, Delete |
 | Request | Send, Cancel, Save response body |

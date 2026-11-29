@@ -63,7 +63,7 @@ These apply to every ticket in addition to its own criteria:
 | M7 – Response view & search | Configurable size limit, binary bodies, JSONPath evaluator, search. |
 | M7.5 – Ready for daily work | After this milestone you can install Alviss as a Debian or Arch package, see the last response of every request when you select it, also after a restart, import your collections from Insomnia, Bruno and OpenAPI, and see the splash screen and the About dialog. |
 | M8 – HTTP completeness & persistence | TLS options, proxy, redirects, cookies, logging. |
-| M9 – Import & export | Export. |
+| M9 – Import & export | Export and import of Alviss files. |
 | M10 – Platform integration & packaging | Native look, packages for Linux and macOS. |
 
 ---
@@ -597,11 +597,11 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 
 - **Milestone:** M7.5 – Ready for daily work
 - **Labels:** `area/xch`, `type/feature`
-- **Requirements:** XCH-003, XCH-004, XCH-005
+- **Requirements:** XCH-003, XCH-005 (XCH-004 follows with T-45, because identifier conflicts arise only when importing Alviss files)
 - **Depends on:** T-13
-- **Description:** Preview imported elements and resolve conflicts of identifiers and API names as specified.
+- **Description:** Preview imported elements and require renaming when an imported API has the same name as an existing one.
 - **Acceptance criteria:**
-  - Importing a copy assigns new identifiers and rewrites all references among the imported elements.
+  - Importing the same collection twice asks for a new API name; both APIs can be used afterwards.
 
 ### T-47 Insomnia importer
 
@@ -702,11 +702,12 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 
 - **Milestone:** M9 – Import & export
 - **Labels:** `area/xch`, `type/feature`
-- **Requirements:** XCH-001, XCH-002
-- **Depends on:** T-13
-- **Description:** Export the whole workspace, an API, a group or a request, including the enclosing API context and all transitively referenced requests.
+- **Requirements:** XCH-001, XCH-002, XCH-004
+- **Depends on:** T-13, T-46
+- **Description:** Export the whole workspace, an API, a group or a request, including the enclosing API context and all transitively referenced requests. Import exported files through File → Import → Alviss…, letting the user replace existing elements with the same identifier or import a copy with new identifiers.
 - **Acceptance criteria:**
   - An exported group can be imported into an empty workspace and its requests can be sent.
+  - Importing a copy assigns new identifiers and rewrites all references among the imported elements.
 
 ---
 
