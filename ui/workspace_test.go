@@ -47,8 +47,10 @@ type fakeScreen struct {
 	responses []responseView
 	searches  []searchSummary
 	previews  []importPreview
-	results   []*searchResult
-	answer    bool
+	// newWorkspaces are the file names proposed for new workspaces.
+	newWorkspaces []string
+	results       []*searchResult
+	answer        bool
 }
 
 func TestWorkspacePresenter(t *testing.T) {
@@ -329,6 +331,9 @@ func (screen *fakeScreen) ShowSearch(summary string, result *searchResult) {
 	json.Unmarshal([]byte(summary), &decoded)
 	screen.searches = append(screen.searches, decoded)
 	screen.results = append(screen.results, result)
+}
+func (screen *fakeScreen) AskNewWorkspace(proposed string) {
+	screen.newWorkspaces = append(screen.newWorkspaces, proposed)
 }
 func (screen *fakeScreen) ShowImportPreview(preview string) {
 	var decoded importPreview

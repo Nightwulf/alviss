@@ -12,10 +12,14 @@ type Problem struct {
 	Reason  string
 }
 
-// Result is the outcome of an import: the APIs to add to the workspace, with
-// new identifiers and saved values, the values of variables that became
-// secrets and the elements that could not be converted.
+// Result is the outcome of an import: the name proposed for a new workspace,
+// the APIs to add to the workspace, with new identifiers and saved values,
+// the values of variables that became secrets and the elements that could
+// not be converted.
 type Result struct {
+	// Name is the name of the Insomnia workspace or the title of the OpenAPI
+	// document (XCH-026), empty for other formats.
+	Name         string
 	APIs         []*model.API
 	SecretValues []SecretValue
 	Problems     []Problem

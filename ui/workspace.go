@@ -136,6 +136,8 @@ func (presenter *Presenter) Command(text string) {
 		presenter.startImport(received.Target, received.Path)
 	case "import_accept":
 		presenter.acceptImport(received.State)
+	case "import_workspace":
+		presenter.importIntoNewWorkspace(received.Path)
 	case "import_cancel":
 		presenter.cancelImport()
 	case "search":

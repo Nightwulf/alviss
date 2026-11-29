@@ -743,6 +743,7 @@ func TestWrappers(t *testing.T) {
 			SetSending(false)
 			SetResponsePath("$.a")
 			ShowImportPreview(`{"apis":[{"name":"Shop","conflict":true,"items":[{"kind":"group","name":"g","items":[{"kind":"request","name":"r","method":"GET"}]}],"environments":["Base environment"],"variables":["host"]}],"problems":[{"element":"script","reason":"unsupported"}]}`)
+			AskNewWorkspace("Shop.json")
 			SetAppearance("dark")
 		})
 	})
