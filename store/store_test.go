@@ -11,90 +11,90 @@ import (
 	"nightwulf.org/alviss/model"
 )
 
-func TestSerialization(test *testing.T) {
+func TestSerialization(t *testing.T) {
 	for _, name := range []string{"example.json", "complete.json"} {
-		test.Run("WS-003/"+name+" is reproduced byte for byte", func(test *testing.T) {
-			golden := readGolden(test, name)
+		t.Run("WS-003/"+name+" is reproduced byte for byte", func(t *testing.T) {
+			golden := readGolden(t, name)
 			workspace, err := Decode(golden)
 			if err != nil {
-				test.Fatalf("Decode() error = %v", err)
+				t.Fatalf("Decode() error = %v", err)
 			}
 			if encoded := Encode(workspace); !bytes.Equal(encoded, golden) {
-				test.Errorf("Encode() differs from %s:\n%s", name, encoded)
+				t.Errorf("Encode() differs from %s:\n%s", name, encoded)
 			}
 		})
 	}
 
-	test.Run("WS-003/identical content produces identical bytes", func(test *testing.T) {
-		workspace := mustDecode(test, readGolden(test, "complete.json"))
+	t.Run("WS-003/identical content produces identical bytes", func(t *testing.T) {
+		workspace := mustDecode(t, readGolden(t, "complete.json"))
 		first := Encode(workspace)
-		second := Encode(mustDecode(test, first))
+		second := Encode(mustDecode(t, first))
 		if !bytes.Equal(first, second) {
-			test.Error("encoding the decoded encoding changed the bytes")
+			t.Error("encoding the decoded encoding changed the bytes")
 		}
 	})
 
-	test.Run("WS-002/the file is UTF-8 JSON following the rules of A.2", func(test *testing.T) {
-		encoded := Encode(mustDecode(test, readGolden(test, "complete.json")))
+	t.Run("WS-002/the file is UTF-8 JSON following the rules of A.2", func(t *testing.T) {
+		encoded := Encode(mustDecode(t, readGolden(t, "complete.json")))
 		text := string(encoded)
 		if !utf8.Valid(encoded) || bytes.HasPrefix(encoded, byteOrderMark) {
-			test.Error("the output is not UTF-8 without byte order mark")
+			t.Error("the output is not UTF-8 without byte order mark")
 		}
 		if !strings.HasSuffix(text, "}\n") || strings.HasSuffix(text, "\n\n") || strings.Contains(text, "\r") {
-			test.Error("the output does not end with a single LF or contains CR")
+			t.Error("the output does not end with a single LF or contains CR")
 		}
 		for _, kept := range []string{"ünïcödé", "<", ">", "&", "Größe"} {
 			if !strings.Contains(text, kept) {
-				test.Errorf("%q is escaped instead of written as is", kept)
+				t.Errorf("%q is escaped instead of written as is", kept)
 			}
 		}
 		if strings.Contains(text, `\u00`) {
-			test.Error("non-ASCII characters are escaped")
+			t.Error("non-ASCII characters are escaped")
 		}
 	})
 
-	test.Run("WS-001/the whole workspace is one document", func(test *testing.T) {
-		workspace := mustDecode(test, readGolden(test, "complete.json"))
+	t.Run("WS-001/the whole workspace is one document", func(t *testing.T) {
+		workspace := mustDecode(t, readGolden(t, "complete.json"))
 		if len(workspace.APIs) != 2 || len(workspace.APIs[0].Items) != 5 {
-			test.Errorf("decoded %d APIs, %d items", len(workspace.APIs), len(workspace.APIs[0].Items))
+			t.Errorf("decoded %d APIs, %d items", len(workspace.APIs), len(workspace.APIs[0].Items))
 		}
 	})
 
-	test.Run("WS-018/the schema version is recorded", func(test *testing.T) {
+	t.Run("WS-018/the schema version is recorded", func(t *testing.T) {
 		workspace, err := model.NewWorkspace("New")
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		if !strings.HasPrefix(string(Encode(workspace)), "{\n  \"schema_version\": 1,\n") {
-			test.Errorf("the schema version is not the first member:\n%s", Encode(workspace))
+			t.Errorf("the schema version is not the first member:\n%s", Encode(workspace))
 		}
 	})
 
-	test.Run("only saved values are written", func(test *testing.T) {
-		workspace := mustDecode(test, readGolden(test, "example.json"))
+	t.Run("only saved values are written", func(t *testing.T) {
+		workspace := mustDecode(t, readGolden(t, "example.json"))
 		request := workspace.APIs[0].Items[0].(*model.Group).Items[0].(*model.Request)
 		values := request.Values.Working()
 		values.URL = "/unsaved"
 		request.Values.SetWorking(values)
-		if encoded := Encode(workspace); !bytes.Equal(encoded, readGolden(test, "example.json")) {
-			test.Error("an unsaved value was written")
+		if encoded := Encode(workspace); !bytes.Equal(encoded, readGolden(t, "example.json")) {
+			t.Error("an unsaved value was written")
 		}
 	})
 
-	test.Run("defaults are applied to absent optional members", func(test *testing.T) {
-		workspace := mustDecode(test, readGolden(test, "example.json"))
+	t.Run("defaults are applied to absent optional members", func(t *testing.T) {
+		workspace := mustDecode(t, readGolden(t, "example.json"))
 		api := workspace.APIs[0]
 		if api.Values.Saved().Settings != model.DefaultSettings() {
-			test.Errorf("settings = %+v", api.Values.Saved().Settings)
+			t.Errorf("settings = %+v", api.Values.Saved().Settings)
 		}
 		if header := api.Values.Saved().Headers[0]; !header.Enabled {
-			test.Error("a header without enabled is disabled")
+			t.Error("a header without enabled is disabled")
 		}
 	})
 }
 
-func TestDecodeErrors(test *testing.T) {
-	example := string(readGolden(test, "example.json"))
+func TestDecodeErrors(t *testing.T) {
+	example := string(readGolden(t, "example.json"))
 	cases := []struct {
 		name  string
 		text  string
@@ -120,46 +120,46 @@ func TestDecodeErrors(test *testing.T) {
 		{"WS-021/invalid UTF-8 is rejected", strings.Replace(example, "Example workspace", "Example \xff workspace", 1), "\xff", 0, "not valid UTF-8"},
 	}
 	for _, testCase := range cases {
-		test.Run(testCase.name, func(test *testing.T) {
+		t.Run(testCase.name, func(t *testing.T) {
 			_, err := Decode([]byte(testCase.text))
 			var formatError *FormatError
 			if !errors.As(err, &formatError) || !errors.Is(err, ErrInvalidFormat) {
-				test.Fatalf("Decode() error = %v, want a *FormatError", err)
+				t.Fatalf("Decode() error = %v, want a *FormatError", err)
 			}
 			offset := strings.Index(testCase.text, testCase.at)
 			if offset < 0 {
-				test.Fatalf("the test text does not contain %q", testCase.at)
+				t.Fatalf("the test text does not contain %q", testCase.at)
 			}
 			want := newFormatError([]byte(testCase.text), offset+testCase.shift, "", "")
 			if formatError.Line != want.Line || formatError.Column != want.Column || !strings.Contains(formatError.Cause, testCase.cause) {
-				test.Errorf("Decode() error = %v, want line %d, column %d, cause containing %q", err, want.Line, want.Column, testCase.cause)
+				t.Errorf("Decode() error = %v, want line %d, column %d, cause containing %q", err, want.Line, want.Column, testCase.cause)
 			}
 		})
 	}
 
-	test.Run("WS-021/lines and columns count from 1 and count characters", func(test *testing.T) {
+	t.Run("WS-021/lines and columns count from 1 and count characters", func(t *testing.T) {
 		formatError := newFormatError([]byte("{\n  \"größe\": x"), len("{\n  \"größe\": "), "", "")
 		if formatError.Line != 2 || formatError.Column != 12 {
-			test.Errorf("position = %d:%d, want 2:12", formatError.Line, formatError.Column)
+			t.Errorf("position = %d:%d, want 2:12", formatError.Line, formatError.Column)
 		}
 	})
 
-	test.Run("WS-021/duplicate API names are rejected", func(test *testing.T) {
-		text := strings.Replace(string(readGolden(test, "complete.json")), `"name": "Empty API"`, `"name": "Shop API"`, 1)
+	t.Run("WS-021/duplicate API names are rejected", func(t *testing.T) {
+		text := strings.Replace(string(readGolden(t, "complete.json")), `"name": "Empty API"`, `"name": "Shop API"`, 1)
 		if _, err := Decode([]byte(text)); err == nil || !strings.Contains(err.Error(), `API name "Shop API"`) {
-			test.Errorf("Decode() error = %v", err)
+			t.Errorf("Decode() error = %v", err)
 		}
 	})
 
-	test.Run("WS-021/duplicate request names in an API are rejected", func(test *testing.T) {
-		text := strings.Replace(string(readGolden(test, "complete.json")), `"name": "upload"`, `"name": "createOrder"`, 1)
+	t.Run("WS-021/duplicate request names in an API are rejected", func(t *testing.T) {
+		text := strings.Replace(string(readGolden(t, "complete.json")), `"name": "upload"`, `"name": "createOrder"`, 1)
 		if _, err := Decode([]byte(text)); err == nil || !strings.Contains(err.Error(), `request name "createOrder"`) {
-			test.Errorf("Decode() error = %v", err)
+			t.Errorf("Decode() error = %v", err)
 		}
 	})
 
-	test.Run("TPL-012/saving updates the names stored in references", func(test *testing.T) {
-		workspace := mustDecode(test, readGolden(test, "example.json"))
+	t.Run("TPL-012/saving updates the names stored in references", func(t *testing.T) {
+		workspace := mustDecode(t, readGolden(t, "example.json"))
 		api := workspace.APIs[0]
 		api.Variables[0].Name = "version"
 		request := workspace.Request("01JDX3K7Q4N9V8R2T6W5Y1Z0AJ")
@@ -174,41 +174,41 @@ func TestDecodeErrors(test *testing.T) {
 			`{ "variable": "version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD", "value": "v1" }`,
 		} {
 			if !strings.Contains(encoded, want) {
-				test.Errorf("the encoded workspace lacks %s:\n%s", want, encoded)
+				t.Errorf("the encoded workspace lacks %s:\n%s", want, encoded)
 			}
 		}
 	})
 
-	test.Run("TPL-012/references to deleted elements keep their stored name", func(test *testing.T) {
-		workspace := mustDecode(test, readGolden(test, "example.json"))
+	t.Run("TPL-012/references to deleted elements keep their stored name", func(t *testing.T) {
+		workspace := mustDecode(t, readGolden(t, "example.json"))
 		workspace.APIs[0].Variables = nil
 		if encoded := string(Encode(workspace)); !strings.Contains(encoded, "{{env.api_version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD}}") {
-			test.Errorf("the dangling reference changed:\n%s", encoded)
+			t.Errorf("the dangling reference changed:\n%s", encoded)
 		}
 	})
 
-	test.Run("WS-021/a newer schema version is refused", func(test *testing.T) {
+	t.Run("WS-021/a newer schema version is refused", func(t *testing.T) {
 		text := strings.Replace(example, `"schema_version": 1`, `"schema_version": 2`, 1)
 		if _, err := Decode([]byte(text)); !errors.Is(err, ErrUnsupportedVersion) {
-			test.Errorf("Decode() error = %v, want %v", err, ErrUnsupportedVersion)
+			t.Errorf("Decode() error = %v, want %v", err, ErrUnsupportedVersion)
 		}
 	})
 }
 
-func readGolden(test *testing.T, name string) []byte {
-	test.Helper()
+func readGolden(t *testing.T, name string) []byte {
+	t.Helper()
 	data, err := os.ReadFile("testdata/" + name)
 	if err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
 	return data
 }
 
-func mustDecode(test *testing.T, data []byte) *model.Workspace {
-	test.Helper()
+func mustDecode(t *testing.T, data []byte) *model.Workspace {
+	t.Helper()
 	workspace, err := Decode(data)
 	if err != nil {
-		test.Fatalf("Decode() error = %v", err)
+		t.Fatalf("Decode() error = %v", err)
 	}
 	return workspace
 }

@@ -27,6 +27,9 @@ const (
 	contentTypeBinary = "application/octet-stream"
 )
 
+// textAuthenticationField names the authentication field %1 in messages.
+const textAuthenticationField = "the authentication field %1"
+
 // Outgoing is a request prepared on the UI thread. Its body is read in the
 // goroutine that sends it, because it may come from files.
 type Outgoing struct {
@@ -221,13 +224,17 @@ func (work preparation) multipart(parts []model.Part) (func() ([]byte, error), s
 			}
 			target, err := writer.CreatePart(part.header)
 			if err != nil {
+				// not testable: the multipart writer writes into a
+				// bytes.Buffer, which never fails.
 				return nil, err
 			}
 			if _, err := target.Write(content); err != nil {
+				// not testable: see above.
 				return nil, err
 			}
 		}
 		if err := writer.Close(); err != nil {
+			// not testable: see above.
 			return nil, err
 		}
 		return buffer.Bytes(), nil
@@ -309,7 +316,7 @@ func Prepare(workspace *model.Workspace, request *model.Request, refs *Reference
 	prepared := Outgoing{Request: transport.Request{Method: values.Method, URL: address, Headers: headers}, Body: body}
 	authentication, _ := model.EffectiveAuth(inheritance, values.Auth, request.ID)
 	applied, err := auth.Apply(authentication, func(stored, what string) (string, error) {
-		return work.text(stored, i18n.Tr("the authentication field %1", what), template.Verbatim)
+		return work.text(stored, i18n.Tr(textAuthenticationField, what), template.Verbatim)
 	}, SecretMask)
 	if err != nil {
 		return Outgoing{}, err
@@ -341,7 +348,7 @@ func ComposedURL(request *model.Request, refs *References, workspacePath string)
 	inheritance, _ := refs.Workspace.InheritedIn(request.ID, refs.Environment.ID)
 	authentication, _ := model.EffectiveAuth(inheritance, values.Auth, request.ID)
 	if authentication != nil && authentication.Type == model.AuthAPIKey && authentication.In == "query" {
-		if name, err := work.text(authentication.Name, i18n.Tr("the authentication field %1", "name"), template.Verbatim); err == nil && name != "" {
+		if name, err := work.text(authentication.Name, i18n.Tr(textAuthenticationField, "name"), template.Verbatim); err == nil && name != "" {
 			marker := fmt.Sprintf("ALVISSMARKER%dX", len(work.markers))
 			work.markers[marker] = SecretMask
 			address = appendQuery(address, []transport.Header{{Name: name, Value: marker}})

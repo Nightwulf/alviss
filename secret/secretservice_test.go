@@ -26,6 +26,11 @@ type fakeService struct {
 	completed chan []any
 	calls     []string
 	itemCount int
+	// failures and replies replace the answer to a method; subscribeErr
+	// makes subscribing fail.
+	failures     map[string]error
+	replies      map[string][]any
+	subscribeErr error
 }
 
 type fakeItem struct {
@@ -34,83 +39,90 @@ type fakeItem struct {
 	value      []byte
 }
 
-func TestSecretService(test *testing.T) {
+func TestSecretService(t *testing.T) {
 	for _, supportDH := range []bool{true, false} {
-		test.Run(fmt.Sprintf("SEC-004/values are stored, read and deleted with Diffie-Hellman %v", supportDH), func(test *testing.T) {
+		t.Run(fmt.Sprintf("SEC-004/values are stored, read and deleted with Diffie-Hellman %v", supportDH), func(t *testing.T) {
 			fake, service := newFakeSecretService(supportDH)
 			ctx := context.Background()
 			label := Label{Workspace: "Work", API: "Shop", Environment: "staging", Secret: "password"}
 			if err := service.Set(ctx, testAddress, label, "hunter2 ünï"); err != nil {
-				test.Fatal(err)
+				t.Fatal(err)
 			}
 			if (fake.key != nil) != supportDH {
-				test.Errorf("session key negotiated = %v, want %v", fake.key != nil, supportDH)
+				t.Errorf("session key negotiated = %v, want %v", fake.key != nil, supportDH)
 			}
 			for _, item := range fake.items {
 				if item.label != "Alviss: Work/Shop/staging/password" || item.attributes["application"] != "alviss" ||
 					item.attributes["workspace"] != string(testAddress.Workspace) || item.attributes["api"] != string(testAddress.API) ||
 					item.attributes["environment"] != string(testAddress.Environment) || item.attributes["secret"] != string(testAddress.Secret) {
-					test.Errorf("item = %+v", item)
+					t.Errorf("item = %+v", item)
 				}
 			}
 			value, found, err := service.Get(ctx, testAddress)
 			if err != nil || !found || value != "hunter2 ünï" {
-				test.Errorf("Get() = %q, %v, %v", value, found, err)
+				t.Errorf("Get() = %q, %v, %v", value, found, err)
 			}
 			other := testAddress
 			other.Environment = "01JDX3K7Q4N9V8R2T6W5Y1Z0AG"
 			if _, found, _ := service.Get(ctx, other); found {
-				test.Error("a value of another environment was found")
+				t.Error("a value of another environment was found")
 			}
 			if err := service.Delete(ctx, testAddress); err != nil || len(fake.items) != 0 {
-				test.Errorf("Delete() = %v, items = %d", err, len(fake.items))
+				t.Errorf("Delete() = %v, items = %d", err, len(fake.items))
 			}
 		})
 	}
 
-	test.Run("SEC-004/a locked collection is unlocked through the system prompt", func(test *testing.T) {
+	t.Run("SEC-004/a locked collection is unlocked through the system prompt", func(t *testing.T) {
 		fake, service := newFakeSecretService(true)
 		ctx := context.Background()
 		service.Set(ctx, testAddress, Label{}, "hunter2")
 		fake.locked = true
 		value, found, err := service.Get(ctx, testAddress)
 		if err != nil || !found || value != "hunter2" || fake.prompts != 1 {
-			test.Errorf("Get() = %q, %v, %v; prompts %d", value, found, err, fake.prompts)
+			t.Errorf("Get() = %q, %v, %v; prompts %d", value, found, err, fake.prompts)
 		}
 	})
 
-	test.Run("SEC-004/a dismissed prompt cancels", func(test *testing.T) {
+	t.Run("SEC-004/a dismissed prompt cancels", func(t *testing.T) {
 		fake, service := newFakeSecretService(true)
 		ctx := context.Background()
 		service.Set(ctx, testAddress, Label{}, "hunter2")
 		fake.locked, fake.dismiss = true, true
 		if _, _, err := service.Get(ctx, testAddress); !errors.Is(err, ErrCancelled) {
-			test.Errorf("Get() error = %v, want %v", err, ErrCancelled)
+			t.Errorf("Get() error = %v, want %v", err, ErrCancelled)
 		}
 	})
 
-	test.Run("the session key follows the Secret Service specification", func(test *testing.T) {
+	t.Run("the session key follows the Secret Service specification", func(t *testing.T) {
 		private := big.NewInt(12345)
 		peer := new(big.Int).Exp(big.NewInt(2), big.NewInt(67890), dhPrime)
 		key, err := sessionKey(private, peer)
 		other, _ := sessionKey(big.NewInt(67890), new(big.Int).Exp(big.NewInt(2), private, dhPrime))
 		if err != nil || len(key) != 16 || !bytes.Equal(key, other) {
-			test.Errorf("keys = %x, %x, %v", key, other, err)
+			t.Errorf("keys = %x, %x, %v", key, other, err)
 		}
 		if _, err := sessionKey(private, big.NewInt(1)); err == nil {
-			test.Error("an invalid public key was accepted")
+			t.Error("an invalid public key was accepted")
 		}
 	})
 }
 
 func newFakeSecretService(supportDH bool) (*fakeService, *SecretService) {
-	fake := &fakeService{supportDH: supportDH, items: map[dbus.ObjectPath]fakeItem{}, completed: make(chan []any, 1)}
+	fake := &fakeService{supportDH: supportDH, items: map[dbus.ObjectPath]fakeItem{}, completed: make(chan []any, 1),
+		failures: map[string]error{}, replies: map[string][]any{}}
 	return fake, &SecretService{connect: func() (bus, error) { return fake, nil }}
 }
 
 // Call implements bus.
 func (fake *fakeService) Call(_ context.Context, _ string, path dbus.ObjectPath, iface, member string, args ...any) ([]any, error) {
 	fake.calls = append(fake.calls, member)
+	if err := fake.failures[member]; err != nil {
+		return nil, err
+	}
+	if reply, ok := fake.replies[member]; ok {
+		return reply, nil
+	}
 	switch member {
 	case "Ping":
 		return nil, nil
@@ -187,6 +199,9 @@ func (fake *fakeService) Call(_ context.Context, _ string, path dbus.ObjectPath,
 
 // Subscribe implements bus.
 func (fake *fakeService) Subscribe(context.Context, dbus.ObjectPath, string, string) (<-chan []any, func(), error) {
+	if fake.subscribeErr != nil {
+		return nil, nil, fake.subscribeErr
+	}
 	return fake.completed, func() {}, nil
 }
 

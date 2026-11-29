@@ -182,7 +182,7 @@ func (presenter *Presenter) showSecretStates(api *model.API) {
 		if store == nil && len(api.Secrets) > 0 {
 			states.Error = presenter.storeProblem
 			if states.Error == "" {
-				states.Error = i18n.Tr("No secret store is available, so secret values cannot be entered.")
+				states.Error = i18n.Tr(textNoSecretStore)
 			}
 		}
 		presenter.screen.SetSecretStates(encodeJSON(states))
@@ -192,7 +192,7 @@ func (presenter *Presenter) showSecretStates(api *model.API) {
 		for _, address := range addresses {
 			_, found, err := store.Get(context.Background(), address)
 			if err != nil {
-				states.Error = i18n.Tr("The secret store cannot be read: %1", err)
+				states.Error = i18n.Tr(textSecretStoreUnreadable, err)
 				break
 			}
 			if states.States[string(address.Environment)] == nil {
@@ -217,7 +217,7 @@ func (presenter *Presenter) setSecret(secretID, environmentID model.ULID, value 
 		return
 	}
 	if store == nil {
-		presenter.screen.ShowMessage(i18n.Tr("No secret store is available, so secret values cannot be entered."))
+		presenter.screen.ShowMessage(i18n.Tr(textNoSecretStore))
 		return
 	}
 	_, api := presenter.workspace.Environment(environmentID)
@@ -256,7 +256,7 @@ func (presenter *Presenter) revealSecret(secretID, environmentID model.ULID) {
 			switch {
 			case generation != presenter.generation:
 			case err != nil:
-				presenter.screen.ShowMessage(i18n.Tr("The secret store cannot be read: %1", err))
+				presenter.screen.ShowMessage(i18n.Tr(textSecretStoreUnreadable, err))
 			case !found:
 				presenter.screen.ShowMessage(i18n.Tr("The secret has no value in this environment."))
 			default:
@@ -346,7 +346,7 @@ func (presenter *Presenter) secretAddress(secretID, environmentID model.ULID) (s
 	}
 	environmentName := environment.Name
 	if environment == api.BaseEnvironment {
-		environmentName = i18n.Tr("Base environment")
+		environmentName = i18n.Tr(textBaseEnvironment)
 	}
 	address := secret.Address{Workspace: presenter.workspace.ID, API: api.ID, Environment: environment.ID, Secret: declaration.ID}
 	label := secret.Label{Workspace: presenter.workspace.Name, API: api.Name, Environment: environmentName, Secret: declaration.Name}

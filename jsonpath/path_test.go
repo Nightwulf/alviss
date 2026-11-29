@@ -2,7 +2,7 @@ package jsonpath
 
 import "testing"
 
-func TestDisplayPath(test *testing.T) {
+func TestDisplayPath(t *testing.T) {
 	cases := []struct {
 		name     string
 		segments []Segment
@@ -19,12 +19,13 @@ func TestDisplayPath(test *testing.T) {
 		{"RSP-012/the empty name is bracketed", []Segment{NameSegment("")}, "$['']"},
 		{"RSP-012/quotes and backslashes are escaped", []Segment{NameSegment(`it's a\b`)}, `$['it\'s a\\b']`},
 		{"RSP-012/control characters are escaped", []Segment{NameSegment("a\nb\x01")}, `$['a\nb\u0001']`},
+		{"RSP-012/all short escapes are used", []Segment{NameSegment("\b\f\r\t")}, `$['\b\f\r\t']`},
 		{"RSP-012/array elements use non-negative indices", []Segment{IndexSegment(12), IndexSegment(0)}, "$[12][0]"},
 	}
 	for _, testCase := range cases {
-		test.Run(testCase.name, func(test *testing.T) {
+		t.Run(testCase.name, func(t *testing.T) {
 			if got := DisplayPath(testCase.segments); got != testCase.want {
-				test.Errorf("DisplayPath() = %q, want %q", got, testCase.want)
+				t.Errorf("DisplayPath() = %q, want %q", got, testCase.want)
 			}
 		})
 	}

@@ -299,6 +299,9 @@ func (presenter *Presenter) responsePath(line, column int) {
 	}()
 }
 
+// not testable: the methods of bridgeScreen only forward to the bridge, which
+// needs a running Qt application; the bridge is tested in its own package.
+
 func (bridgeScreen) Dispatch(task func())    { bridge.Dispatch(task) }
 func (bridgeScreen) SetSending(sending bool) { bridge.SetSending(sending) }
 func (bridgeScreen) SetWorkspace(snapshot string) {
@@ -330,6 +333,7 @@ func (bridgeScreen) Confirm(question string, answered func(bool)) {
 }
 
 // ShowResponse shows view, whose JSON description is encodedView.
+// not testable: forwards to the bridge, see above.
 func (bridgeScreen) ShowResponse(view responseView, encodedView string) {
 	var source bridge.ResponseSource
 	if view.text != nil {
@@ -338,9 +342,11 @@ func (bridgeScreen) ShowResponse(view responseView, encodedView string) {
 	bridge.ShowResponse(encodedView, source)
 }
 
+// not testable: forwards to the bridge, see above.
 func (bridgeScreen) SetResponsePath(path string) { bridge.SetResponsePath(path) }
 
 // ShowSearch shows a search result, whose JSON description is summary.
+// not testable: forwards to the bridge, see above.
 func (bridgeScreen) ShowSearch(summary string, result *searchResult) {
 	var source bridge.SearchResult
 	if result != nil {

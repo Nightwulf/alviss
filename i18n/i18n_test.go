@@ -2,7 +2,7 @@ package i18n
 
 import "testing"
 
-func TestTr(test *testing.T) {
+func TestTr(t *testing.T) {
 	cases := []struct {
 		name string
 		text string
@@ -22,10 +22,10 @@ func TestTr(test *testing.T) {
 		{"non-ASCII text is kept", "Größe: %1", []any{"5 MiB"}, "Größe: 5 MiB"},
 	}
 	for _, testCase := range cases {
-		test.Run(testCase.name, func(test *testing.T) {
+		t.Run(testCase.name, func(t *testing.T) {
 			got := Tr(testCase.text, testCase.args...)
 			if got != testCase.want {
-				test.Errorf("Tr(%q, %v) = %q, want %q", testCase.text, testCase.args, got, testCase.want)
+				t.Errorf("Tr(%q, %v) = %q, want %q", testCase.text, testCase.args, got, testCase.want)
 			}
 		})
 	}

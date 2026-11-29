@@ -49,6 +49,8 @@ func Decode(data []byte) (workspace *model.Workspace, err error) {
 		if recovered := recover(); recovered != nil {
 			formatError, ok := recovered.(*FormatError)
 			if !ok {
+				// not testable: decoding panics only with *FormatError; any
+				// other panic is a defect and is passed on.
 				panic(recovered)
 			}
 			workspace, err = nil, formatError

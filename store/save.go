@@ -39,9 +39,12 @@ func WriteFile(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	if err := temporary.Sync(); err != nil {
+		// not testable: syncing an open, freshly written file fails only on
+		// device errors.
 		return err
 	}
 	if err := temporary.Close(); err != nil {
+		// not testable: see above.
 		return err
 	}
 	if err := os.Rename(temporary.Name(), path); err != nil {

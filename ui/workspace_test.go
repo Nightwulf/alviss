@@ -48,257 +48,257 @@ type fakeScreen struct {
 	answer            bool
 }
 
-func TestWorkspacePresenter(test *testing.T) {
-	test.Run("WS-004/a structural change saves the workspace", func(test *testing.T) {
-		presenter, screen, path := newOpenPresenter(test)
+func TestWorkspacePresenter(t *testing.T) {
+	t.Run("WS-004/a structural change saves the workspace", func(t *testing.T) {
+		presenter, screen, path := newOpenPresenter(t)
 		presenter.Command(`{"command":"new_api","name":"Shop"}`)
-		flush(test, presenter)
-		workspace := readWorkspace(test, path)
+		flush(t, presenter)
+		workspace := readWorkspace(t, path)
 		if len(workspace.APIs) != 1 || workspace.APIs[0].Name != "Shop" {
-			test.Fatalf("saved APIs = %+v", workspace.APIs)
+			t.Fatalf("saved APIs = %+v", workspace.APIs)
 		}
 		api := workspace.APIs[0]
 		presenter.Command(`{"command":"new_request","name":"list","id":"` + string(api.ID) + `"}`)
-		flush(test, presenter)
-		if saved := readWorkspace(test, path); len(saved.APIs[0].Items) != 1 {
-			test.Errorf("the new request was not saved")
+		flush(t, presenter)
+		if saved := readWorkspace(t, path); len(saved.APIs[0].Items) != 1 {
+			t.Errorf("the new request was not saved")
 		}
 		if last := screen.lastRequest(); last.Name != "list" || last.Method != "GET" {
-			test.Errorf("the new request is not loaded into the editor: %+v", last)
+			t.Errorf("the new request is not loaded into the editor: %+v", last)
 		}
 	})
 
-	test.Run("WS-005/editing marks the request as modified without saving it", func(test *testing.T) {
-		presenter, screen, path := newOpenPresenter(test)
-		requestID := addRequest(test, presenter, "list")
-		flush(test, presenter)
-		before := readFile(test, path)
+	t.Run("WS-005/editing marks the request as modified without saving it", func(t *testing.T) {
+		presenter, screen, path := newOpenPresenter(t)
+		requestID := addRequest(t, presenter, "list")
+		flush(t, presenter)
+		before := readFile(t, path)
 		presenter.EditorChanged(editorJSON("POST", "http://example.org/changed", "payload"))
-		flush(test, presenter)
-		if readFile(test, path) != before {
-			test.Error("editing wrote the workspace file")
+		flush(t, presenter)
+		if readFile(t, path) != before {
+			t.Error("editing wrote the workspace file")
 		}
 		request := presenter.workspace.Request(requestID)
 		if !request.Modified() || request.Values.Working().Method != "POST" {
-			test.Errorf("modified = %v, working = %+v", request.Modified(), request.Values.Working())
+			t.Errorf("modified = %v, working = %+v", request.Modified(), request.Values.Working())
 		}
 		if title := screen.titles[len(screen.titles)-1]; title != "list *" {
-			test.Errorf("editor title = %q, want the modified mark", title)
+			t.Errorf("editor title = %q, want the modified mark", title)
 		}
 	})
 
-	test.Run("WS-006/modified elements are marked in the workspace tree", func(test *testing.T) {
-		presenter, screen, _ := newOpenPresenter(test)
-		addRequest(test, presenter, "list")
+	t.Run("WS-006/modified elements are marked in the workspace tree", func(t *testing.T) {
+		presenter, screen, _ := newOpenPresenter(t)
+		addRequest(t, presenter, "list")
 		presenter.EditorChanged(editorJSON("GET", "http://example.org/changed", ""))
 		snapshot := screen.lastSnapshot()
 		if !snapshot.Modified || !snapshot.Nodes[0].Children[0].Modified || snapshot.Nodes[0].Modified {
-			test.Errorf("snapshot = %+v", snapshot)
+			t.Errorf("snapshot = %+v", snapshot)
 		}
 	})
 
-	test.Run("WS-007/saving writes all modified elements", func(test *testing.T) {
-		presenter, screen, path := newOpenPresenter(test)
-		addRequest(test, presenter, "list")
+	t.Run("WS-007/saving writes all modified elements", func(t *testing.T) {
+		presenter, screen, path := newOpenPresenter(t)
+		addRequest(t, presenter, "list")
 		presenter.EditorChanged(editorJSON("PUT", "http://example.org/saved", "line one\nline two"))
 		presenter.Command(`{"command":"save"}`)
-		flush(test, presenter)
-		saved := firstRequest(readWorkspace(test, path)).Values.Saved()
+		flush(t, presenter)
+		saved := firstRequest(readWorkspace(t, path)).Values.Saved()
 		if saved.Method != "PUT" || saved.URL != "http://example.org/saved" || strings.Join(saved.Body.Lines, "|") != "line one|line two" {
-			test.Errorf("saved values = %+v", saved)
+			t.Errorf("saved values = %+v", saved)
 		}
 		if screen.lastSnapshot().Modified {
-			test.Error("the workspace is still marked as modified after saving")
+			t.Error("the workspace is still marked as modified after saving")
 		}
 	})
 
-	test.Run("WS-008/a structural change writes only saved values and keeps the mark", func(test *testing.T) {
-		presenter, screen, path := newOpenPresenter(test)
-		requestID := addRequest(test, presenter, "list")
+	t.Run("WS-008/a structural change writes only saved values and keeps the mark", func(t *testing.T) {
+		presenter, screen, path := newOpenPresenter(t)
+		requestID := addRequest(t, presenter, "list")
 		presenter.EditorChanged(editorJSON("DELETE", "http://example.org/unsaved", ""))
 		presenter.Command(`{"command":"rename","id":"` + string(requestID) + `","name":"renamed"}`)
-		flush(test, presenter)
-		saved := firstRequest(readWorkspace(test, path))
+		flush(t, presenter)
+		saved := firstRequest(readWorkspace(t, path))
 		if saved.Name != "renamed" || saved.Values.Saved().Method != "GET" || saved.Values.Saved().URL != "" {
-			test.Errorf("saved request = %q %+v", saved.Name, saved.Values.Saved())
+			t.Errorf("saved request = %q %+v", saved.Name, saved.Values.Saved())
 		}
 		if !screen.lastSnapshot().Nodes[0].Children[0].Modified {
-			test.Error("the request lost its modified mark")
+			t.Error("the request lost its modified mark")
 		}
 	})
 
-	test.Run("WS-009/sending a modified request uses its unsaved values", func(test *testing.T) {
+	t.Run("WS-009/sending a modified request uses its unsaved values", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			body, _ := io.ReadAll(request.Body)
 			io.WriteString(writer, request.Method+" "+request.URL.Path+" "+string(body))
 		}))
 		defer server.Close()
-		presenter, screen, _ := newOpenPresenter(test)
-		addRequest(test, presenter, "list")
+		presenter, screen, _ := newOpenPresenter(t)
+		addRequest(t, presenter, "list")
 		state := editorJSON("POST", server.URL+"/unsaved", "draft")
 		presenter.EditorChanged(state)
 		presenter.Send(state)
-		pump(test, screen, func() bool { return len(screen.responses) > 0 })
+		pump(t, screen, func() bool { return len(screen.responses) > 0 })
 		if body := screen.responses[0].Body; body != "POST /unsaved draft" {
-			test.Errorf("server received %q", body)
+			t.Errorf("server received %q", body)
 		}
 	})
 
-	test.Run("WS-010/closing discards unsaved values", func(test *testing.T) {
-		presenter, screen, path := newOpenPresenter(test)
-		addRequest(test, presenter, "list")
+	t.Run("WS-010/closing discards unsaved values", func(t *testing.T) {
+		presenter, screen, path := newOpenPresenter(t)
+		addRequest(t, presenter, "list")
 		presenter.EditorChanged(editorJSON("PATCH", "http://example.org/discarded", ""))
 		presenter.Command(`{"command":"close_workspace"}`)
-		flush(test, presenter)
+		flush(t, presenter)
 		if presenter.workspace != nil || screen.lastSnapshot().Open || screen.lastRequest().ID != "" {
-			test.Error("the workspace is still shown after closing")
+			t.Error("the workspace is still shown after closing")
 		}
-		if saved := firstRequest(readWorkspace(test, path)).Values.Saved(); saved.Method != "GET" {
-			test.Errorf("closing saved the unsaved values: %+v", saved)
+		if saved := firstRequest(readWorkspace(t, path)).Values.Saved(); saved.Method != "GET" {
+			t.Errorf("closing saved the unsaved values: %+v", saved)
 		}
 		if _, err := os.Stat(path + ".lock"); !os.IsNotExist(err) {
-			test.Errorf("the lock was not released: %v", err)
+			t.Errorf("the lock was not released: %v", err)
 		}
 	})
 
-	test.Run("WS-014/a workspace locked by another process opens read-only", func(test *testing.T) {
-		path := filepath.Join(test.TempDir(), "locked.json")
-		writeWorkspace(test, path, "Locked")
+	t.Run("WS-014/a workspace locked by another process opens read-only", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "locked.json")
+		writeWorkspace(t, path, "Locked")
 		other, err := store.AcquireLock(path)
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		defer other.Release()
-		presenter, screen := newTestPresenter(test)
-		openAndWait(test, presenter, screen, path)
+		presenter, screen := newTestPresenter(t)
+		openAndWait(t, presenter, screen, path)
 		if !presenter.readOnly || !screen.lastSnapshot().ReadOnly || len(screen.messages) == 0 {
-			test.Fatalf("read-only = %v, messages = %v", presenter.readOnly, screen.messages)
+			t.Fatalf("read-only = %v, messages = %v", presenter.readOnly, screen.messages)
 		}
-		before := readFile(test, path)
+		before := readFile(t, path)
 		presenter.Command(`{"command":"new_api","name":"Refused"}`)
-		flush(test, presenter)
-		if readFile(test, path) != before || len(presenter.workspace.APIs) != 0 {
-			test.Error("a read-only workspace was changed")
+		flush(t, presenter)
+		if readFile(t, path) != before || len(presenter.workspace.APIs) != 0 {
+			t.Error("a read-only workspace was changed")
 		}
 	})
 
-	test.Run("WS-016/an external change without unsaved values reloads the workspace", func(test *testing.T) {
-		presenter, screen, path := newOpenPresenter(test)
-		flush(test, presenter)
-		writeWorkspace(test, path, "Changed elsewhere")
+	t.Run("WS-016/an external change without unsaved values reloads the workspace", func(t *testing.T) {
+		presenter, screen, path := newOpenPresenter(t)
+		flush(t, presenter)
+		writeWorkspace(t, path, "Changed elsewhere")
 		presenter.externalChange(presenter.generation)
-		pump(test, screen, func() bool { return presenter.workspace.Name == "Changed elsewhere" })
+		pump(t, screen, func() bool { return presenter.workspace.Name == "Changed elsewhere" })
 		if len(screen.questions) != 0 {
-			test.Errorf("the user was asked: %v", screen.questions)
+			t.Errorf("the user was asked: %v", screen.questions)
 		}
 	})
 
-	test.Run("WS-017/with unsaved values the user decides about reloading", func(test *testing.T) {
+	t.Run("WS-017/with unsaved values the user decides about reloading", func(t *testing.T) {
 		for _, accept := range []bool{false, true} {
-			presenter, screen, path := newOpenPresenter(test)
-			addRequest(test, presenter, "list")
+			presenter, screen, path := newOpenPresenter(t)
+			addRequest(t, presenter, "list")
 			presenter.EditorChanged(editorJSON("POST", "http://example.org/local", ""))
-			flush(test, presenter)
-			writeWorkspace(test, path, "Changed elsewhere")
+			flush(t, presenter)
+			writeWorkspace(t, path, "Changed elsewhere")
 			screen.answer = accept
 			presenter.externalChange(presenter.generation)
 			if len(screen.questions) != 1 {
-				test.Fatalf("questions = %v", screen.questions)
+				t.Fatalf("questions = %v", screen.questions)
 			}
 			if accept {
-				pump(test, screen, func() bool { return presenter.workspace.Name == "Changed elsewhere" })
+				pump(t, screen, func() bool { return presenter.workspace.Name == "Changed elsewhere" })
 			} else {
-				flush(test, presenter)
+				flush(t, presenter)
 				if presenter.workspace.Name == "Changed elsewhere" || !presenter.workspace.Modified() {
-					test.Error("the local changes were discarded although the user kept them")
+					t.Error("the local changes were discarded although the user kept them")
 				}
 			}
 		}
 	})
 
-	test.Run("WS-021/an invalid workspace file is refused with location and cause", func(test *testing.T) {
-		path := filepath.Join(test.TempDir(), "broken.json")
+	t.Run("WS-021/an invalid workspace file is refused with location and cause", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "broken.json")
 		if err := os.WriteFile(path, []byte("{\n  \"schema_version\": 1,\n  \"id\": 5\n}\n"), 0o644); err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
-		presenter, screen := newTestPresenter(test)
+		presenter, screen := newTestPresenter(t)
 		presenter.Command(`{"command":"open_workspace","path":"` + path + `"}`)
-		pump(test, screen, func() bool { return len(screen.messages) > 0 })
+		pump(t, screen, func() bool { return len(screen.messages) > 0 })
 		if presenter.workspace != nil || !strings.Contains(screen.messages[0], "line 3, column 9") {
-			test.Errorf("message = %q", screen.messages[0])
+			t.Errorf("message = %q", screen.messages[0])
 		}
 	})
 
-	test.Run("WS-020/a newer schema version is refused and the user informed", func(test *testing.T) {
-		path := filepath.Join(test.TempDir(), "newer.json")
+	t.Run("WS-020/a newer schema version is refused and the user informed", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "newer.json")
 		newer := `{"schema_version": 2, "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AB", "name": "Future", "apis": [], "colour": "blue"}`
 		if err := os.WriteFile(path, []byte(newer), 0o644); err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
-		presenter, screen := newTestPresenter(test)
+		presenter, screen := newTestPresenter(t)
 		presenter.Command(`{"command":"open_workspace","path":"` + path + `"}`)
-		pump(test, screen, func() bool { return len(screen.messages) > 0 })
+		pump(t, screen, func() bool { return len(screen.messages) > 0 })
 		if presenter.workspace != nil || !strings.Contains(screen.messages[0], "schema version 2 is not supported") {
-			test.Errorf("workspace open = %v, message = %q", presenter.workspace != nil, screen.messages[0])
+			t.Errorf("workspace open = %v, message = %q", presenter.workspace != nil, screen.messages[0])
 		}
 		if _, err := os.Stat(path + ".lock"); !os.IsNotExist(err) {
-			test.Errorf("the refused workspace is still locked: %v", err)
+			t.Errorf("the refused workspace is still locked: %v", err)
 		}
-		if readFile(test, path) != newer {
-			test.Error("the refused file was changed")
+		if readFile(t, path) != newer {
+			t.Error("the refused file was changed")
 		}
 	})
 
-	test.Run("ORG-008/moving to another API reports changed inherited settings", func(test *testing.T) {
-		presenter, screen, _ := newOpenPresenter(test)
-		requestID := addRequest(test, presenter, "list")
+	t.Run("ORG-008/moving to another API reports changed inherited settings", func(t *testing.T) {
+		presenter, screen, _ := newOpenPresenter(t)
+		requestID := addRequest(t, presenter, "list")
 		presenter.Command(`{"command":"new_api","name":"Other"}`)
 		first := presenter.workspace.APIs[0]
 		first.Values = model.NewTracked(model.APIValues{Settings: model.DefaultSettings(), Auth: &model.Auth{Type: model.AuthBearer, Token: "fake"}})
 		other := presenter.workspace.APIs[1]
 		presenter.Command(`{"command":"move","id":"` + string(requestID) + `","parent":"` + string(other.ID) + `","position":0}`)
 		if len(screen.messages) == 0 || !strings.Contains(screen.messages[len(screen.messages)-1], "authentication") {
-			test.Errorf("messages = %v", screen.messages)
+			t.Errorf("messages = %v", screen.messages)
 		}
 	})
 
-	test.Run("ORG-011/deleting a referenced element lists the referencing elements", func(test *testing.T) {
-		presenter, screen, path := newOpenPresenter(test)
-		producerID := addRequest(test, presenter, "getToken")
-		consumerID := addRequest(test, presenter, "consumer")
+	t.Run("ORG-011/deleting a referenced element lists the referencing elements", func(t *testing.T) {
+		presenter, screen, path := newOpenPresenter(t)
+		producerID := addRequest(t, presenter, "getToken")
+		consumerID := addRequest(t, presenter, "consumer")
 		consumer := presenter.workspace.Request(consumerID)
 		consumer.Values = model.NewTracked(model.RequestValues{Method: "GET", URL: "/x/{{ref.getToken@" + string(producerID) + ".token@01JDX3K7Q4N9V8R2T6W5Y1Z0AK}}", Body: model.Body{Type: model.BodyNone}})
 		screen.answer = true
 		presenter.Command(`{"command":"delete","id":"` + string(producerID) + `"}`)
-		flush(test, presenter)
+		flush(t, presenter)
 		if len(screen.questions) != 1 || !strings.Contains(screen.questions[0], "consumer") {
-			test.Fatalf("questions = %v", screen.questions)
+			t.Fatalf("questions = %v", screen.questions)
 		}
-		if presenter.workspace.Request(producerID) != nil || len(readWorkspace(test, path).APIs[0].Items) != 1 {
-			test.Error("the confirmed deletion was not performed and saved")
+		if presenter.workspace.Request(producerID) != nil || len(readWorkspace(t, path).APIs[0].Items) != 1 {
+			t.Error("the confirmed deletion was not performed and saved")
 		}
 	})
 
-	test.Run("duplicates get unique names and are selected", func(test *testing.T) {
-		presenter, screen, _ := newOpenPresenter(test)
-		requestID := addRequest(test, presenter, "list")
+	t.Run("duplicates get unique names and are selected", func(t *testing.T) {
+		presenter, screen, _ := newOpenPresenter(t)
+		requestID := addRequest(t, presenter, "list")
 		presenter.Command(`{"command":"duplicate","id":"` + string(requestID) + `"}`)
 		presenter.Command(`{"command":"duplicate","id":"` + string(requestID) + `"}`)
 		names := itemNames(presenter.workspace.APIs[0].Items)
 		if strings.Join(names, "|") != "list|list copy 2|list copy" {
-			test.Errorf("names = %v", names)
+			t.Errorf("names = %v", names)
 		}
 		if screen.lastRequest().Name != "list copy 2" {
-			test.Errorf("selected = %q", screen.lastRequest().Name)
+			t.Errorf("selected = %q", screen.lastRequest().Name)
 		}
 	})
 
-	test.Run("expanded nodes are kept per workspace file", func(test *testing.T) {
-		presenter, _, path := newOpenPresenter(test)
+	t.Run("expanded nodes are kept per workspace file", func(t *testing.T) {
+		presenter, _, path := newOpenPresenter(t)
 		presenter.Command(`{"command":"expansion","ids":["01JDX3K7Q4N9V8R2T6W5Y1Z0AC"]}`)
 		saved := presenter.Shutdown()
 		if got := saved.ExpandedNodes[path]; len(got) != 1 || got[0] != "01JDX3K7Q4N9V8R2T6W5Y1Z0AC" {
-			test.Errorf("expanded nodes = %v", saved.ExpandedNodes)
+			t.Errorf("expanded nodes = %v", saved.ExpandedNodes)
 		}
 	})
 }
@@ -389,12 +389,12 @@ func (screen *fakeScreen) lastRequest() requestEditorView {
 	return screen.requests[len(screen.requests)-1]
 }
 
-func newTestPresenter(test *testing.T) (*Presenter, *fakeScreen) {
-	test.Helper()
+func newTestPresenter(t *testing.T) (*Presenter, *fakeScreen) {
+	t.Helper()
 	screen := &fakeScreen{tasks: make(chan func(), 100)}
 	memory := secret.NewMemory()
 	presenter := newPresenter(screen, transport.NewClient("test"), state.State{}, func(string, secret.PasswordPrompt) secret.Store { return memory })
-	test.Cleanup(func() {
+	t.Cleanup(func() {
 		defer func() { recover() }()
 		presenter.Shutdown()
 	})
@@ -403,58 +403,58 @@ func newTestPresenter(test *testing.T) (*Presenter, *fakeScreen) {
 
 // newOpenPresenter returns a presenter with a new, empty workspace that has
 // one API.
-func newOpenPresenter(test *testing.T) (*Presenter, *fakeScreen, string) {
-	test.Helper()
-	path := filepath.Join(test.TempDir(), "workspace.json")
-	presenter, screen := newTestPresenter(test)
+func newOpenPresenter(t *testing.T) (*Presenter, *fakeScreen, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "workspace.json")
+	presenter, screen := newTestPresenter(t)
 	presenter.Command(`{"command":"new_workspace","path":"` + path + `"}`)
-	pump(test, screen, func() bool { return presenter.lock != nil })
+	pump(t, screen, func() bool { return presenter.lock != nil })
 	return presenter, screen, path
 }
 
-func openAndWait(test *testing.T, presenter *Presenter, screen *fakeScreen, path string) {
-	test.Helper()
+func openAndWait(t *testing.T, presenter *Presenter, screen *fakeScreen, path string) {
+	t.Helper()
 	presenter.Command(`{"command":"open_workspace","path":"` + path + `"}`)
-	pump(test, screen, func() bool { return presenter.workspace != nil })
+	pump(t, screen, func() bool { return presenter.workspace != nil })
 }
 
 // addRequest adds a request to the first API, creating the API if needed.
-func addRequest(test *testing.T, presenter *Presenter, name string) model.ULID {
-	test.Helper()
+func addRequest(t *testing.T, presenter *Presenter, name string) model.ULID {
+	t.Helper()
 	if len(presenter.workspace.APIs) == 0 {
 		presenter.Command(`{"command":"new_api","name":"API"}`)
 	}
 	presenter.Command(`{"command":"new_request","name":"` + name + `","id":"` + string(presenter.workspace.APIs[0].ID) + `"}`)
 	request := presenter.workspace.Request(presenter.selected)
 	if request == nil || request.Name != name {
-		test.Fatalf("request %q was not created and selected", name)
+		t.Fatalf("request %q was not created and selected", name)
 	}
 	return request.ID
 }
 
 // pump runs dispatched tasks until condition holds.
-func pump(test *testing.T, screen *fakeScreen, condition func() bool) {
-	test.Helper()
+func pump(t *testing.T, screen *fakeScreen, condition func() bool) {
+	t.Helper()
 	deadline := time.After(10 * time.Second)
 	for !condition() {
 		select {
 		case task := <-screen.tasks:
 			task()
 		case <-deadline:
-			test.Fatal("the condition was not reached")
+			t.Fatal("the condition was not reached")
 		}
 	}
 }
 
 // flush waits until all pending saves are written.
-func flush(test *testing.T, presenter *Presenter) {
-	test.Helper()
+func flush(t *testing.T, presenter *Presenter) {
+	t.Helper()
 	done := make(chan struct{})
 	presenter.saves.run(func() { close(done) })
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
-		test.Fatal("pending saves did not finish")
+		t.Fatal("pending saves did not finish")
 	}
 }
 
@@ -469,32 +469,32 @@ func editorJSON(method, url, body string) string {
 	return string(encoded)
 }
 
-func readFile(test *testing.T, path string) string {
-	test.Helper()
+func readFile(t *testing.T, path string) string {
+	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
 	return string(data)
 }
 
-func readWorkspace(test *testing.T, path string) *model.Workspace {
-	test.Helper()
-	workspace, err := store.Decode([]byte(readFile(test, path)))
+func readWorkspace(t *testing.T, path string) *model.Workspace {
+	t.Helper()
+	workspace, err := store.Decode([]byte(readFile(t, path)))
 	if err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
 	return workspace
 }
 
-func writeWorkspace(test *testing.T, path, name string) {
-	test.Helper()
+func writeWorkspace(t *testing.T, path, name string) {
+	t.Helper()
 	workspace, err := model.NewWorkspace(name)
 	if err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
 	if err := store.WriteFile(path, store.Encode(workspace), 0o644); err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
 }
 

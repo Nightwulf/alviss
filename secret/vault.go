@@ -214,12 +214,14 @@ func (vault *Vault) setUp(ctx context.Context) error {
 	}
 	salt := make([]byte, vaultSaltLength)
 	if _, err := rand.Read(salt); err != nil {
+		// not testable: crypto/rand does not fail on supported systems.
 		return err
 	}
 	kdf := defaultKDF
 	kdf.Salt = base64.StdEncoding.EncodeToString(salt)
 	key, err := kdf.derive(password)
 	if err != nil {
+		// not testable: the salt was just generated and is always valid.
 		return err
 	}
 	vault.kdf, vault.key = kdf, key
@@ -231,14 +233,17 @@ func (vault *Vault) setUp(ctx context.Context) error {
 func (vault *Vault) write(values map[string]string) error {
 	plaintext, err := json.Marshal(values)
 	if err != nil {
+		// not testable: a map of strings always encodes.
 		return err
 	}
 	nonce := make([]byte, vaultNonceLength)
 	if _, err := rand.Read(nonce); err != nil {
+		// not testable: crypto/rand does not fail on supported systems.
 		return err
 	}
 	aead, err := newAEAD(vault.key)
 	if err != nil {
+		// not testable: the key always has the checked length of 32 bytes.
 		return err
 	}
 	ciphertext := aead.Seal(nil, nonce, plaintext, []byte(vaultAdditionalData))
@@ -252,6 +257,7 @@ func (vault *Vault) write(values map[string]string) error {
 	}
 	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
+		// not testable: vaultFile holds only plain data.
 		return err
 	}
 	return store.WriteFile(vault.path, append(data, '\n'), vaultFileMode)

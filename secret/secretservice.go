@@ -36,6 +36,12 @@ const (
 	applicationTag = "alviss"
 )
 
+// Error messages of the Secret Service client.
+const (
+	errorUnreachable   = "the Secret Service cannot be reached: %w"
+	errorInvalidSecret = "the Secret Service returned an invalid secret"
+)
+
 // dhPrime is the 1024-bit MODP group of RFC 2409, section 6.2, used by the
 // Secret Service API with generator 2.
 var dhPrime, _ = new(big.Int).SetString(
@@ -181,10 +187,11 @@ func (service *SecretService) open(ctx context.Context) error {
 	}
 	conn, err := service.connect()
 	if err != nil {
-		return fmt.Errorf("the Secret Service cannot be reached: %w", err)
+		return fmt.Errorf(errorUnreachable, err)
 	}
 	private, err := rand.Int(rand.Reader, new(big.Int).Sub(dhPrime, big.NewInt(2)))
 	if err != nil {
+		// not testable: crypto/rand does not fail on supported systems.
 		conn.Close()
 		return err
 	}
@@ -204,13 +211,13 @@ func (service *SecretService) open(ctx context.Context) error {
 		var unsupported *dbus.Error
 		if !errors.As(err, &unsupported) || unsupported.Name != "org.freedesktop.DBus.Error.NotSupported" {
 			conn.Close()
-			return fmt.Errorf("the Secret Service cannot be reached: %w", err)
+			return fmt.Errorf(errorUnreachable, err)
 		}
 		reply, err = conn.Call(ctx, serviceName, servicePath, serviceInterface, "OpenSession", algorithmPlain, dbus.Variant{Signature: "s", Value: ""})
 	}
 	if err != nil {
 		conn.Close()
-		return fmt.Errorf("the Secret Service cannot be reached: %w", err)
+		return fmt.Errorf(errorUnreachable, err)
 	}
 	session, ok := reply[1].(dbus.ObjectPath)
 	if !ok {
@@ -322,6 +329,7 @@ func (service *SecretService) encrypt(plaintext []byte) ([]byte, []byte, error) 
 	}
 	iv := make([]byte, aes.BlockSize)
 	if _, err := rand.Read(iv); err != nil {
+		// not testable: crypto/rand does not fail on supported systems.
 		return nil, nil, err
 	}
 	padding := aes.BlockSize - len(plaintext)%aes.BlockSize
@@ -340,13 +348,13 @@ func (service *SecretService) decrypt(parameters, value []byte) ([]byte, error) 
 		return nil, err
 	}
 	if len(parameters) != aes.BlockSize || len(value) == 0 || len(value)%aes.BlockSize != 0 {
-		return nil, errors.New("the Secret Service returned an invalid secret")
+		return nil, errors.New(errorInvalidSecret)
 	}
 	plaintext := make([]byte, len(value))
 	cipher.NewCBCDecrypter(block, parameters).CryptBlocks(plaintext, value)
 	padding := int(plaintext[len(plaintext)-1])
 	if padding == 0 || padding > aes.BlockSize || !bytes.Equal(plaintext[len(plaintext)-padding:], bytes.Repeat([]byte{byte(padding)}, padding)) {
-		return nil, errors.New("the Secret Service returned an invalid secret")
+		return nil, errors.New(errorInvalidSecret)
 	}
 	return plaintext[:len(plaintext)-padding], nil
 }

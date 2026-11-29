@@ -108,6 +108,8 @@ func SaveSettings(settings Settings) error {
 	}
 	data, err := json.MarshalIndent(settings.Normalized(), "", "  ")
 	if err != nil {
+		// not testable: Settings holds only plain data, whose encoding
+		// cannot fail.
 		return err
 	}
 	return store.WriteFile(filepath.Join(directory, settingsFileName), append(data, '\n'), 0o600)

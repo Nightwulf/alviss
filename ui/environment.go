@@ -278,7 +278,7 @@ func (presenter *Presenter) editAPI(id model.ULID, encoded json.RawMessage) {
 // elementLabel names an element for the user, including environments.
 func (presenter *Presenter) elementLabel(id model.ULID) string {
 	if environment, api := presenter.workspace.Environment(id); environment != nil {
-		return i18n.Tr("%1 of the API %2", resolve.EnvironmentLabel(api, environment), api.Name)
+		return i18n.Tr(textEnvironmentOfAPI, resolve.EnvironmentLabel(api, environment), api.Name)
 	}
 	return presenter.workspace.ElementName(id)
 }
@@ -376,7 +376,7 @@ func apiModified(api *model.API) bool {
 
 func selectorLabel(api *model.API, environment *model.Environment) string {
 	if environment == api.BaseEnvironment {
-		return i18n.Tr("Base environment")
+		return i18n.Tr(textBaseEnvironment)
 	}
 	if environment.Values.Working().Protected {
 		return i18n.Tr("%1 (protected)", environment.Name)

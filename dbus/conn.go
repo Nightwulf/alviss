@@ -290,6 +290,8 @@ func (conn *Conn) failure() error {
 	if conn.err != nil {
 		return conn.err
 	}
+	// not testable: pending calls are failed only after receive has set
+	// conn.err.
 	return ErrClosed
 }
 

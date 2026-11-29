@@ -36,6 +36,9 @@ mandatory and take precedence over general conventions.
   - `ctx` remains fine
 - This applies to local variables, loop variables, function parameters and
   method receivers alike — avoid single-letter names in general.
+- The rule covers self-defined names only. Names that Go idiom prescribes
+  stay as they are, for example `t *testing.T`, `b *testing.B` and
+  `m *testing.M`.
 
 ## 4. Git is off-limits
 

@@ -82,6 +82,8 @@ func Save(current State) error {
 	}
 	data, err := json.MarshalIndent(current, "", "  ")
 	if err != nil {
+		// not testable: State holds only plain data, whose encoding cannot
+		// fail.
 		return err
 	}
 	return store.WriteFile(filepath.Join(directory, fileName), append(data, '\n'), 0o600)
@@ -89,6 +91,7 @@ func Save(current State) error {
 
 func platformDir(variable, fallback string) (string, error) {
 	if runtime.GOOS == "darwin" {
+		// not testable on Linux, where the tests run: the macOS directory.
 		home, err := homeDir()
 		if err != nil {
 			return "", err

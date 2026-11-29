@@ -212,6 +212,7 @@ func encodeView(view responseView) string {
 	encoder := json.NewEncoder(&buffer)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(view); err != nil {
+		// not testable: responseView holds only types that always encode.
 		return `{"state":"error","error":` + quoteJSON(err.Error()) + `}`
 	}
 	return buffer.String()

@@ -230,12 +230,12 @@ func (text *responseText) search(query searchQuery) (*searchResult, searchSummar
 			return nil, summary
 		}
 		if !text.json {
-			summary.Error = i18n.Tr("JSONPath needs a JSON body.")
+			summary.Error = i18n.Tr(textJSONPathNeedsJSON)
 			return nil, summary
 		}
 		document, err := jsonpath.Decode([]byte(text.text))
 		if err != nil {
-			summary.Error = i18n.Tr("JSONPath needs a JSON body.")
+			summary.Error = i18n.Tr(textJSONPathNeedsJSON)
 			return nil, summary
 		}
 		trie := &pathTrie{}

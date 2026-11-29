@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-func TestMarshal(test *testing.T) {
+func TestMarshal(t *testing.T) {
 	cases := []struct {
 		name      string
 		signature string
@@ -37,64 +37,64 @@ func TestMarshal(test *testing.T) {
 			[]byte{2, 0, 0, 0, '/', 's', 0, 0, 2, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 't', 'e', 'x', 't', '/', 'p', 'l', 'a', 'i', 'n', 0}},
 	}
 	for _, testCase := range cases {
-		test.Run("marshalling a "+testCase.name+" matches the reference bytes", func(test *testing.T) {
+		t.Run("marshalling a "+testCase.name+" matches the reference bytes", func(t *testing.T) {
 			signature, err := SignatureOf(testCase.value)
 			if err != nil || signature != testCase.signature {
-				test.Fatalf("SignatureOf() = %q, %v, want %q", signature, err, testCase.signature)
+				t.Fatalf("SignatureOf() = %q, %v, want %q", signature, err, testCase.signature)
 			}
 			enc := &encoder{order: binary.LittleEndian}
 			if err := enc.value(testCase.signature, testCase.value); err != nil {
-				test.Fatal(err)
+				t.Fatal(err)
 			}
 			if !bytes.Equal(enc.data, testCase.want) {
-				test.Errorf("bytes = %v, want %v", enc.data, testCase.want)
+				t.Errorf("bytes = %v, want %v", enc.data, testCase.want)
 			}
 			decoded, err := (&decoder{order: binary.LittleEndian, data: testCase.want}).value(testCase.signature)
 			if err != nil {
-				test.Fatal(err)
+				t.Fatal(err)
 			}
 			if !reflect.DeepEqual(normalize(decoded), normalize(testCase.value)) {
-				test.Errorf("decoded = %#v, want %#v", decoded, testCase.value)
+				t.Errorf("decoded = %#v, want %#v", decoded, testCase.value)
 			}
 		})
 	}
 
-	test.Run("a message survives marshalling and reading", func(test *testing.T) {
+	t.Run("a message survives marshalling and reading", func(t *testing.T) {
 		outgoing := &message{kind: typeMethodCall, serial: 7, path: "/org/freedesktop/secrets", iface: "org.freedesktop.Secret.Service",
 			member: "OpenSession", destination: "org.freedesktop.secrets", signature: "sv", body: []any{"plain", Variant{Signature: "s", Value: ""}}}
 		data, err := outgoing.marshal()
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		if !bytes.HasPrefix(data, []byte{'l', typeMethodCall, 0, 1}) || len(data)%8 == 1 {
-			test.Errorf("header = %v", data[:16])
+			t.Errorf("header = %v", data[:16])
 		}
 		incoming, err := readMessage(bytes.NewReader(data))
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		if incoming.serial != 7 || incoming.path != outgoing.path || incoming.member != "OpenSession" || incoming.signature != "sv" ||
 			incoming.body[0] != "plain" || incoming.destination != outgoing.destination {
-			test.Errorf("message = %+v", incoming)
+			t.Errorf("message = %+v", incoming)
 		}
 	})
 
-	test.Run("invalid signatures and mismatching values are refused", func(test *testing.T) {
+	t.Run("invalid signatures and mismatching values are refused", func(t *testing.T) {
 		for _, signature := range []string{"", "a", "(", "(s", "{ss", "x", "()"} {
 			if _, err := splitSignature(signature); err == nil && signature != "" {
-				test.Errorf("splitSignature(%q) error = nil", signature)
+				t.Errorf("splitSignature(%q) error = nil", signature)
 			}
 		}
 		if err := (&encoder{order: binary.LittleEndian}).value("u", "text"); !errors.Is(err, errSignature) {
-			test.Errorf("error = %v", err)
+			t.Errorf("error = %v", err)
 		}
 		if _, err := (&decoder{order: binary.LittleEndian, data: []byte{9, 0, 0, 0, 'a'}}).value("s"); err == nil {
-			test.Error("a truncated string was read")
+			t.Error("a truncated string was read")
 		}
 	})
 }
 
-func TestAddress(test *testing.T) {
+func TestAddress(t *testing.T) {
 	cases := map[string]string{
 		"unix:path=/run/user/1000/bus":                  "/run/user/1000/bus",
 		"unix:abstract=/tmp/dbus-x,guid=0123":           "@/tmp/dbus-x",
@@ -104,66 +104,66 @@ func TestAddress(test *testing.T) {
 	for address, want := range cases {
 		network, target, err := parseAddress(address)
 		if err != nil || network != "unix" || target != want {
-			test.Errorf("parseAddress(%q) = %q, %q, %v, want %q", address, network, target, err, want)
+			t.Errorf("parseAddress(%q) = %q, %q, %v, want %q", address, network, target, err, want)
 		}
 	}
 	for _, address := range []string{"tcp:host=localhost", "unix:path=/x%2", ""} {
 		if _, _, err := parseAddress(address); err == nil {
-			test.Errorf("parseAddress(%q) error = nil", address)
+			t.Errorf("parseAddress(%q) error = nil", address)
 		}
 	}
 }
 
-func TestBus(test *testing.T) {
-	address := privateBus(test)
+func TestBus(t *testing.T) {
+	address := privateBus(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	test.Run("a connection authenticates, registers and calls methods", func(test *testing.T) {
+	t.Run("a connection authenticates, registers and calls methods", func(t *testing.T) {
 		conn, err := Dial(address)
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		defer conn.Close()
 		reply, err := conn.Call(ctx, busName, busPath, busInterface, "ListNames")
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		if names := reply[0].([]any); len(names) < 2 || names[0] != busName {
-			test.Errorf("names = %v", names)
+			t.Errorf("names = %v", names)
 		}
 	})
 
-	test.Run("an error reply becomes an Error", func(test *testing.T) {
+	t.Run("an error reply becomes an Error", func(t *testing.T) {
 		conn, err := Dial(address)
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		defer conn.Close()
 		_, err = conn.Call(ctx, busName, busPath, busInterface, "NoSuchMethod")
 		var reply *Error
 		if !errors.As(err, &reply) || reply.Name != "org.freedesktop.DBus.Error.UnknownMethod" {
-			test.Errorf("error = %v", err)
+			t.Errorf("error = %v", err)
 		}
 	})
 
-	test.Run("signals reach their subscriptions", func(test *testing.T) {
+	t.Run("signals reach their subscriptions", func(t *testing.T) {
 		listener, err := Dial(address)
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		defer listener.Close()
 		subscription, err := listener.Subscribe(ctx, busPath, busInterface, "NameOwnerChanged")
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		other, err := Dial(address)
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		defer other.Close()
 		if _, err := other.Call(ctx, busName, busPath, busInterface, "RequestName", "org.example.AlvissTest", uint32(0)); err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		for {
 			select {
@@ -173,35 +173,35 @@ func TestBus(test *testing.T) {
 					return
 				}
 			case <-ctx.Done():
-				test.Fatal("the signal did not arrive")
+				t.Fatal("the signal did not arrive")
 			}
 		}
 	})
 
-	test.Run("pending calls fail when the connection closes", func(test *testing.T) {
+	t.Run("pending calls fail when the connection closes", func(t *testing.T) {
 		conn, err := Dial(address)
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		conn.Close()
 		if _, err := conn.Call(ctx, busName, busPath, busInterface, "ListNames"); err == nil {
-			test.Error("a call on a closed connection succeeded")
+			t.Error("a call on a closed connection succeeded")
 		}
 	})
 }
 
 // privateBus starts a dbus-daemon of its own for the test and returns its
 // address. The session bus of the user is never used.
-func privateBus(test *testing.T) string {
-	test.Helper()
+func privateBus(t *testing.T) string {
+	t.Helper()
 	daemon, err := exec.LookPath("dbus-daemon")
 	if err != nil {
-		test.Skip("dbus-daemon is not installed")
+		t.Skip("dbus-daemon is not installed")
 	}
-	directory := test.TempDir()
+	directory := t.TempDir()
 	config := filepath.Join(directory, "bus.conf")
 	address := "unix:path=" + filepath.Join(directory, "bus")
-	writeFile(test, config, `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+	writeFile(t, config, `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>
   <type>session</type>
@@ -217,18 +217,18 @@ func privateBus(test *testing.T) string {
 	command := exec.Command(daemon, "--config-file="+config, "--nofork", "--print-address=1")
 	output, err := command.StdoutPipe()
 	if err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
 	if err := command.Start(); err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
-	test.Cleanup(func() {
+	t.Cleanup(func() {
 		command.Process.Kill()
 		command.Wait()
 	})
 	line, err := bufio.NewReader(output).ReadString('\n')
 	if err != nil {
-		test.Fatalf("dbus-daemon did not start: %v", err)
+		t.Fatalf("dbus-daemon did not start: %v", err)
 	}
 	return strings.TrimSpace(line)
 }
@@ -267,9 +267,9 @@ func normalize(value any) any {
 	return value
 }
 
-func writeFile(test *testing.T, path, content string) {
-	test.Helper()
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
 }

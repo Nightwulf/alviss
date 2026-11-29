@@ -51,6 +51,8 @@ func ReadFile(path string, writable bool) (Loaded, error) {
 	}
 	workspace, err := Decode(migrated)
 	if err != nil {
+		// not testable: Migrate returns a document it has decoded and
+		// encoded itself, which always decodes.
 		return Loaded{}, err
 	}
 	loaded := Loaded{Workspace: workspace, Content: migrated, Migrated: true, MigratedFrom: version}
@@ -59,6 +61,8 @@ func ReadFile(path string, writable bool) (Loaded, error) {
 	}
 	info, err := os.Stat(path)
 	if err != nil {
+		// not testable: the file was read just before; it vanishes only if
+		// another process removes it in between.
 		return Loaded{}, err
 	}
 	backup := backupPath(path, version)
@@ -66,6 +70,8 @@ func ReadFile(path string, writable bool) (Loaded, error) {
 		return Loaded{}, fmt.Errorf("keeping the original as %s: %w", backup, err)
 	}
 	if err := WriteFile(path, migrated, info.Mode().Perm()); err != nil {
+		// not testable: the backup was just written to the same directory,
+		// so writing there fails only through outside interference.
 		return Loaded{}, err
 	}
 	loaded.Backup = backup
@@ -83,6 +89,7 @@ func Migrate(data []byte) ([]byte, error) {
 	decoder.UseNumber()
 	var document map[string]any
 	if err := decoder.Decode(&document); err != nil {
+		// not testable: schemaVersion has parsed data as valid JSON already.
 		return nil, err
 	}
 	for ; version < model.SchemaVersion; version++ {

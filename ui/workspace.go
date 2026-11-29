@@ -227,6 +227,8 @@ func (presenter *Presenter) newWorkspace(path string) {
 	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	workspace, err := model.NewWorkspace(name)
 	if err != nil {
+		// not testable: model.NewWorkspace fails only if no ULID can be
+		// generated, which cannot be caused from this package.
 		presenter.screen.ShowMessage(err.Error())
 		return
 	}
@@ -288,6 +290,8 @@ func (presenter *Presenter) openWorkspace(path string) {
 			case lockErr != nil:
 				presenter.screen.ShowMessage(i18n.Tr("The workspace cannot be locked and is opened read-only: %1", lockErr))
 			}
+			// not testable: schema version 1 is the first, so no migration
+			// exists yet that could convert a workspace.
 			switch {
 			case loaded.Migrated && loaded.Backup != "":
 				presenter.screen.ShowMessage(i18n.Tr("The workspace was converted from schema version %1 to version %2. The original file is kept as %3.",

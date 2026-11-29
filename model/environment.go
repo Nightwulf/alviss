@@ -12,6 +12,12 @@ const (
 	KindEnvironment = "environment"
 )
 
+// Error formats for elements that do not exist.
+const (
+	errorNoAPI         = "%w: no API %s"
+	errorNoEnvironment = "%w: no named environment %s"
+)
+
 // AddVariable declares a new variable named name in the API api (ORG-012).
 func (workspace *Workspace) AddVariable(api ULID, name string) (*Declaration, error) {
 	return workspace.addDeclaration(api, name, false)
@@ -67,7 +73,7 @@ func (workspace *Workspace) DeleteDeclaration(id ULID) error {
 func (workspace *Workspace) AddEnvironment(api ULID, name string) (*Environment, error) {
 	owner := workspace.API(api)
 	if owner == nil {
-		return nil, fmt.Errorf("%w: no API %s", ErrNotFound, api)
+		return nil, fmt.Errorf(errorNoAPI, ErrNotFound, api)
 	}
 	if err := checkEnvironmentName(owner, name, ""); err != nil {
 		return nil, err
@@ -85,7 +91,7 @@ func (workspace *Workspace) AddEnvironment(api ULID, name string) (*Environment,
 func (workspace *Workspace) RenameEnvironment(id ULID, name string) error {
 	environment, api := workspace.Environment(id)
 	if environment == nil || environment == api.BaseEnvironment {
-		return fmt.Errorf("%w: no named environment %s", ErrNotFound, id)
+		return fmt.Errorf(errorNoEnvironment, ErrNotFound, id)
 	}
 	if err := checkEnvironmentName(api, name, id); err != nil {
 		return err
@@ -99,7 +105,7 @@ func (workspace *Workspace) RenameEnvironment(id ULID, name string) error {
 func (workspace *Workspace) DeleteEnvironment(id ULID) error {
 	environment, api := workspace.Environment(id)
 	if environment == nil || environment == api.BaseEnvironment {
-		return fmt.Errorf("%w: no named environment %s", ErrNotFound, id)
+		return fmt.Errorf(errorNoEnvironment, ErrNotFound, id)
 	}
 	for idx, candidate := range api.Environments {
 		if candidate.ID == id {
@@ -216,7 +222,7 @@ func (api *API) EnvironmentHeaders(active ULID) []InheritedHeader {
 func (workspace *Workspace) addDeclaration(api ULID, name string, secret bool) (*Declaration, error) {
 	owner := workspace.API(api)
 	if owner == nil {
-		return nil, fmt.Errorf("%w: no API %s", ErrNotFound, api)
+		return nil, fmt.Errorf(errorNoAPI, ErrNotFound, api)
 	}
 	if err := checkDeclarationName(owner, name, secret, ""); err != nil {
 		return nil, err

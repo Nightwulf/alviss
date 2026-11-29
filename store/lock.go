@@ -32,6 +32,8 @@ func AcquireLock(workspacePath string) (*Lock, error) {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, ErrLocked
 		}
+		// not testable: flock on an open regular file fails otherwise only
+		// on kernel resource exhaustion.
 		return nil, err
 	}
 	if err := file.Truncate(0); err == nil {

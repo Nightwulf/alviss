@@ -15,7 +15,7 @@ type selection struct {
 	want     string
 }
 
-func TestSelect(test *testing.T) {
+func TestSelect(t *testing.T) {
 	cases := map[string][]selection{
 		"root and name selectors": {
 			{`$`, `["first","second"]`, `[["first","second"]]`},
@@ -37,10 +37,10 @@ func TestSelect(test *testing.T) {
 			{`$['\\']`, `{"\\":"A"}`, `["A"]`},
 			{`$['\/']`, `{"/":"A"}`, `["A"]`},
 			{`$['\b\f\n\r\t']`, `{"\b\f\n\r\t":"A"}`, `["A"]`},
-			{`$['☺']`, `{"☺":"A"}`, `["A"]`},
-			{`$["☺"]`, `{"☺":"A"}`, `["A"]`},
+			{`$['\u263A']`, `{"☺":"A"}`, `["A"]`},
+			{`$["\u263a"]`, `{"☺":"A"}`, `["A"]`},
 			{`$['\u001f']`, `{"\u001f":"A"}`, `["A"]`},
-			{`$['𝄞']`, `{"𝄞":"A"}`, `["A"]`},
+			{`$['\uD834\uDD1E']`, `{"𝄞":"A"}`, `["A"]`},
 			{`$["𝄞"]`, `{"𝄞":"A"}`, `["A"]`},
 		},
 		"wildcard selectors": {
@@ -117,34 +117,34 @@ func TestSelect(test *testing.T) {
 		},
 	}
 	for group, entries := range cases {
-		test.Run("EXT-002/"+group, func(test *testing.T) {
+		t.Run("EXT-002/"+group, func(t *testing.T) {
 			for _, entry := range entries {
 				query, err := Parse(entry.query)
 				if err != nil {
-					test.Errorf("Parse(%q) = %v", entry.query, err)
+					t.Errorf("Parse(%q) = %v", entry.query, err)
 					continue
 				}
 				document, err := Decode([]byte(entry.document))
 				if err != nil {
-					test.Fatalf("Decode(%s) = %v", entry.document, err)
+					t.Fatalf("Decode(%s) = %v", entry.document, err)
 				}
-				if got := encode(test, query.Select(document)); got != entry.want {
-					test.Errorf("%q on %s = %s, want %s", entry.query, entry.document, got, entry.want)
+				if got := encode(t, query.Select(document)); got != entry.want {
+					t.Errorf("%q on %s = %s, want %s", entry.query, entry.document, got, entry.want)
 				}
 			}
 		})
 	}
 }
 
-func TestSelectPaths(test *testing.T) {
-	test.Run("EXT-002/every node carries its location", func(test *testing.T) {
+func TestSelectPaths(t *testing.T) {
+	t.Run("EXT-002/every node carries its location", func(t *testing.T) {
 		document, err := Decode([]byte(`{"items":[{"id":1},{"offer id":2}],"id":0}`))
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		query, err := Parse(`$..*`)
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		var paths []string
 		for _, node := range query.Select(document) {
@@ -152,20 +152,20 @@ func TestSelectPaths(test *testing.T) {
 		}
 		want := "$.items $.id $.items[0] $.items[1] $.items[0].id $.items[1]['offer id']"
 		if got := strings.Join(paths, " "); got != want {
-			test.Errorf("paths = %s, want %s", got, want)
+			t.Errorf("paths = %s, want %s", got, want)
 		}
 	})
 
-	test.Run("EXT-002/negative indices are located by their normalized index", func(test *testing.T) {
+	t.Run("EXT-002/negative indices are located by their normalized index", func(t *testing.T) {
 		document, _ := Decode([]byte(`[0,1,2]`))
 		query, _ := Parse(`$[-1]`)
 		if nodes := query.Select(document); len(nodes) != 1 || DisplayPath(nodes[0].Path) != "$[2]" {
-			test.Errorf("nodes = %+v", nodes)
+			t.Errorf("nodes = %+v", nodes)
 		}
 	})
 }
 
-func TestParseInvalid(test *testing.T) {
+func TestParseInvalid(t *testing.T) {
 	cases := map[string][]string{
 		"SRCH-004/filter selectors and function extensions are rejected": {
 			`$[?@.a]`, `$[?(@.a == 1)]`, `$..[?@]`, `$[0, ?@.a]`, `$[?length(@) > 1]`,
@@ -176,30 +176,30 @@ func TestParseInvalid(test *testing.T) {
 		"EXT-002/invalid name selectors": {
 			`$.`, `$.1`, `$.-a`, `$. a`, `$.a.`, `$.'a'`, `$['a`, `$["a']`, `$['a"]`,
 			`$['\a']`, `$["\'"]`, `$['\"']`, `$['\u12']`, `$['\uD834']`, `$['\uDD1E']`,
-			`$['\uD834A']`, "$['\u0007']", "$[\"\n\"]", `$['a'`,
+			`$['\uD834\u0041']`, `$['\uD834\u12']`, `$['\u1`, `$['\`, "$['\xff']", "$.a\xff", "$['\u0007']", "$[\"\n\"]", `$['a'`,
 		},
 		"EXT-002/invalid index and slice selectors": {
 			`$[]`, `$[01]`, `$[-0]`, `$[- 1]`, `$[-]`, `$[1.0]`, `$[0x1]`, `$[+1]`,
 			`$[9007199254740992]`, `$[-9007199254740992]`, `$[1:2:3:4]`, `$[:-0]`, `$[1a]`,
-			`$[0,]`, `$[,0]`, `$[0 0]`,
+			`$[0,]`, `$[,0]`, `$[0 0]`, `$[1:2:-]`, `$[1:-]`,
 		},
 		"EXT-002/invalid segments": {
 			`$...a`, `$.. a`, `$..`, `$a`, `$ `, "$.a\n", `$[0]]`, `$[[0]]`, `$*`,
 		},
 	}
 	for name, queries := range cases {
-		test.Run(name, func(test *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			for _, query := range queries {
 				if _, err := Parse(query); err == nil {
-					test.Errorf("Parse(%q) succeeded", query)
+					t.Errorf("Parse(%q) succeeded", query)
 				}
 			}
 		})
 	}
 }
 
-func TestSyntaxErrorPosition(test *testing.T) {
-	test.Run("EXT-002/an invalid query reports the position of the error", func(test *testing.T) {
+func TestSyntaxErrorPosition(t *testing.T) {
+	t.Run("EXT-002/an invalid query reports the position of the error", func(t *testing.T) {
 		cases := map[string]int{
 			`a`:              0,
 			`$.offers[?@.a]`: 9,
@@ -212,48 +212,48 @@ func TestSyntaxErrorPosition(test *testing.T) {
 			_, err := Parse(query)
 			var syntax *SyntaxError
 			if !errors.As(err, &syntax) || syntax.Offset != want {
-				test.Errorf("Parse(%q) = %v, want offset %d", query, err, want)
+				t.Errorf("Parse(%q) = %v, want offset %d", query, err, want)
 			}
 		}
 	})
 
-	test.Run("EXT-002/the message counts positions from 1", func(test *testing.T) {
+	t.Run("EXT-002/the message counts positions from 1", func(t *testing.T) {
 		_, err := Parse(`$.offers[?@.a]`)
 		if err == nil || !strings.HasPrefix(err.Error(), "position 10: ") {
-			test.Errorf("Parse() = %v", err)
+			t.Errorf("Parse() = %v", err)
 		}
 	})
 }
 
-func TestDecode(test *testing.T) {
-	test.Run("EXT-002/objects keep the order of their members", func(test *testing.T) {
+func TestDecode(t *testing.T) {
+	t.Run("EXT-002/objects keep the order of their members", func(t *testing.T) {
 		document, err := Decode([]byte(`{"z":1,"a":2,"m":3}`))
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
-		if got := encode(test, []Node{{Value: document}}); got != `[{"z":1,"a":2,"m":3}]` {
-			test.Errorf("Decode() = %s", got)
+		if got := encode(t, []Node{{Value: document}}); got != `[{"z":1,"a":2,"m":3}]` {
+			t.Errorf("Decode() = %s", got)
 		}
 	})
 
-	test.Run("EXT-002/the last of duplicate members wins", func(test *testing.T) {
+	t.Run("EXT-002/the last of duplicate members wins", func(t *testing.T) {
 		document, _ := Decode([]byte(`{"a":1,"b":2,"a":3}`))
-		if got := encode(test, []Node{{Value: document}}); got != `[{"a":3,"b":2}]` {
-			test.Errorf("Decode() = %s", got)
+		if got := encode(t, []Node{{Value: document}}); got != `[{"a":3,"b":2}]` {
+			t.Errorf("Decode() = %s", got)
 		}
 	})
 
-	test.Run("EXT-002/numbers keep their text", func(test *testing.T) {
+	t.Run("EXT-002/numbers keep their text", func(t *testing.T) {
 		document, _ := Decode([]byte(`[12345678901234567890, 1.50, 1e3]`))
-		if got := encode(test, []Node{{Value: document}}); got != `[[12345678901234567890,1.50,1e3]]` {
-			test.Errorf("Decode() = %s", got)
+		if got := encode(t, []Node{{Value: document}}); got != `[[12345678901234567890,1.50,1e3]]` {
+			t.Errorf("Decode() = %s", got)
 		}
 	})
 
-	test.Run("EXT-002/invalid JSON is rejected", func(test *testing.T) {
-		for _, text := range []string{``, `{`, `[1,]`, `{"a":1} 2`, `nul`} {
+	t.Run("EXT-002/invalid JSON is rejected", func(t *testing.T) {
+		for _, text := range []string{``, `{`, `[1,]`, `{"a":1} 2`, `nul`, `{"a":]`, `{1:2}`} {
 			if _, err := Decode([]byte(text)); err == nil {
-				test.Errorf("Decode(%q) succeeded", text)
+				t.Errorf("Decode(%q) succeeded", text)
 			}
 		}
 	})
@@ -261,20 +261,20 @@ func TestDecode(test *testing.T) {
 
 // encode returns the values of nodes as a JSON array, objects with their
 // members in order.
-func encode(test *testing.T, nodes []Node) string {
+func encode(t *testing.T, nodes []Node) string {
 	var text strings.Builder
 	text.WriteByte('[')
 	for idx, node := range nodes {
 		if idx > 0 {
 			text.WriteByte(',')
 		}
-		writeValue(test, &text, node.Value)
+		writeValue(t, &text, node.Value)
 	}
 	text.WriteByte(']')
 	return text.String()
 }
 
-func writeValue(test *testing.T, text *strings.Builder, value any) {
+func writeValue(t *testing.T, text *strings.Builder, value any) {
 	switch typed := value.(type) {
 	case *Object:
 		text.WriteByte('{')
@@ -282,9 +282,9 @@ func writeValue(test *testing.T, text *strings.Builder, value any) {
 			if idx > 0 {
 				text.WriteByte(',')
 			}
-			writeValue(test, text, member.Name)
+			writeValue(t, text, member.Name)
 			text.WriteByte(':')
-			writeValue(test, text, member.Value)
+			writeValue(t, text, member.Value)
 		}
 		text.WriteByte('}')
 	case []any:
@@ -293,13 +293,13 @@ func writeValue(test *testing.T, text *strings.Builder, value any) {
 			if idx > 0 {
 				text.WriteByte(',')
 			}
-			writeValue(test, text, element)
+			writeValue(t, text, element)
 		}
 		text.WriteByte(']')
 	default:
 		encoded, err := json.Marshal(typed)
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
 		text.Write(encoded)
 	}

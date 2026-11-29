@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"reflect"
 	"runtime"
+	"runtime/cgo"
 	"strings"
 	"sync"
 	"testing"
@@ -50,21 +52,28 @@ func init() {
 	runtime.LockOSThread()
 }
 
-func TestMain(suite *testing.M) {
+func TestMain(m *testing.M) {
 	os.Setenv("QT_QPA_PLATFORM", "offscreen")
 	// A style other than the default shows that the configured style stays in
 	// use.
 	os.Setenv("QT_STYLE_OVERRIDE", configuredStyle)
-	startApplication()
-	go func() {
-		result := suite.Run()
-		Dispatch(func() { quit(result) })
-	}()
-	os.Exit(exec())
+	// The tests run once the application started through Run, so that Run
+	// itself is tested.
+	started := func() {
+		go func() {
+			result := m.Run()
+			Dispatch(func() { quit(result) })
+		}()
+	}
+	icon, err := os.ReadFile("../media/alviss.png")
+	if err != nil {
+		panic(err)
+	}
+	os.Exit(Run(Handlers{Started: started}, WindowState{Geometry: []byte("invalid"), SplitterState: []byte("invalid"), Appearance: "dark"}, icon))
 }
 
-func TestDispatch(test *testing.T) {
-	test.Run("tasks from many goroutines run on the UI thread", func(test *testing.T) {
+func TestDispatch(t *testing.T) {
+	t.Run("tasks from many goroutines run on the UI thread", func(t *testing.T) {
 		var done sync.WaitGroup
 		executed := 0
 		offUIThread := 0
@@ -84,14 +93,14 @@ func TestDispatch(test *testing.T) {
 		}
 		done.Wait()
 		if executed != goroutineCount*tasksPerGoroutine {
-			test.Errorf("executed %d tasks, want %d", executed, goroutineCount*tasksPerGoroutine)
+			t.Errorf("executed %d tasks, want %d", executed, goroutineCount*tasksPerGoroutine)
 		}
 		if offUIThread != 0 {
-			test.Errorf("%d tasks ran outside the UI thread", offUIThread)
+			t.Errorf("%d tasks ran outside the UI thread", offUIThread)
 		}
 	})
 
-	test.Run("tasks from one goroutine run in dispatch order", func(test *testing.T) {
+	t.Run("tasks from one goroutine run in dispatch order", func(t *testing.T) {
 		var done sync.WaitGroup
 		var order []int
 		done.Add(tasksPerGoroutine)
@@ -106,48 +115,48 @@ func TestDispatch(test *testing.T) {
 		done.Wait()
 		for idx, value := range order {
 			if value != idx {
-				test.Fatalf("task %d ran at position %d", value, idx)
+				t.Fatalf("task %d ran at position %d", value, idx)
 			}
 		}
 		if len(order) != tasksPerGoroutine {
-			test.Errorf("executed %d tasks, want %d", len(order), tasksPerGoroutine)
+			t.Errorf("executed %d tasks, want %d", len(order), tasksPerGoroutine)
 		}
 	})
 }
 
-func TestMainWindowLayout(test *testing.T) {
+func TestMainWindowLayout(t *testing.T) {
 	sizes := [][2]int{{1024, 768}, {1280, 1024}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3840, 2160}}
 	for _, size := range sizes {
-		test.Run(fmt.Sprintf("columns start at 2:3:3 in a %dx%d window", size[0], size[1]), func(test *testing.T) {
+		t.Run(fmt.Sprintf("columns start at 2:3:3 in a %dx%d window", size[0], size[1]), func(t *testing.T) {
 			var columns [3]int
 			runOnUIThread(func() { columns = measureMainWindow(size[0], size[1]) })
 			total := columns[0] + columns[1] + columns[2]
-			test.Logf("columns %v of %d", columns, total)
+			t.Logf("columns %v of %d", columns, total)
 			for idx, share := range []float64{0.25, 0.375, 0.375} {
 				want := share * float64(total)
 				if math.Abs(float64(columns[idx])-want) > 2 {
-					test.Errorf("column %d is %d pixels wide, want %.1f (%.1f %% of %d)", idx, columns[idx], want, share*100, total)
+					t.Errorf("column %d is %d pixels wide, want %.1f (%.1f %% of %d)", idx, columns[idx], want, share*100, total)
 				}
 			}
 		})
 	}
 
-	test.Run("minimum widths take precedence over the ratio in a small window", func(test *testing.T) {
+	t.Run("minimum widths take precedence over the ratio in a small window", func(t *testing.T) {
 		var columns [3]int
 		runOnUIThread(func() { columns = measureMainWindow(800, 600) })
-		test.Logf("columns %v", columns)
+		t.Logf("columns %v", columns)
 		if columns[1] <= int(0.375*float64(columns[0]+columns[1]+columns[2])) {
-			test.Errorf("request column %d is not wider than its share, so its minimum width was not applied", columns[1])
+			t.Errorf("request column %d is not wider than its share, so its minimum width was not applied", columns[1])
 		}
 		for idx, width := range columns {
 			if width <= 0 {
-				test.Errorf("column %d collapsed to %d pixels", idx, width)
+				t.Errorf("column %d collapsed to %d pixels", idx, width)
 			}
 		}
 	})
 }
 
-func TestDarkAppearance(test *testing.T) {
+func TestDarkAppearance(t *testing.T) {
 	var colors []uint32
 	var style string
 	runOnUIThread(func() { colors, style = appearance() })
@@ -155,15 +164,15 @@ func TestDarkAppearance(test *testing.T) {
 	button, buttonText, highlight, highlightedText := colors[4], colors[5], colors[6], colors[7]
 	toolTipBase, toolTipText, disabledText, placeholder := colors[8], colors[9], colors[10], colors[11]
 
-	test.Run("PLAT-008/the backgrounds are dark", func(test *testing.T) {
+	t.Run("PLAT-008/the backgrounds are dark", func(t *testing.T) {
 		for name, color := range map[string]uint32{"window": window, "base": base, "button": button, "tool tip": toolTipBase} {
 			if luminance(color) > 0.05 {
-				test.Errorf("%s background #%06x is not dark", name, color)
+				t.Errorf("%s background #%06x is not dark", name, color)
 			}
 		}
 	})
 
-	test.Run("PLAT-008/text has readable contrast", func(test *testing.T) {
+	t.Run("PLAT-008/text has readable contrast", func(t *testing.T) {
 		pairs := []struct {
 			name             string
 			foreground, back uint32
@@ -179,27 +188,27 @@ func TestDarkAppearance(test *testing.T) {
 		}
 		for _, pair := range pairs {
 			if ratio := contrast(pair.foreground, pair.back); ratio < pair.minimum {
-				test.Errorf("%s #%06x on #%06x has contrast %.1f, want at least %.1f", pair.name, pair.foreground, pair.back, ratio, pair.minimum)
+				t.Errorf("%s #%06x on #%06x has contrast %.1f, want at least %.1f", pair.name, pair.foreground, pair.back, ratio, pair.minimum)
 			}
 		}
 	})
 
-	test.Run("PLAT-008/syntax highlighting colors are readable on the dark background", func(test *testing.T) {
+	t.Run("PLAT-008/syntax highlighting colors are readable on the dark background", func(t *testing.T) {
 		for idx, name := range []string{"key", "string", "number", "literal", "comment"} {
 			if ratio := contrast(colors[12+idx], base); ratio < 4.5 {
-				test.Errorf("%s color #%06x has contrast %.1f on #%06x, want at least 4.5", name, colors[12+idx], ratio, base)
+				t.Errorf("%s color #%06x has contrast %.1f on #%06x, want at least 4.5", name, colors[12+idx], ratio, base)
 			}
 		}
 	})
 
-	test.Run("PLAT-008/the configured widget style stays in use", func(test *testing.T) {
+	t.Run("PLAT-008/the configured widget style stays in use", func(t *testing.T) {
 		if !strings.EqualFold(style, configuredStyle) {
-			test.Errorf("style = %q, want the configured %q", style, configuredStyle)
+			t.Errorf("style = %q, want the configured %q", style, configuredStyle)
 		}
 	})
 }
 
-func TestDecodeText(test *testing.T) {
+func TestDecodeText(t *testing.T) {
 	cases := []struct {
 		name    string
 		charset string
@@ -213,24 +222,24 @@ func TestDecodeText(test *testing.T) {
 		{"RSP-008/an empty body is decoded", "iso-8859-1", "", ""},
 	}
 	for _, testCase := range cases {
-		test.Run(testCase.name, func(test *testing.T) {
+		t.Run(testCase.name, func(t *testing.T) {
 			got, ok := DecodeText(testCase.charset, []byte(testCase.data))
 			if !ok || got != testCase.want {
-				test.Errorf("DecodeText(%q, %q) = %q, %v, want %q, true", testCase.charset, testCase.data, got, ok, testCase.want)
+				t.Errorf("DecodeText(%q, %q) = %q, %v, want %q, true", testCase.charset, testCase.data, got, ok, testCase.want)
 			}
 		})
 	}
 
-	test.Run("RSP-008/an unknown charset is reported", func(test *testing.T) {
+	t.Run("RSP-008/an unknown charset is reported", func(t *testing.T) {
 		if _, ok := DecodeText("x-unknown-charset", []byte("data")); ok {
-			test.Error("DecodeText() reported success for an unknown charset")
+			t.Error("DecodeText() reported success for an unknown charset")
 		}
 	})
 }
 
-func TestShowLargeResponse(test *testing.T) {
+func TestShowLargeResponse(t *testing.T) {
 	if testing.Short() {
-		test.Skip("skipped in short mode")
+		t.Skip("skipped in short mode")
 	}
 	element := "  {\n    \"id\": 123456,\n    \"name\": \"element name\",\n    \"tags\": [\n      \"alpha\",\n      \"beta\"\n    ],\n    \"price\": 12.5\n  },\n"
 	text := "[\n" + strings.Repeat(element, largeBodySize/len(element)) + "]"
@@ -238,8 +247,8 @@ func TestShowLargeResponse(test *testing.T) {
 	view := `{"state":"ok","status":200,"reason":"OK","language":"json","truncated":true,"paths":true}`
 	runOnUIThread(showMainWindow)
 
-	observe := func(test *testing.T, name string, action func()) {
-		test.Helper()
+	observe := func(t *testing.T, name string, action func()) {
+		t.Helper()
 		var actionDuration time.Duration
 		runOnUIThread(func() {
 			started := time.Now()
@@ -258,23 +267,23 @@ func TestShowLargeResponse(test *testing.T) {
 			maxDelay = max(maxDelay, time.Since(sent))
 			time.Sleep(5 * time.Millisecond)
 		}
-		test.Logf("%s: %d MiB text, action took %v, observed for %v, still loading %v, longest UI thread delay %v",
+		t.Logf("%s: %d MiB text, action took %v, observed for %v, still loading %v, longest UI thread delay %v",
 			name, len(text)>>20, actionDuration, time.Since(started), loading, maxDelay)
 		if actionDuration > freezeLimit {
-			test.Errorf("%s blocked the UI thread for %v, want at most %v", name, actionDuration, freezeLimit)
+			t.Errorf("%s blocked the UI thread for %v, want at most %v", name, actionDuration, freezeLimit)
 		}
 		if maxDelay > freezeLimit {
-			test.Errorf("the UI thread was blocked for %v while loading after %s, want at most %v", maxDelay, name, freezeLimit)
+			t.Errorf("the UI thread was blocked for %v while loading after %s, want at most %v", maxDelay, name, freezeLimit)
 		}
 	}
-	observe(test, "showing the response", func() { ShowResponse(view, &textSource{text: text, limit: limit}) })
-	observe(test, "enabling view all", func() { setViewAll(true) })
-	observe(test, "showing another response", func() { ShowResponse(view, &textSource{text: text, limit: limit}) })
+	observe(t, "showing the response", func() { ShowResponse(view, &textSource{text: text, limit: limit}) })
+	observe(t, "enabling view all", func() { setViewAll(true) })
+	observe(t, "showing another response", func() { ShowResponse(view, &textSource{text: text, limit: limit}) })
 	// An empty response stops loading the large one.
 	runOnUIThread(func() { ShowResponse(view, nil) })
 }
 
-func TestFolding(test *testing.T) {
+func TestFolding(t *testing.T) {
 	// The fold regions of this text have the levels 0 to 3.
 	text := strings.Join([]string{
 		`{`,
@@ -294,8 +303,8 @@ func TestFolding(test *testing.T) {
 		`}`,
 	}, "\n")
 	folds := [][3]int64{{0, 14, 0}, {1, 10, 1}, {2, 4, 2}, {5, 9, 2}, {6, 8, 3}, {11, 13, 1}}
-	show := func(test *testing.T) {
-		test.Helper()
+	show := func(t *testing.T) {
+		t.Helper()
 		runOnUIThread(func() {
 			showMainWindow()
 			ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text), folds: folds})
@@ -317,78 +326,78 @@ func TestFolding(test *testing.T) {
 		})
 		return lines.String()
 	}
-	click := func(test *testing.T, line int, right bool) {
-		test.Helper()
+	click := func(t *testing.T, line int, right bool) {
+		t.Helper()
 		var found bool
 		runOnUIThread(func() { found = clickFold(line, right) })
 		if !found {
-			test.Fatalf("no fold region starts at line %d", line)
+			t.Fatalf("no fold region starts at line %d", line)
 		}
 	}
 
-	test.Run("RSP-022/a new response is shown with all fold regions expanded", func(test *testing.T) {
-		show(test)
+	t.Run("RSP-022/a new response is shown with all fold regions expanded", func(t *testing.T) {
+		show(t)
 		if got := visible(); got != "+++++++++++++++" {
-			test.Errorf("visible lines = %s", got)
+			t.Errorf("visible lines = %s", got)
 		}
 	})
 
-	test.Run("RSP-019/a left click toggles one fold region", func(test *testing.T) {
-		show(test)
-		click(test, 11, false)
+	t.Run("RSP-019/a left click toggles one fold region", func(t *testing.T) {
+		show(t)
+		click(t, 11, false)
 		if got := visible(); got != "++++++++++++--+" {
-			test.Errorf("after collapsing: %s", got)
+			t.Errorf("after collapsing: %s", got)
 		}
-		click(test, 11, false)
+		click(t, 11, false)
 		if got := visible(); got != "+++++++++++++++" {
-			test.Errorf("after expanding: %s", got)
+			t.Errorf("after expanding: %s", got)
 		}
 	})
 
-	test.Run("RSP-019/nested collapsed fold regions stay collapsed when their parent expands", func(test *testing.T) {
-		show(test)
-		click(test, 6, false)
-		click(test, 5, false)
+	t.Run("RSP-019/nested collapsed fold regions stay collapsed when their parent expands", func(t *testing.T) {
+		show(t)
+		click(t, 6, false)
+		click(t, 5, false)
 		if got := visible(); got != "++++++----+++++" {
-			test.Errorf("after collapsing both: %s", got)
+			t.Errorf("after collapsing both: %s", got)
 		}
-		click(test, 5, false)
+		click(t, 5, false)
 		if got := visible(); got != "+++++++--++++++" {
-			test.Errorf("after expanding the parent: %s", got)
+			t.Errorf("after expanding the parent: %s", got)
 		}
 	})
 
-	test.Run("RSP-020/a right click on a level-2 marker collapses every level-2 fold region", func(test *testing.T) {
-		show(test)
-		click(test, 2, true)
+	t.Run("RSP-020/a right click on a level-2 marker collapses every level-2 fold region", func(t *testing.T) {
+		show(t)
+		click(t, 2, true)
 		if got := visible(); got != "+++--+----+++++" {
-			test.Errorf("visible lines = %s, want levels 0 and 1 expanded", got)
+			t.Errorf("visible lines = %s, want levels 0 and 1 expanded", got)
 		}
 	})
 
-	test.Run("RSP-021/a right click on a collapsed marker expands every fold region of its level", func(test *testing.T) {
-		show(test)
-		click(test, 2, true)
-		click(test, 5, true)
+	t.Run("RSP-021/a right click on a collapsed marker expands every fold region of its level", func(t *testing.T) {
+		show(t)
+		click(t, 2, true)
+		click(t, 5, true)
 		if got := visible(); got != "+++++++++++++++" {
-			test.Errorf("visible lines = %s", got)
+			t.Errorf("visible lines = %s", got)
 		}
 	})
 
-	test.Run("RSP-020/a right click on the outermost marker collapses the body to one line", func(test *testing.T) {
-		show(test)
-		click(test, 0, true)
+	t.Run("RSP-020/a right click on the outermost marker collapses the body to one line", func(t *testing.T) {
+		show(t)
+		click(t, 0, true)
 		if got := visible(); got != "+--------------" {
-			test.Errorf("visible lines = %s", got)
+			t.Errorf("visible lines = %s", got)
 		}
 	})
 
-	test.Run("RSP-018/lines without fold region have no marker", func(test *testing.T) {
-		show(test)
+	t.Run("RSP-018/lines without fold region have no marker", func(t *testing.T) {
+		show(t)
 		var found bool
 		runOnUIThread(func() { found = clickFold(3, false) })
 		if found {
-			test.Error("line 3 has a fold region")
+			t.Error("line 3 has a fold region")
 		}
 	})
 }
@@ -467,7 +476,7 @@ func runOnUIThread(task func()) {
 	<-done
 }
 
-func TestSearch(test *testing.T) {
+func TestSearch(t *testing.T) {
 	text := strings.Join([]string{
 		`{`,
 		`  "a": [`,
@@ -490,9 +499,9 @@ func TestSearch(test *testing.T) {
 	runOnUIThread(func() {
 		handlers.Command = func(command string) { commands = append(commands, command) }
 	})
-	test.Cleanup(func() { runOnUIThread(func() { handlers.Command = nil }) })
-	show := func(test *testing.T) {
-		test.Helper()
+	t.Cleanup(func() { runOnUIThread(func() { handlers.Command = nil }) })
+	show := func(t *testing.T) {
+		t.Helper()
 		runOnUIThread(func() {
 			showMainWindow()
 			searchFor("text", "", false)
@@ -507,12 +516,12 @@ func TestSearch(test *testing.T) {
 		})
 	}
 	// search searches and returns the serial of the search command sent.
-	search := func(test *testing.T, mode, expression string) int {
-		test.Helper()
+	search := func(t *testing.T, mode, expression string) int {
+		t.Helper()
 		commands = nil
 		runOnUIThread(func() { searchFor(mode, expression, false) })
 		if len(commands) != 1 {
-			test.Fatalf("commands = %v", commands)
+			t.Fatalf("commands = %v", commands)
 		}
 		var command struct {
 			Command string
@@ -524,7 +533,7 @@ func TestSearch(test *testing.T) {
 		}
 		json.Unmarshal([]byte(commands[0]), &command)
 		if command.Command != "search" || command.State.Mode != mode || command.State.Expression != expression {
-			test.Fatalf("command = %s", commands[0])
+			t.Fatalf("command = %s", commands[0])
 		}
 		return command.State.Serial
 	}
@@ -535,11 +544,11 @@ func TestSearch(test *testing.T) {
 		return count, status
 	}
 
-	test.Run("SRCH-009/matches are highlighted and the fold regions containing them expanded", func(test *testing.T) {
-		show(test)
-		serial := search(test, "text", `"c"`)
+	t.Run("SRCH-009/matches are highlighted and the fold regions containing them expanded", func(t *testing.T) {
+		show(t)
+		serial := search(t, "text", `"c"`)
 		if count, status := state(); count != -1 || status != "Searching…" {
-			test.Errorf("while searching: %d, %q", count, status)
+			t.Errorf("while searching: %d, %q", count, status)
 		}
 		var visible bool
 		runOnUIThread(func() {
@@ -548,16 +557,16 @@ func TestSearch(test *testing.T) {
 			visible = lineVisible(6)
 		})
 		if !visible {
-			test.Error("line 6 stays hidden")
+			t.Error("line 6 stays hidden")
 		}
 		if count, status := state(); count != 1 || status != "1 match" {
-			test.Errorf("after searching: %d, %q", count, status)
+			t.Errorf("after searching: %d, %q", count, status)
 		}
 	})
 
-	test.Run("SRCH-008/navigation selects the matches in turn and expands their fold regions", func(test *testing.T) {
-		show(test)
-		serial := search(test, "text", "2")
+	t.Run("SRCH-008/navigation selects the matches in turn and expands their fold regions", func(t *testing.T) {
+		show(t)
+		serial := search(t, "text", "2")
 		result := &matchResult{matches: [][4]int64{{3, 11, 3, 12}, {7, 8, 7, 9}}, folds: []int64{1, 5}}
 		var lines []int
 		var visible bool
@@ -568,55 +577,68 @@ func TestSearch(test *testing.T) {
 			visible = lineVisible(7)
 		})
 		if fmt.Sprint(lines) != "[3 7 3 7]" || !visible {
-			test.Errorf("lines = %v, line 7 visible = %v", lines, visible)
+			t.Errorf("lines = %v, line 7 visible = %v", lines, visible)
 		}
 		if _, status := state(); status != "2 of 2" {
-			test.Errorf("status = %q", status)
+			t.Errorf("status = %q", status)
 		}
 	})
 
-	test.Run("SRCH-011/the total number of JSONPath results is shown", func(test *testing.T) {
-		show(test)
-		serial := search(test, "jsonpath", "$..b")
+	t.Run("SRCH-008/a match the result does not hold is not selected", func(t *testing.T) {
+		show(t)
+		serial := search(t, "text", "2")
+		var lines []int
+		runOnUIThread(func() {
+			ShowSearch(fmt.Sprintf(`{"serial":%d,"count":2}`, serial), &matchResult{matches: [][4]int64{{3, 11, 3, 12}}})
+			lines = append(lines, searchNext(false), searchNext(false))
+		})
+		if fmt.Sprint(lines) != "[3 -1]" {
+			t.Errorf("lines = %v", lines)
+		}
+	})
+
+	t.Run("SRCH-011/the total number of JSONPath results is shown", func(t *testing.T) {
+		show(t)
+		serial := search(t, "jsonpath", "$..b")
 		runOnUIThread(func() {
 			ShowSearch(fmt.Sprintf(`{"serial":%d,"count":1,"total":5}`, serial), &matchResult{matches: [][4]int64{{3, 11, 3, 12}}})
 		})
 		if _, status := state(); status != "1 match (5 in the complete body)" {
-			test.Errorf("status = %q", status)
+			t.Errorf("status = %q", status)
 		}
 	})
 
-	test.Run("SRCH-004/an invalid expression is reported with its position", func(test *testing.T) {
-		show(test)
-		serial := search(test, "regexp", "a(b")
+	t.Run("SRCH-004/an invalid expression is reported with its position", func(t *testing.T) {
+		show(t)
+		serial := search(t, "regexp", "a(b")
 		runOnUIThread(func() {
 			ShowSearch(fmt.Sprintf(`{"serial":%d,"error":"missing closing )","error_offset":3}`, serial), nil)
 		})
 		if count, status := state(); count != 0 || status != "Invalid at position 4: missing closing )" {
-			test.Errorf("%d, %q", count, status)
+			t.Errorf("%d, %q", count, status)
 		}
 	})
 
-	test.Run("SRCH-001/results of an earlier search are ignored", func(test *testing.T) {
-		show(test)
-		serial := search(test, "text", "x")
+	t.Run("SRCH-001/results of an earlier search are ignored", func(t *testing.T) {
+		show(t)
+		serial := search(t, "text", "x")
 		runOnUIThread(func() {
 			ShowSearch(fmt.Sprintf(`{"serial":%d,"count":4}`, serial-1), &matchResult{})
 		})
 		if count, _ := state(); count != -1 {
-			test.Errorf("count = %d", count)
+			t.Errorf("count = %d", count)
 		}
 	})
 
-	test.Run("SRCH-001/a new response is searched again", func(test *testing.T) {
-		show(test)
-		search(test, "text", "x")
+	t.Run("SRCH-001/a new response is searched again", func(t *testing.T) {
+		show(t)
+		search(t, "text", "x")
 		commands = nil
 		runOnUIThread(func() {
 			ShowResponse(`{"state":"ok","language":"text"}`, &textSource{text: "x", limit: 1})
 		})
 		if len(commands) != 1 || !strings.Contains(commands[0], `"search"`) {
-			test.Errorf("commands = %v", commands)
+			t.Errorf("commands = %v", commands)
 		}
 	})
 }
@@ -644,4 +666,124 @@ func (result *matchResult) Match(index int64) (int64, int64, int64, int64, bool)
 // FoldsContaining implements SearchResult.
 func (result *matchResult) FoldsContaining(index int64, all bool) []int64 {
 	return result.folds
+}
+
+func TestWrappers(t *testing.T) {
+	t.Run("the views accept their descriptions", func(t *testing.T) {
+		runOnUIThread(func() {
+			showMainWindow()
+			SetWorkspace(`{"workspace":"","nodes":[]}`)
+			ShowRequest(`{"id":"r","name":"request","method":"GET","url":"/","body":{"type":"none"}}`)
+			SetComposedURL("https://example.org/")
+			SetComposedURL("")
+			ShowAPI(`{"id":"a","name":"API","variables":[],"secrets":[],"environments":[]}`)
+			ShowGroup(`{"id":"g","name":"group"}`)
+			SetEnvironments(`{"api":"","active":"","environments":[]}`)
+			SetSecretStates(`{"api":"a","states":{}}`)
+			ShowSecretValue("e", "s", "value")
+			SetEditorTitle("request", true)
+			SetEnvironmentModified("e", true)
+			ShowMessage("message")
+			SetAppearance("light")
+			ShowPreferences(`{"appearance":"dark","secret_store":"system","vault_lock_minutes":15,"display_limit_mib":10}`)
+			SetSending(true)
+			SetSending(false)
+			SetResponsePath("$.a")
+			SetAppearance("dark")
+		})
+	})
+
+}
+
+func TestCallbacks(t *testing.T) {
+	// call calls the exported callback function with args, converting each
+	// to the C type of its parameter. Pointer parameters receive new values.
+	call := func(function any, args ...any) []reflect.Value {
+		value := reflect.ValueOf(function)
+		var in []reflect.Value
+		for idx := range value.Type().NumIn() {
+			parameter := value.Type().In(idx)
+			if idx < len(args) && args[idx] != nil {
+				in = append(in, reflect.ValueOf(args[idx]).Convert(parameter))
+			} else {
+				in = append(in, reflect.New(parameter.Elem()))
+			}
+		}
+		return value.Call(in)
+	}
+	text := "state"
+	data := func() any { return stringData(text) }
+	var received []string
+	runOnUIThread(func() {
+		saved := handlers
+		defer func() { handlers = saved }()
+		for _, set := range []bool{false, true} {
+			handlers = Handlers{}
+			if set {
+				handlers = Handlers{
+					SendRequested:   func(state string) { received = append(received, "send "+state) },
+					CancelRequested: func() { received = append(received, "cancel") },
+					EditorChanged:   func(state string) { received = append(received, "edit "+state) },
+					WindowClosing: func(geometry, splitter []byte) {
+						received = append(received, "closing "+string(geometry)+" "+string(splitter))
+					},
+					TemplateSpans:       func(text string) string { return "spans " + text },
+					TemplateHover:       func(text string, position int) string { return fmt.Sprintf("hover %s %d", text, position) },
+					TemplateCompletions: func(text string, position int) string { return fmt.Sprintf("completions %s %d", text, position) },
+				}
+			}
+			call(bridgeSendRequested, data(), len(text))
+			call(bridgeCancelRequested)
+			call(bridgeEditorChanged, data(), len(text))
+			call(bridgeWindowClosing, data(), len(text), data(), len(text))
+			for _, function := range []any{bridgeTemplateSpans} {
+				result := call(function, data(), len(text), nil)
+				received = append(received, fmt.Sprint(result[0].IsNil()))
+			}
+			call(bridgeTemplateHover, data(), len(text), 3, nil)
+			call(bridgeTemplateCompletions, data(), len(text), 3, nil)
+		}
+	})
+	want := "false|send state|cancel|edit state|closing state state|false"
+	if got := strings.Join(received, "|"); got != want {
+		t.Errorf("received = %s, want %s", got, want)
+	}
+
+	t.Run("answers reach their callbacks", func(t *testing.T) {
+		var answers []string
+		runOnUIThread(func() {
+			confirmed := cgo.NewHandle(func(accepted bool) { answers = append(answers, fmt.Sprint(accepted)) })
+			call(bridgeConfirmed, uintptr(confirmed), 1)
+			entered := cgo.NewHandle(func(password string, accepted bool) { answers = append(answers, password+" "+fmt.Sprint(accepted)) })
+			call(bridgePasswordEntered, uintptr(entered), data(), len(text), 0)
+		})
+		if strings.Join(answers, "|") != "true|state false" {
+			t.Errorf("answers = %v", answers)
+		}
+	})
+
+	t.Run("empty data is passed as null pointer", func(t *testing.T) {
+		if bytesData(nil) != nil || stringData("") != nil {
+			t.Error("empty data has a pointer")
+		}
+	})
+
+	t.Run("dispatching before the application exists is a defect", func(t *testing.T) {
+		started.Store(false)
+		defer started.Store(true)
+		defer func() {
+			if recover() == nil {
+				t.Error("Dispatch() did not panic")
+			}
+		}()
+		Dispatch(func() {})
+	})
+
+	t.Run("questions and password prompts are shown", func(t *testing.T) {
+		runOnUIThread(func() {
+			showMainWindow()
+			Confirm("question?", func(bool) {})
+			AskPassword("password?", true, func(string, bool) {})
+		})
+	})
 }

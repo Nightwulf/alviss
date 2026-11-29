@@ -551,6 +551,8 @@ func exec() int {
 }
 
 func quit(exitCode int) {
+	// not testable: the tests end the event loop with quit only after the
+	// coverage of the test run has been written.
 	C.bridge_quit(C.int(exitCode))
 }
 

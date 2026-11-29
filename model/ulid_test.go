@@ -11,21 +11,21 @@ import (
 
 const sequenceLength = 1000
 
-func TestGeneratorNext(test *testing.T) {
-	test.Run("generated ULIDs are valid", func(test *testing.T) {
+func TestGeneratorNext(t *testing.T) {
+	t.Run("generated ULIDs are valid", func(t *testing.T) {
 		gen := NewGenerator()
 		for range sequenceLength {
 			id, err := gen.Next()
 			if err != nil {
-				test.Fatalf("Next() error = %v", err)
+				t.Fatalf("Next() error = %v", err)
 			}
 			if _, err := ParseULID(string(id)); err != nil {
-				test.Fatalf("ParseULID(%q) error = %v", id, err)
+				t.Fatalf("ParseULID(%q) error = %v", id, err)
 			}
 		}
 	})
 
-	test.Run("encoding matches the reference values", func(test *testing.T) {
+	t.Run("encoding matches the reference values", func(t *testing.T) {
 		cases := []struct {
 			name   string
 			millis int64
@@ -40,70 +40,70 @@ func TestGeneratorNext(test *testing.T) {
 			gen := &Generator{now: fixedClock(testCase.millis), random: bytes.NewReader(testCase.random)}
 			got, err := gen.Next()
 			if err != nil {
-				test.Fatalf("%s: Next() error = %v", testCase.name, err)
+				t.Fatalf("%s: Next() error = %v", testCase.name, err)
 			}
 			if got != testCase.want {
-				test.Errorf("%s: Next() = %q, want %q", testCase.name, got, testCase.want)
+				t.Errorf("%s: Next() = %q, want %q", testCase.name, got, testCase.want)
 			}
 		}
 	})
 
-	test.Run("the time component encodes the milliseconds", func(test *testing.T) {
+	t.Run("the time component encodes the milliseconds", func(t *testing.T) {
 		gen := &Generator{now: fixedClock(1469918176385), random: rand.Reader}
 		id, err := gen.Next()
 		if err != nil {
-			test.Fatalf("Next() error = %v", err)
+			t.Fatalf("Next() error = %v", err)
 		}
 		if got := string(id[:10]); got != "01ARYZ6S41" {
-			test.Errorf("time component = %q, want %q", got, "01ARYZ6S41")
+			t.Errorf("time component = %q, want %q", got, "01ARYZ6S41")
 		}
 	})
 
-	test.Run("ULIDs within one millisecond sort in generation order", func(test *testing.T) {
+	t.Run("ULIDs within one millisecond sort in generation order", func(t *testing.T) {
 		gen := &Generator{now: fixedClock(1000), random: rand.Reader}
-		assertSorted(test, generate(test, gen, sequenceLength))
+		assertSorted(t, generate(t, gen, sequenceLength))
 	})
 
-	test.Run("ULIDs sort in generation order while the clock advances", func(test *testing.T) {
+	t.Run("ULIDs sort in generation order while the clock advances", func(t *testing.T) {
 		millis := int64(1000)
 		clock := func() time.Time {
 			millis++
 			return time.UnixMilli(millis)
 		}
 		gen := &Generator{now: clock, random: rand.Reader}
-		assertSorted(test, generate(test, gen, sequenceLength))
+		assertSorted(t, generate(t, gen, sequenceLength))
 	})
 
-	test.Run("ULIDs sort in generation order when the clock goes backwards", func(test *testing.T) {
+	t.Run("ULIDs sort in generation order when the clock goes backwards", func(t *testing.T) {
 		millis := int64(1000)
 		clock := func() time.Time {
 			millis--
 			return time.UnixMilli(millis)
 		}
 		gen := &Generator{now: clock, random: rand.Reader}
-		assertSorted(test, generate(test, gen, sequenceLength))
+		assertSorted(t, generate(t, gen, sequenceLength))
 	})
 
-	test.Run("an exhausted random component is reported", func(test *testing.T) {
+	t.Run("an exhausted random component is reported", func(t *testing.T) {
 		gen := &Generator{now: fixedClock(1000), random: bytes.NewReader(bytes.Repeat([]byte{0xFF}, 10))}
 		if _, err := gen.Next(); err != nil {
-			test.Fatalf("first Next() error = %v", err)
+			t.Fatalf("first Next() error = %v", err)
 		}
 		for range 2 {
 			if _, err := gen.Next(); !errors.Is(err, ErrULIDOverflow) {
-				test.Fatalf("Next() error = %v, want %v", err, ErrULIDOverflow)
+				t.Fatalf("Next() error = %v, want %v", err, ErrULIDOverflow)
 			}
 		}
 	})
 
-	test.Run("a clock outside the ULID range is reported", func(test *testing.T) {
+	t.Run("a clock outside the ULID range is reported", func(t *testing.T) {
 		gen := &Generator{now: fixedClock(-1), random: rand.Reader}
 		if _, err := gen.Next(); err == nil {
-			test.Fatal("Next() error = nil, want an error")
+			t.Fatal("Next() error = nil, want an error")
 		}
 	})
 
-	test.Run("concurrent generation yields unique ULIDs", func(test *testing.T) {
+	t.Run("concurrent generation yields unique ULIDs", func(t *testing.T) {
 		const goroutineCount = 20
 		gen := NewGenerator()
 		results := make([][]ULID, goroutineCount)
@@ -115,7 +115,7 @@ func TestGeneratorNext(test *testing.T) {
 				for range sequenceLength {
 					id, err := gen.Next()
 					if err != nil {
-						test.Errorf("Next() error = %v", err)
+						t.Errorf("Next() error = %v", err)
 						return
 					}
 					results[idx] = append(results[idx], id)
@@ -127,7 +127,7 @@ func TestGeneratorNext(test *testing.T) {
 		for _, ids := range results {
 			for _, id := range ids {
 				if seen[id] {
-					test.Fatalf("duplicate ULID %q", id)
+					t.Fatalf("duplicate ULID %q", id)
 				}
 				seen[id] = true
 			}
@@ -135,7 +135,7 @@ func TestGeneratorNext(test *testing.T) {
 	})
 }
 
-func TestParseULID(test *testing.T) {
+func TestParseULID(t *testing.T) {
 	cases := []struct {
 		name  string
 		text  string
@@ -154,16 +154,16 @@ func TestParseULID(test *testing.T) {
 		{"non-ASCII characters are rejected", "01ARYZ6S41TSV4RRFFQ69G5FÄ", false},
 	}
 	for _, testCase := range cases {
-		test.Run(testCase.name, func(test *testing.T) {
+		t.Run(testCase.name, func(t *testing.T) {
 			id, err := ParseULID(testCase.text)
 			if testCase.valid {
 				if err != nil || string(id) != testCase.text {
-					test.Errorf("ParseULID(%q) = %q, %v, want %q, nil", testCase.text, id, err, testCase.text)
+					t.Errorf("ParseULID(%q) = %q, %v, want %q, nil", testCase.text, id, err, testCase.text)
 				}
 				return
 			}
 			if !errors.Is(err, ErrInvalidULID) {
-				test.Errorf("ParseULID(%q) error = %v, want %v", testCase.text, err, ErrInvalidULID)
+				t.Errorf("ParseULID(%q) error = %v, want %v", testCase.text, err, ErrInvalidULID)
 			}
 		})
 	}
@@ -175,24 +175,24 @@ func fixedClock(millis int64) func() time.Time {
 	}
 }
 
-func generate(test *testing.T, gen *Generator, count int) []ULID {
-	test.Helper()
+func generate(t *testing.T, gen *Generator, count int) []ULID {
+	t.Helper()
 	ids := make([]ULID, 0, count)
 	for range count {
 		id, err := gen.Next()
 		if err != nil {
-			test.Fatalf("Next() error = %v", err)
+			t.Fatalf("Next() error = %v", err)
 		}
 		ids = append(ids, id)
 	}
 	return ids
 }
 
-func assertSorted(test *testing.T, ids []ULID) {
-	test.Helper()
+func assertSorted(t *testing.T, ids []ULID) {
+	t.Helper()
 	for idx := 1; idx < len(ids); idx++ {
 		if ids[idx-1] >= ids[idx] {
-			test.Fatalf("ULID %d (%q) does not sort after ULID %d (%q)", idx, ids[idx], idx-1, ids[idx-1])
+			t.Fatalf("ULID %d (%q) does not sort after ULID %d (%q)", idx, ids[idx], idx-1, ids[idx-1])
 		}
 	}
 }

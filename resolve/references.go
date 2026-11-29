@@ -13,6 +13,10 @@ import (
 // SecretMask is shown instead of a secret value (TPL-015).
 const SecretMask = "••••••••"
 
+// textRefersToNothing reports that the reference %1 names nothing in the API
+// %2.
+const textRefersToNothing = "%1 refers to nothing that exists in the API %2."
+
 // SecretSource returns the value of secret in environment. It reports false
 // if the secret has no value there.
 type SecretSource func(api *model.API, environment *model.Environment, secret *model.Declaration) (string, bool, error)
@@ -132,12 +136,12 @@ func (refs *References) Value(expression *template.Expression) (Resolved, error)
 	ids, ok := refs.ids(expression)
 	label := refs.Label(expression)
 	if !ok {
-		return Resolved{}, errors.New(i18n.Tr("%1 refers to nothing that exists in the API %2.", label, refs.API.Name))
+		return Resolved{}, errors.New(i18n.Tr(textRefersToNothing, label, refs.API.Name))
 	}
 	switch expression.Namespace {
 	case template.Env:
 		if !refs.API.DeclaresVariable(ids[0]) {
-			return Resolved{}, errors.New(i18n.Tr("%1 refers to nothing that exists in the API %2.", label, refs.API.Name))
+			return Resolved{}, errors.New(i18n.Tr(textRefersToNothing, label, refs.API.Name))
 		}
 		for _, environment := range refs.environments() {
 			for _, value := range environment.Values.Working().Values {
@@ -155,7 +159,7 @@ func (refs *References) Value(expression *template.Expression) (Resolved, error)
 			}
 		}
 		if secret == nil {
-			return Resolved{}, errors.New(i18n.Tr("%1 refers to nothing that exists in the API %2.", label, refs.API.Name))
+			return Resolved{}, errors.New(i18n.Tr(textRefersToNothing, label, refs.API.Name))
 		}
 		for _, environment := range refs.environments() {
 			value, found, err := refs.secrets(refs.API, environment, secret)

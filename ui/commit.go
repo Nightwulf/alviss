@@ -26,7 +26,7 @@ func commitValid(workspace *model.Workspace) []string {
 		values := api.Values.Working()
 		commit(api.Name, api.Values.Modified(), append(headerTexts(values.Headers), authTexts(values.Auth)...), api.Values.Commit)
 		for _, environment := range api.AllEnvironments() {
-			name := i18n.Tr("%1 of the API %2", resolve.EnvironmentLabel(api, environment), api.Name)
+			name := i18n.Tr(textEnvironmentOfAPI, resolve.EnvironmentLabel(api, environment), api.Name)
 			values := environment.Values.Working()
 			commit(name, environment.Values.Modified(), append([]string{values.BaseURL}, headerTexts(values.Headers)...), environment.Values.Commit)
 		}
