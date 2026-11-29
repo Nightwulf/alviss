@@ -19,6 +19,16 @@ import (
 //go:embed media/alviss.png
 var icon []byte
 
+// splash is the image of the splash screen (PLAT-011).
+//
+//go:embed media/splash.png
+var splash []byte
+
+// about is the image of the About dialog (PLAT-014).
+//
+//go:embed media/about.png
+var about []byte
+
 // version is the version of Alviss. Release builds set it with
 // -ldflags "-X main.version=<version>".
 var version = "dev"
@@ -47,7 +57,9 @@ func main() {
 		fmt.Fprintln(stderr, "alviss:", err)
 	}
 	presenter := ui.NewPresenter(transport.NewClient(version), saved, settings)
-	exitCode := runUI(presenter.Handlers(), presenter.WindowState(), icon)
+	window := presenter.WindowState()
+	window.Splash, window.AboutImage, window.Version = splash, about, version
+	exitCode := runUI(presenter.Handlers(), window, icon)
 	if err := saveState(presenter.Shutdown()); err != nil {
 		fmt.Fprintln(stderr, "alviss:", err)
 	}

@@ -67,7 +67,7 @@ Next to the workspace file:
 - `<workspace file>.vault` – the vault (SPECS Appendix C).
 - `<workspace file>.lock` – the lock file (WS-013).
 
-Directories holding retained responses are created with mode `0700`, files with mode `0600` (MET-008).
+Retained responses live in `responses/<workspace ULID>/` of the state directory: `<request ULID>.json` describes the response with status, headers, metrics, masked effective request and the time it was received, `<request ULID>.body` holds the body as received after content decoding. Directories holding retained responses are created with mode `0700`, files with mode `0600` (MET-008).
 
 ## 7. Build
 
@@ -99,7 +99,7 @@ The main window follows the layout established by Insomnia and Bruno:
 
 - **Left column – workspace tree:** APIs, groups and requests. Above the tree, the environment selector of the API owning the selected request (ENV-008).
 - **Middle column – request:** method, the URL the request is sent to, send and cancel in one row; the URL takes all remaining width. The URL is shown read-only, composed from the base URL of the active environment and the request path with variables resolved and secrets masked (HTTP-002). Below it, the editable request path, then tabs for query, headers, body and authentication.
-- **Right column – response:** status, duration and size in one row; below it tabs for body, headers, metrics and effective request. The body tab holds the response view with line numbers and fold markers in its margin, the *view all* checkbox above it, shown only when the body exceeds the configured size, next to the *save body* button, between them and the response view the search bar with search mode, search field, *match case*, the number of matches and buttons for the previous and next match, and below the response view a status line with the JSONPath at the cursor. A body that is not text is described by its media type and size instead of the response view.
+- **Right column – response:** status, the date and time the response was received, duration and size in one row; below it tabs for body, headers, metrics and effective request. The body tab holds the response view with line numbers and fold markers in its margin, the *view all* checkbox above it, shown only when the body exceeds the configured size, next to the *save body* button, between them and the response view the search bar with search mode, search field, *match case*, the number of matches and buttons for the previous and next match, and below the response view a status line with the JSONPath at the cursor. A body that is not text is described by its media type and size instead of the response view.
 
 The three columns are separated by splitters with an initial ratio of 2:3:3 (25 % / 37.5 % / 37.5 %), implemented through stretch factors. Splitter positions are persisted in the state file.
 

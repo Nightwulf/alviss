@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"time"
 
 	"nightwulf.org/alviss/auth"
 	"nightwulf.org/alviss/bridge"
@@ -41,6 +42,7 @@ type screen interface {
 	Confirm(question string, answered func(accepted bool))
 	SetAppearance(mode string)
 	ShowPreferences(settings string)
+	ShowImportPreview(preview string)
 }
 
 // bridgeScreen implements screen through the bridge.
@@ -70,6 +72,15 @@ type Presenter struct {
 	shownBody       []byte
 	shownGeneration int
 	pathRequest     int
+	// responses keeps the retained responses, or is nil if they cannot be
+	// kept; retainedRequest changes with every request selected, and
+	// retainedFor names the workspace and request whose retained response
+	// is shown.
+	responses       *state.Responses
+	retainedRequest int
+	retainedFor     string
+	// pendingImport is the import shown in the preview, or nil.
+	pendingImport *importJob
 
 	workspace *model.Workspace
 	path      string
@@ -89,6 +100,9 @@ type Presenter struct {
 // starts with the user interface state saved and the settings of the user.
 func NewPresenter(client *transport.Client, saved state.State, settings state.Settings) *Presenter {
 	presenter := newPresenter(bridgeScreen{}, client, saved, nil)
+	if responses, err := state.DefaultResponses(); err == nil {
+		presenter.responses = responses
+	}
 	presenter.settings = settings.Normalized()
 	presenter.stores = presenter.settingsStore
 	return presenter
@@ -118,7 +132,8 @@ func (presenter *Presenter) Handlers() bridge.Handlers {
 
 // WindowState returns the initial state of the main window.
 func (presenter *Presenter) WindowState() bridge.WindowState {
-	return bridge.WindowState{Geometry: presenter.state.WindowGeometry, SplitterState: presenter.state.SplitterState, Appearance: presenter.settings.Appearance}
+	return bridge.WindowState{Geometry: presenter.state.WindowGeometry, SplitterState: presenter.state.SplitterState, Appearance: presenter.settings.Appearance,
+		ShowSplash: presenter.settings.ShowSplash}
 }
 
 // Started reopens the workspace that was open when the client was last
@@ -201,14 +216,14 @@ func (presenter *Presenter) start(request *model.Request, api *model.API) {
 func (presenter *Presenter) send(ctx context.Context, workspace *model.Workspace, request *model.Request, api *model.API, fetched *fetchedSecrets) {
 	if ctx.Err() != nil || workspace != presenter.workspace {
 		view := responseView{State: stateCancelled}
-		presenter.finish(view, encodeView(view))
+		presenter.finish(request.ID, view, encodeView(view))
 		return
 	}
 	refs := resolve.NewReferences(presenter.workspace, api, presenter.activeEnvironment(api), fetched.source)
 	prepared, err := resolve.Prepare(presenter.workspace, request, refs, presenter.path)
 	if err != nil {
 		view := responseView{State: stateError, Error: i18n.Tr("The request cannot be sent: %1", err)}
-		presenter.finish(view, encodeView(view))
+		presenter.finish(request.ID, view, encodeView(view))
 		return
 	}
 	limit := presenter.settings.DisplayLimitMiB << 20
@@ -228,15 +243,38 @@ func (presenter *Presenter) send(ctx context.Context, workspace *model.Workspace
 		}
 		view.EffectiveRequest = maskSecrets(view.EffectiveRequest, masked, prepared.Replacements)
 		view.Error = maskSecrets(view.Error, masked, prepared.Replacements)
+		var retained *retainedResponse
+		if failedToken == nil && err == nil {
+			received := time.Now()
+			view.ReceivedAt = received.Format(time.RFC3339)
+			retained = newRetainedResponse(view, response, received)
+		}
 		encoded := encodeView(view)
-		presenter.screen.Dispatch(func() { presenter.finish(view, encoded) })
+		presenter.screen.Dispatch(func() {
+			presenter.finish(request.ID, view, encoded)
+			if retained != nil {
+				presenter.retain(workspace.ID, request.ID, retained, response.Body)
+			}
+		})
 	}()
 }
 
-func (presenter *Presenter) finish(view responseView, encodedView string) {
+// finish ends sending request and shows view, unless another element was
+// selected meanwhile.
+func (presenter *Presenter) finish(request model.ULID, view responseView, encodedView string) {
 	presenter.cancel()
 	presenter.cancel = nil
 	presenter.screen.SetSending(false)
+	if presenter.selected != request {
+		return
+	}
+	presenter.show(view, encodedView)
+}
+
+// show shows view in the response view. Retained responses still being read
+// are no longer shown.
+func (presenter *Presenter) show(view responseView, encodedView string) {
+	presenter.retainedRequest++
 	presenter.shown = view.text
 	presenter.shownBody = view.received
 	presenter.shownGeneration++
@@ -325,9 +363,10 @@ func (bridgeScreen) AskPassword(text string, create bool, answered func(string, 
 func (bridgeScreen) ShowSecretValue(environment, secret, value string) {
 	bridge.ShowSecretValue(environment, secret, value)
 }
-func (bridgeScreen) ShowMessage(text string)         { bridge.ShowMessage(text) }
-func (bridgeScreen) SetAppearance(mode string)       { bridge.SetAppearance(mode) }
-func (bridgeScreen) ShowPreferences(settings string) { bridge.ShowPreferences(settings) }
+func (bridgeScreen) ShowMessage(text string)          { bridge.ShowMessage(text) }
+func (bridgeScreen) SetAppearance(mode string)        { bridge.SetAppearance(mode) }
+func (bridgeScreen) ShowPreferences(settings string)  { bridge.ShowPreferences(settings) }
+func (bridgeScreen) ShowImportPreview(preview string) { bridge.ShowImportPreview(preview) }
 func (bridgeScreen) Confirm(question string, answered func(bool)) {
 	bridge.Confirm(question, answered)
 }

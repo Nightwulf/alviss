@@ -117,6 +117,16 @@ func (workspace *Workspace) AddAPI(name string) (*API, error) {
 	return api, nil
 }
 
+// InsertAPI appends api, which must not belong to a workspace yet, for
+// example an imported one (XCH-005).
+func (workspace *Workspace) InsertAPI(api *API) error {
+	if err := workspace.checkAPIName(api.Name, ""); err != nil {
+		return err
+	}
+	workspace.APIs = append(workspace.APIs, api)
+	return nil
+}
+
 // AddGroup appends a new group named name to the API or group parent.
 func (workspace *Workspace) AddGroup(parent ULID, name string) (*Group, error) {
 	if strings.TrimSpace(name) == "" {

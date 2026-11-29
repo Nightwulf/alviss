@@ -62,14 +62,15 @@ func (fake *fakes) install(t *testing.T) {
 }
 
 func TestStartup(t *testing.T) {
-	t.Run("PLAT-009/the saved appearance and window state reach the user interface", func(t *testing.T) {
+	t.Run("PLAT-009/PLAT-011/PLAT-014/the saved appearance, the window state, the images and the version reach the user interface", func(t *testing.T) {
 		fake := &fakes{
 			saved:    state.State{WindowGeometry: []byte("geometry"), SplitterState: []byte("splitter")},
-			settings: state.Settings{Appearance: state.AppearanceLight},
+			settings: state.Settings{Appearance: state.AppearanceLight, ShowSplash: true},
 		}
 		fake.install(t)
 		main()
-		want := bridge.WindowState{Geometry: []byte("geometry"), SplitterState: []byte("splitter"), Appearance: state.AppearanceLight}
+		want := bridge.WindowState{Geometry: []byte("geometry"), SplitterState: []byte("splitter"), Appearance: state.AppearanceLight,
+			Splash: splash, ShowSplash: true, AboutImage: about, Version: "dev"}
 		if fake.uiCalled != 1 || !reflect.DeepEqual(fake.window, want) {
 			t.Errorf("window = %+v, user interface run %d times", fake.window, fake.uiCalled)
 		}
@@ -125,9 +126,11 @@ func TestStartup(t *testing.T) {
 		}
 	})
 
-	t.Run("the embedded icon is a PNG image", func(t *testing.T) {
-		if _, err := png.Decode(bytes.NewReader(icon)); err != nil {
-			t.Errorf("icon: %v", err)
+	t.Run("PLAT-011/PLAT-014/the embedded icon and images are PNG images", func(t *testing.T) {
+		for name, image := range map[string][]byte{"icon": icon, "splash": splash, "about": about} {
+			if _, err := png.Decode(bytes.NewReader(image)); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
 		}
 	})
 }

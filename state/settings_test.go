@@ -14,7 +14,7 @@ func TestSettings(t *testing.T) {
 		if loaded, err := LoadSettings(); err != nil || loaded != DefaultSettings() {
 			t.Fatalf("LoadSettings() without file = %+v, %v", loaded, err)
 		}
-		saved := Settings{Appearance: AppearanceSystem, VaultLockMinutes: 5, SecretStore: SecretStoreVault, DisplayLimitMiB: 20}
+		saved := Settings{Appearance: AppearanceSystem, VaultLockMinutes: 5, SecretStore: SecretStoreVault, DisplayLimitMiB: 20, ShowSplash: false}
 		if err := SaveSettings(saved); err != nil {
 			t.Fatal(err)
 		}
@@ -26,17 +26,37 @@ func TestSettings(t *testing.T) {
 		}
 	})
 
-	t.Run("PLAT-008/RSP-023/the default appearance is dark and the display limit 10 MiB", func(t *testing.T) {
+	t.Run("PLAT-008/RSP-023/PLAT-013/the default appearance is dark, the display limit 10 MiB and the splash screen shown", func(t *testing.T) {
 		if defaults := DefaultSettings(); defaults.Appearance != AppearanceDark || defaults.VaultLockMinutes != 15 || defaults.SecretStore != SecretStoreSystem ||
-			defaults.DisplayLimitMiB != 10 {
+			defaults.DisplayLimitMiB != 10 || !defaults.ShowSplash {
 			t.Errorf("defaults = %+v", defaults)
 		}
 	})
 
 	t.Run("invalid values take their defaults", func(t *testing.T) {
-		normalized := Settings{Appearance: "purple", VaultLockMinutes: -1, SecretStore: "cloud", DisplayLimitMiB: -3}.Normalized()
+		normalized := Settings{Appearance: "purple", VaultLockMinutes: -1, SecretStore: "cloud", DisplayLimitMiB: -3, ShowSplash: true}.Normalized()
 		if normalized != DefaultSettings() {
 			t.Errorf("Normalized() = %+v", normalized)
+		}
+	})
+}
+
+func TestSplashSetting(t *testing.T) {
+	t.Run("PLAT-013/a settings file without the splash setting shows the splash screen", func(t *testing.T) {
+		directory := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", directory)
+		os.MkdirAll(filepath.Join(directory, "alviss"), 0o700)
+		os.WriteFile(filepath.Join(directory, "alviss", settingsFileName), []byte(`{"appearance":"light"}`), 0o600)
+		if settings, err := LoadSettings(); err != nil || !settings.ShowSplash {
+			t.Errorf("LoadSettings() = %+v, %v", settings, err)
+		}
+	})
+
+	t.Run("PLAT-013/a disabled splash screen stays disabled", func(t *testing.T) {
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		SaveSettings(Settings{ShowSplash: false})
+		if settings, _ := LoadSettings(); settings.ShowSplash {
+			t.Errorf("settings = %+v", settings)
 		}
 	})
 }

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Alviss
+GenericName=REST Client
+Comment=Native desktop client for REST and RESTful APIs
+Exec=alviss
+Icon=alviss
+Terminal=false
+Categories=Development;
+Keywords=REST;HTTP;API;
+StartupWMClass=alviss

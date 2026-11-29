@@ -132,6 +132,12 @@ func (presenter *Presenter) Command(text string) {
 		presenter.discardToken(id)
 	case "show_preferences":
 		presenter.screen.ShowPreferences(encodeJSON(presenter.settings))
+	case "import":
+		presenter.startImport(received.Target, received.Path)
+	case "import_accept":
+		presenter.acceptImport(received.State)
+	case "import_cancel":
+		presenter.cancelImport()
 	case "search":
 		presenter.search(received.State)
 	case "preferences":
@@ -472,14 +478,16 @@ func (presenter *Presenter) delete(id model.ULID) {
 	if api := presenter.workspace.API(id); api != nil {
 		addresses = presenter.apiAddresses(api)
 	}
+	requests := presenter.requestsIn(id)
 	workspace := presenter.workspace
 	presenter.screen.Confirm(question, func(accepted bool) {
 		if !accepted || workspace != presenter.workspace {
 			return
 		}
 		presenter.structural(func() (model.ULID, error) { return "", presenter.workspace.Delete(id) })
-		if presenter.workspace.API(id) == nil {
+		if presenter.workspace.Kind(id) == "" {
 			presenter.deleteSecretValues(addresses)
+			presenter.deleteRetained(requests)
 		}
 	})
 }
@@ -579,6 +587,7 @@ func (presenter *Presenter) showSelected() {
 			view := editorView(presenter.workspace, typed, refs)
 			view.ComposedURL = resolve.ComposedURL(typed, refs, presenter.path)
 			presenter.screen.ShowRequest(encodeJSON(view))
+			presenter.showRetained()
 			return
 		case *model.Group:
 			presenter.screen.ShowGroup(encodeJSON(groupView(presenter.workspace, typed, refs)))

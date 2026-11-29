@@ -42,10 +42,13 @@ type fakeScreen struct {
 	titles            []string
 	messages          []string
 	questions         []string
-	responses         []responseView
-	searches          []searchSummary
-	results           []*searchResult
-	answer            bool
+	// views holds all views shown, responses those of responses.
+	views     []responseView
+	responses []responseView
+	searches  []searchSummary
+	previews  []importPreview
+	results   []*searchResult
+	answer    bool
 }
 
 func TestWorkspacePresenter(t *testing.T) {
@@ -306,7 +309,10 @@ func TestWorkspacePresenter(t *testing.T) {
 func (screen *fakeScreen) Dispatch(task func())    { screen.tasks <- task }
 func (screen *fakeScreen) SetSending(sending bool) {}
 func (screen *fakeScreen) ShowResponse(view responseView, encodedView string) {
-	screen.responses = append(screen.responses, view)
+	screen.views = append(screen.views, view)
+	if view.State != stateNone {
+		screen.responses = append(screen.responses, view)
+	}
 }
 func (screen *fakeScreen) SetWorkspace(snapshot string) {
 	var decoded workspaceSnapshot
@@ -323,6 +329,11 @@ func (screen *fakeScreen) ShowSearch(summary string, result *searchResult) {
 	json.Unmarshal([]byte(summary), &decoded)
 	screen.searches = append(screen.searches, decoded)
 	screen.results = append(screen.results, result)
+}
+func (screen *fakeScreen) ShowImportPreview(preview string) {
+	var decoded importPreview
+	json.Unmarshal([]byte(preview), &decoded)
+	screen.previews = append(screen.previews, decoded)
 }
 func (screen *fakeScreen) SetResponsePath(path string) {
 	screen.paths = append(screen.paths, path)
@@ -394,6 +405,7 @@ func newTestPresenter(t *testing.T) (*Presenter, *fakeScreen) {
 	screen := &fakeScreen{tasks: make(chan func(), 100)}
 	memory := secret.NewMemory()
 	presenter := newPresenter(screen, transport.NewClient("test"), state.State{}, func(string, secret.PasswordPrompt) secret.Store { return memory })
+	presenter.responses = state.NewResponses(t.TempDir())
 	t.Cleanup(func() {
 		defer func() { recover() }()
 		presenter.Shutdown()

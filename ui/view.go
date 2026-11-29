@@ -18,6 +18,8 @@ const (
 	stateOK        = "ok"
 	stateError     = "error"
 	stateCancelled = "cancelled"
+	// stateNone shows no response, for a request without retained response.
+	stateNone = "none"
 
 	languageJSON = "json"
 	languageXML  = "xml"
@@ -28,8 +30,11 @@ const (
 // bridge_show_response in bridge.h. The displayed text is passed to the
 // bridge separately from the JSON description.
 type responseView struct {
-	State            string       `json:"state"`
-	Error            string       `json:"error,omitempty"`
+	State string `json:"state"`
+	Error string `json:"error,omitempty"`
+	// ReceivedAt is the time the response was received, in RFC 3339 format
+	// (MET-012).
+	ReceivedAt       string       `json:"received_at,omitempty"`
 	Status           int          `json:"status,omitempty"`
 	Reason           string       `json:"reason,omitempty"`
 	Headers          []viewHeader `json:"headers,omitempty"`

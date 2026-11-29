@@ -9,6 +9,7 @@
 #include <QComboBox>
 #include <QCompleter>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDropEvent>
@@ -46,6 +47,7 @@
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QPointer>
 #include <QFormLayout>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -68,6 +70,7 @@
 #include <QToolButton>
 #include <QToolTip>
 #include <QTreeView>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -1147,6 +1150,7 @@ struct Actions {
     QAction *openWorkspace = nullptr;
     QAction *save = nullptr;
     QAction *closeWorkspace = nullptr;
+    QMenu *import = nullptr;
     QAction *quit = nullptr;
     QAction *newAPI = nullptr;
     QAction *newGroup = nullptr;
@@ -1233,6 +1237,8 @@ struct Views {
     QTableWidget *groupInherited = nullptr;
     QLabel *status = nullptr;
     QLabel *duration = nullptr;
+    // received shows when the response was received (MET-012).
+    QLabel *received = nullptr;
     QLabel *size = nullptr;
     QLabel *notice = nullptr;
     // viewAll shows the complete body; it is shown only for a body longer
@@ -1279,6 +1285,17 @@ constexpr int kindRole = Qt::UserRole + 1;
 // Both objects live until the process exits.
 QApplication *application = nullptr;
 QMainWindow *mainWindow = nullptr;
+// splash is the splash screen while it is shown, splashShown measures how
+// long (PLAT-011).
+QPointer<QWidget> splash;
+QElapsedTimer splashShown;
+// aboutVersion and aboutImage are shown in the About dialog (PLAT-014).
+QString aboutVersion;
+QByteArray aboutImage;
+// splashSize and aboutSize are the logical sizes the images are shown at,
+// whatever their pixel size.
+constexpr qreal splashSize = 512;
+constexpr qreal aboutSize = 128;
 Views views;
 Actions actions;
 
@@ -1340,6 +1357,7 @@ void updateActions() {
     const bool hasAPI = views.workspaceModel->rowCount() > 0;
     actions.save->setEnabled(writable);
     actions.closeWorkspace->setEnabled(views.workspaceOpen);
+    actions.import->setEnabled(writable);
     actions.newAPI->setEnabled(writable);
     actions.newGroup->setEnabled(writable && hasAPI);
     actions.newRequest->setEnabled(writable && hasAPI);
@@ -1384,6 +1402,49 @@ void createElement(const char *command, const QString &title, const QString &def
         sendCommand({{"command", command}, {"name", name}, {"id", selectedID()}});
     }
 }
+
+// SplashOverlay is the splash screen. It lies centered over the main window
+// instead of being a window of its own, because Wayland lets an application
+// neither position its windows nor keep them on top (PLAT-011). It is shown
+// at 512 × 512 logical pixels, smaller if the main window is smaller, and a
+// click closes it (PLAT-012).
+class SplashOverlay : public QWidget {
+public:
+    SplashOverlay(const QByteArray &image, QWidget *parent) : QWidget(parent) {
+        pixmap.loadFromData(image);
+        setAttribute(Qt::WA_DeleteOnClose);
+        parent->installEventFilter(this);
+        place();
+        raise();
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (event->type() == QEvent::Resize) {
+            place();
+        }
+        return QWidget::eventFilter(watched, event);
+    }
+
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.drawPixmap(rect(), pixmap);
+    }
+
+    void mousePressEvent(QMouseEvent *) override {
+        close();
+    }
+
+private:
+    void place() {
+        const QSize area = parentWidget()->size();
+        const int side = qMin(static_cast<int>(splashSize), qMin(area.width(), area.height()));
+        setGeometry((area.width() - side) / 2, (area.height() - side) / 2, side, side);
+    }
+
+    QPixmap pixmap;
+};
 
 // MainWindow asks about unsaved changes and reports its state when closed.
 class MainWindow : public QMainWindow {
@@ -2608,7 +2669,10 @@ QWidget *createResponseView() {
     views.status->setTextInteractionFlags(Qt::TextSelectableByMouse);
     views.duration = new QLabel();
     views.size = new QLabel();
+    views.received = new QLabel();
+    views.received->setTextInteractionFlags(Qt::TextSelectableByMouse);
     summary->addWidget(views.status, 1);
+    summary->addWidget(views.received);
     summary->addWidget(views.duration);
     summary->addWidget(views.size);
     views.notice = new QLabel();
@@ -2875,6 +2939,52 @@ void invokeOnFocus(const char *slot) {
 // colors, so the dialogs of Qt are used, drawn in the configured widget style.
 constexpr QFileDialog::Options fileDialogOptions = QFileDialog::DontUseNativeDialog;
 
+// scaledPixmap returns the image as pixmap shown at size logical pixels,
+// whatever its pixel size.
+QPixmap scaledPixmap(const QByteArray &image, qreal size) {
+    QPixmap pixmap;
+    pixmap.loadFromData(image);
+    if (!pixmap.isNull()) {
+        pixmap.setDevicePixelRatio(pixmap.width() / size);
+    }
+    return pixmap;
+}
+
+// showAbout shows the About dialog with the image, the name, the version, the
+// license and a link to the repository (PLAT-014, PLAT-015).
+void showAbout() {
+    auto *dialog = new QDialog(mainWindow);
+    dialog->setWindowTitle(QCoreApplication::translate("About", "About Alviss"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto *layout = new QVBoxLayout(dialog);
+    auto *image = new QLabel();
+    image->setPixmap(scaledPixmap(aboutImage, aboutSize));
+    image->setAlignment(Qt::AlignCenter);
+    layout->addWidget(image);
+    auto *name = new QLabel(QCoreApplication::translate("About", "Alviss"));
+    QFont font = name->font();
+    font.setPointSizeF(font.pointSizeF() * 1.6);
+    font.setBold(true);
+    name->setFont(font);
+    name->setAlignment(Qt::AlignCenter);
+    layout->addWidget(name);
+    for (const QString &text : {QCoreApplication::translate("About", "Version %1").arg(aboutVersion),
+                                QCoreApplication::translate("About", "License: GPL-3.0-only")}) {
+        auto *label = new QLabel(text);
+        label->setAlignment(Qt::AlignCenter);
+        label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        layout->addWidget(label);
+    }
+    auto *link = new QLabel(QStringLiteral("<a href=\"https://github.com/nightwulf/alviss\">https://github.com/nightwulf/alviss</a>"));
+    link->setAlignment(Qt::AlignCenter);
+    link->setOpenExternalLinks(true);
+    layout->addWidget(link);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog->open();
+}
+
 void createMenus(QMainWindow *window) {
     QMenu *file = window->menuBar()->addMenu(QCoreApplication::translate("Menu", "&File"));
     actions.newWorkspace = addAction(file, QCoreApplication::translate("Menu", "&New workspace…"), QKeySequence::keyBindings(QKeySequence::New), []() {
@@ -2907,6 +3017,24 @@ void createMenus(QMainWindow *window) {
         if (confirmDiscard()) {
             sendCommand({{"command", "close_workspace"}});
         }
+    });
+    file->addSeparator();
+    actions.import = file->addMenu(QCoreApplication::translate("Menu", "&Import"));
+    // importFrom asks for a file of the format and lets Go import it.
+    const auto importFrom = [](const QString &format, const QString &filter) {
+        const QString path = QFileDialog::getOpenFileName(mainWindow, QCoreApplication::translate("Menu", "Import"), QString(), filter, nullptr, fileDialogOptions);
+        if (!path.isEmpty()) {
+            sendCommand({{"command", "import"}, {"target", format}, {"path", path}});
+        }
+    };
+    addAction(actions.import, QCoreApplication::translate("Menu", "&Insomnia…"), {}, [importFrom]() {
+        importFrom(QStringLiteral("insomnia"), QCoreApplication::translate("Menu", "Insomnia v4 exports (*.json);;All files (*)"));
+    });
+    addAction(actions.import, QCoreApplication::translate("Menu", "&Bruno…"), {}, [importFrom]() {
+        importFrom(QStringLiteral("bruno"), QCoreApplication::translate("Menu", "Bruno collections (*.yml *.yaml *.zip);;All files (*)"));
+    });
+    addAction(actions.import, QCoreApplication::translate("Menu", "&OpenAPI…"), {}, [importFrom]() {
+        importFrom(QStringLiteral("openapi"), QCoreApplication::translate("Menu", "OpenAPI documents (*.json *.yaml *.yml);;All files (*)"));
     });
     file->addSeparator();
     actions.quit = addAction(file, QCoreApplication::translate("Menu", "&Quit"), QKeySequence::keyBindings(QKeySequence::Quit),
@@ -2986,6 +3114,11 @@ void createMenus(QMainWindow *window) {
     request->addSeparator();
     actions.saveBody = addAction(request, QCoreApplication::translate("Menu", "Save response &body…"), QKeySequence::keyBindings(QKeySequence::SaveAs),
                                  saveResponseBody);
+
+    QMenu *help = window->menuBar()->addMenu(QCoreApplication::translate("Menu", "&Help"));
+    // On macOS, the menu roles move both entries to the application menu.
+    addAction(help, QCoreApplication::translate("Menu", "&About Alviss"), {}, showAbout)->setMenuRole(QAction::AboutRole);
+    addAction(help, QCoreApplication::translate("Menu", "About &Qt"), {}, []() { QApplication::aboutQt(); })->setMenuRole(QAction::AboutQtRole);
     updateActions();
 }
 
@@ -3040,6 +3173,9 @@ QMainWindow *createMainWindow(int width, int height) {
 
 void bridge_init(void) {
     application = new QApplication(argCount, argValues);
+    // The desktop file name lets Wayland compositors find the icon of the
+    // installed desktop file packaging/alviss.desktop.
+    QGuiApplication::setDesktopFileName(QStringLiteral("alviss"));
     applyAppearance();
     // Where the appearance follows the system, a change of the system color
     // scheme is applied at once (PLAT-010).
@@ -3053,6 +3189,118 @@ void bridge_init(void) {
 void bridge_set_appearance(const char *mode, size_t length) {
     appearanceMode = QString::fromUtf8(mode, static_cast<qsizetype>(length));
     applyAppearance();
+}
+
+// addImportedItems adds the groups and requests of an import below parent.
+void addImportedItems(QTreeWidgetItem *parent, const QJsonArray &items) {
+    for (const QJsonValue &value : items) {
+        const QJsonObject item = value.toObject();
+        auto *entry = new QTreeWidgetItem(parent);
+        entry->setText(0, item[QStringLiteral("name")].toString());
+        if (item[QStringLiteral("kind")].toString() == QLatin1String("group")) {
+            entry->setText(1, QCoreApplication::translate("Import", "Group"));
+            addImportedItems(entry, item[QStringLiteral("items")].toArray());
+        } else {
+            entry->setText(1, QCoreApplication::translate("Import", "Request %1").arg(item[QStringLiteral("method")].toString()));
+        }
+    }
+}
+
+// addImportedNames adds a node titled title with the names below parent and
+// returns it, or nullptr if there are no names.
+QTreeWidgetItem *addImportedNames(QTreeWidgetItem *parent, const QString &title, const QJsonArray &names) {
+    if (names.isEmpty()) {
+        return nullptr;
+    }
+    auto *node = new QTreeWidgetItem(parent);
+    node->setText(0, title);
+    for (const QJsonValue &name : names) {
+        (new QTreeWidgetItem(node))->setText(0, name.toString());
+    }
+    return node;
+}
+
+void bridge_show_import_preview(const char *data, size_t length) {
+    const QJsonObject preview = QJsonDocument::fromJson(QByteArray(data, static_cast<qsizetype>(length))).object();
+    auto *dialog = new QDialog(mainWindow);
+    dialog->setWindowTitle(QCoreApplication::translate("Import", "Import"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->resize(720, 540);
+    auto *layout = new QVBoxLayout(dialog);
+    auto *hint = new QLabel(QCoreApplication::translate("Import", "These elements are added to the workspace. Double-click the name of an API to rename it."));
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+    auto *tree = new QTreeWidget();
+    tree->setColumnCount(2);
+    tree->setHeaderLabels({QCoreApplication::translate("Import", "Element"), QCoreApplication::translate("Import", "Kind")});
+    tree->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
+    QList<QTreeWidgetItem *> apis;
+    QList<QTreeWidgetItem *> variableNodes;
+    for (const QJsonValue &value : preview[QStringLiteral("apis")].toArray()) {
+        const QJsonObject api = value.toObject();
+        auto *item = new QTreeWidgetItem(tree);
+        item->setText(0, api[QStringLiteral("name")].toString());
+        item->setText(1, QCoreApplication::translate("Import", "API"));
+        item->setFlags(item->flags() | Qt::ItemIsEditable);
+        if (api[QStringLiteral("conflict")].toBool()) {
+            // XCH-005: the user renames an API whose name is empty or in use.
+            item->setForeground(0, QColor(0xe0, 0x30, 0x30));
+            item->setToolTip(0, QCoreApplication::translate("Import", "This name is empty or already in use. Rename the API."));
+        }
+        addImportedNames(item, QCoreApplication::translate("Import", "Environments"), api[QStringLiteral("environments")].toArray());
+        QTreeWidgetItem *variables = addImportedNames(item, QCoreApplication::translate("Import", "Variables"), api[QStringLiteral("variables")].toArray());
+        variableNodes.append(variables);
+        if (variables != nullptr) {
+            // XCH-009: checked variables are imported as secrets.
+            variables->setText(1, QCoreApplication::translate("Import", "Check to import as secret"));
+            for (int idx = 0; idx < variables->childCount(); ++idx) {
+                variables->child(idx)->setFlags(variables->child(idx)->flags() | Qt::ItemIsUserCheckable);
+                variables->child(idx)->setCheckState(0, Qt::Unchecked);
+            }
+        }
+        addImportedItems(item, api[QStringLiteral("items")].toArray());
+        item->setExpanded(true);
+        apis.append(item);
+    }
+    tree->resizeColumnToContents(0);
+    layout->addWidget(tree, 2);
+    const QJsonArray problems = preview[QStringLiteral("problems")].toArray();
+    if (!problems.isEmpty()) {
+        auto *title = new QLabel(QCoreApplication::translate("Import", "These elements could not be converted:"));
+        layout->addWidget(title);
+        auto *list = new QTreeWidget();
+        list->setColumnCount(2);
+        list->setRootIsDecorated(false);
+        list->setHeaderLabels({QCoreApplication::translate("Import", "Element"), QCoreApplication::translate("Import", "Reason")});
+        for (const QJsonValue &value : problems) {
+            const QJsonObject problem = value.toObject();
+            new QTreeWidgetItem(list, {problem[QStringLiteral("element")].toString(), problem[QStringLiteral("reason")].toString()});
+        }
+        list->resizeColumnToContents(0);
+        layout->addWidget(list, 1);
+    }
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText(QCoreApplication::translate("Import", "Import"));
+    layout->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, [dialog, apis, variableNodes]() {
+        QJsonArray names;
+        QJsonArray secrets;
+        for (int api = 0; api < apis.size(); ++api) {
+            names.append(apis[api]->text(0).trimmed());
+            const QTreeWidgetItem *variables = variableNodes[api];
+            for (int idx = 0; variables != nullptr && idx < variables->childCount(); ++idx) {
+                if (variables->child(idx)->checkState(0) == Qt::Checked) {
+                    secrets.append(QJsonObject{{"api", api}, {"name", variables->child(idx)->text(0)}});
+                }
+            }
+        }
+        dialog->accept();
+        sendCommand({{"command", "import_accept"}, {"state", QJsonObject{{"names", names}, {"secrets", secrets}}}});
+    });
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    // Closing the window or pressing Escape rejects the dialog as well.
+    QObject::connect(dialog, &QDialog::rejected, dialog, []() { sendCommand({{"command", "import_cancel"}}); });
+    dialog->open();
 }
 
 void bridge_show_preferences(const char *data, size_t length) {
@@ -3079,6 +3327,9 @@ void bridge_show_preferences(const char *data, size_t length) {
     limit->setValue(settings[QStringLiteral("display_limit_mib")].toInt());
     limit->setToolTip(QCoreApplication::translate("Preferences", "Longer bodies are shown shortened unless View all is enabled."));
     form->addRow(QCoreApplication::translate("Preferences", "Shorten bodies above:"), limit);
+    auto *splashScreen = new QCheckBox(QCoreApplication::translate("Preferences", "Show the splash screen at start"));
+    splashScreen->setChecked(settings[QStringLiteral("show_splash")].toBool());
+    form->addRow(QString(), splashScreen);
     auto *lock = new QSpinBox();
     lock->setRange(1, 24 * 60);
     lock->setSuffix(QCoreApplication::translate("Preferences", " min"));
@@ -3087,12 +3338,13 @@ void bridge_show_preferences(const char *data, size_t length) {
     layout->addLayout(form);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     layout->addWidget(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, [dialog, appearance, store, lock, limit]() {
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, [dialog, appearance, store, lock, limit, splashScreen]() {
         QJsonObject state;
         state[QStringLiteral("appearance")] = appearance->currentData().toString();
         state[QStringLiteral("secret_store")] = store->currentData().toString();
         state[QStringLiteral("vault_lock_minutes")] = lock->value();
         state[QStringLiteral("display_limit_mib")] = limit->value();
+        state[QStringLiteral("show_splash")] = splashScreen->isChecked();
         sendCommand({{"command", "preferences"}, {"state", state}});
         dialog->accept();
     });
@@ -3118,6 +3370,48 @@ void bridge_show_main_window(const char *geometry, size_t geometry_length,
     }
     mainWindow->show();
     QTimer::singleShot(0, mainWindow, []() { alignEnvironmentSelector(mainWindow); });
+}
+
+void bridge_set_about(const char *version, size_t version_length, const char *image, size_t image_length) {
+    aboutVersion = QString::fromUtf8(version, static_cast<qsizetype>(version_length));
+    aboutImage = QByteArray(image, static_cast<qsizetype>(image_length));
+}
+
+void bridge_show_splash(const char *image, size_t length) {
+    if (splash != nullptr) {
+        splash->close();
+    }
+    auto *overlay = new SplashOverlay(QByteArray(image, static_cast<qsizetype>(length)), mainWindow);
+    splash = overlay;
+    overlay->show();
+    splashShown.start();
+    // The main window is ready once the event loop has run; the splash screen
+    // stays for at least 1.5 seconds (PLAT-011).
+    QTimer::singleShot(0, overlay, [overlay]() {
+        QTimer::singleShot(qMax<qint64>(0, 1500 - splashShown.elapsed()), overlay, [overlay]() { overlay->close(); });
+    });
+}
+
+int bridge_splash_visible(void) {
+    return splash != nullptr && splash->isVisible();
+}
+
+void bridge_splash_click(void) {
+    if (splash != nullptr) {
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(10, 10), QPointF(10, 10), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(splash.data(), &press);
+    }
+}
+
+void bridge_splash_geometry(int width, int height, int *geometry) {
+    const QSize original = mainWindow->size();
+    mainWindow->resize(width, height);
+    QCoreApplication::processEvents();
+    const QRect area = splash != nullptr ? splash->geometry() : QRect();
+    const int values[] = {mainWindow->width(), mainWindow->height(), area.x(), area.y(), area.width(), area.height()};
+    std::copy(std::begin(values), std::end(values), geometry);
+    mainWindow->resize(original);
+    QCoreApplication::processEvents();
 }
 
 void bridge_measure_main_window(int width, int height, int *sizes, int count) {
@@ -3171,7 +3465,16 @@ void bridge_show_response(const char *view, size_t view_length, uintptr_t source
 
     views.duration->clear();
     views.size->clear();
-    if (state == QLatin1String("ok")) {
+    views.received->clear();
+    const QDateTime received = QDateTime::fromString(response[QStringLiteral("received_at")].toString(), Qt::ISODate);
+    if (received.isValid()) {
+        const QDateTime local = received.toLocalTime();
+        views.received->setText(QCoreApplication::translate("ResponseView", "Received %1 at %2")
+                                    .arg(QLocale().toString(local.date(), QLocale::ShortFormat), local.time().toString(QStringLiteral("HH:mm:ss"))));
+    }
+    if (state == QLatin1String("none")) {
+        views.status->clear();
+    } else if (state == QLatin1String("ok")) {
         views.status->setText(QCoreApplication::translate("ResponseView", "%1 %2")
                                   .arg(response[QStringLiteral("status")].toInt())
                                   .arg(response[QStringLiteral("reason")].toString()));

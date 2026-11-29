@@ -13,6 +13,7 @@ package bridge
 import "C"
 
 import (
+	"image"
 	"runtime/cgo"
 	"sync/atomic"
 	"unsafe"
@@ -106,6 +107,13 @@ type WindowState struct {
 	SplitterState []byte
 	// Appearance is "dark", "light" or "system", see SetAppearance.
 	Appearance string
+	// Splash is the image of the splash screen, shown at start if ShowSplash
+	// holds (PLAT-011, PLAT-013). AboutImage and Version are shown in the
+	// About dialog (PLAT-014, PLAT-015).
+	Splash     []byte
+	ShowSplash bool
+	AboutImage []byte
+	Version    string
 }
 
 // Run creates the application, shows the main window and blocks until the
@@ -120,9 +128,13 @@ func Run(eventHandlers Handlers, window WindowState, icon []byte) int {
 		SetAppearance(window.Appearance)
 	}
 	C.bridge_set_window_icon(bytesData(icon), C.size_t(len(icon)))
+	C.bridge_set_about(stringData(window.Version), C.size_t(len(window.Version)), bytesData(window.AboutImage), C.size_t(len(window.AboutImage)))
 	C.bridge_show_main_window(
 		bytesData(window.Geometry), C.size_t(len(window.Geometry)),
 		bytesData(window.SplitterState), C.size_t(len(window.SplitterState)))
+	if window.ShowSplash && len(window.Splash) > 0 {
+		C.bridge_show_splash(bytesData(window.Splash), C.size_t(len(window.Splash)))
+	}
 	if handlers.Started != nil {
 		Dispatch(handlers.Started)
 	}
@@ -212,6 +224,13 @@ func Confirm(question string, answered func(accepted bool)) {
 // restart (PLAT-009, PLAT-010). It must be called on the UI thread.
 func SetAppearance(mode string) {
 	C.bridge_set_appearance(stringData(mode), C.size_t(len(mode)))
+}
+
+// ShowImportPreview shows the elements an import adds and the elements it
+// could not convert, given as JSON as described at bridge_show_import_preview
+// in bridge.h (XCH-003). It must be called on the UI thread.
+func ShowImportPreview(preview string) {
+	C.bridge_show_import_preview(stringData(preview), C.size_t(len(preview)))
 }
 
 // ShowPreferences shows the preferences dialog with the settings, given as
@@ -635,6 +654,34 @@ func searchNext(backwards bool) int {
 // on the UI thread.
 func renderResponse() {
 	C.bridge_response_render()
+}
+
+// splashVisible reports whether the splash screen is shown. It must be called
+// on the UI thread.
+func splashVisible() bool {
+	return C.bridge_splash_visible() != 0
+}
+
+// showSplash shows the splash screen with image. It must be called on the UI
+// thread.
+func showSplash(image []byte) {
+	C.bridge_show_splash(bytesData(image), C.size_t(len(image)))
+}
+
+// clickSplash clicks the splash screen. It must be called on the UI thread.
+func clickSplash() {
+	C.bridge_splash_click()
+}
+
+// splashGeometry resizes the main window to width × height and returns its
+// actual size and the position and size of the splash screen within it, then
+// restores the size of the main window. It must be called on the UI thread.
+func splashGeometry(width, height int) (window, area image.Rectangle) {
+	var values [6]C.int
+	C.bridge_splash_geometry(C.int(width), C.int(height), &values[0])
+	window = image.Rect(0, 0, int(values[0]), int(values[1]))
+	area = image.Rect(int(values[2]), int(values[3]), int(values[2]+values[4]), int(values[3]+values[5]))
+	return window, area
 }
 
 // responseLoading reports whether the response view is still loading a body.

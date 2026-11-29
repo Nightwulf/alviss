@@ -1,0 +1,334 @@
+opencollection: "1.0.0"
+info:
+  name: Shop
+  version: "1.0.0"
+bundled: true
+config:
+  environments:
+    - name: base
+      variables:
+        - name: host
+          value: https://base.example.org
+        - name: shared
+          value: from base
+    - name: staging
+      extends: base
+      variables:
+        - name: host
+          value: https://staging.example.org
+        - name: count
+          value:
+            type: number
+            data: "3"
+        - name: token
+          secret: true
+        - name: off
+          value: x
+          disabled: true
+        - name: choice
+          value:
+            - title: one
+              value: first
+            - title: two
+              selected: true
+              value: second
+    - name: broken
+      extends: missing
+      dotEnvFilePath: .env
+      variables: []
+  proxy:
+    enabled: false
+request:
+  headers:
+    - name: X-Collection
+      value: "{{shared}}"
+  auth:
+    type: bearer
+    token: "{{token}}"
+  variables:
+    - name: api_version
+      value: v1
+  scripts:
+    - type: before-request
+      code: "bru.setVar('a', 1)"
+items:
+  - info:
+      name: Orders
+      type: folder
+      seq: 1
+    request:
+      headers:
+        - name: X-Folder
+          value: orders
+      auth:
+        type: basic
+        username: "{{user}}"
+        password: fake-pass
+      variables:
+        - name: folder_var
+          value: x
+      settings:
+        timeout: 1000
+    items:
+      - info:
+          name: list orders
+          type: http
+          seq: 2
+        http:
+          method: get
+          url: "{{host}}/{{api_version}}/orders/:status"
+          params:
+            - name: status
+              value: open
+              type: path
+            - name: limit
+              value: "{{count}}"
+              type: query
+            - name: draft
+              value: "true"
+              type: query
+              disabled: true
+          headers:
+            - name: Accept
+              value: application/json
+            - name: X-Off
+              value: "1"
+              disabled: true
+          auth: inherit
+        settings:
+          timeout: 5000
+          followRedirects: false
+          encodeUrl: inherit
+      - info:
+          name: create order
+          type: http
+          seq: 1
+        http:
+          method: POST
+          url: "{{host}}/orders"
+          body:
+            type: json
+            data: |-
+              {
+                "count": {{count}}
+              }
+          auth:
+            type: none
+        runtime:
+          scripts:
+            - type: after-response
+              code: "test()"
+          assertions:
+            - expression: res.status
+              operator: eq
+              value: "200"
+          variables:
+            - name: request_var
+              value: x
+        examples:
+          - name: example
+  - info:
+      name: form
+      type: http
+      seq: 2
+    http:
+      method: POST
+      url: https://shop.example.org/form
+      body:
+        type: form-urlencoded
+        data:
+          - name: a
+            value: "1"
+          - name: b
+            value: "{{shared}}"
+            disabled: true
+  - info:
+      name: upload
+      type: http
+      seq: 3
+    http:
+      method: POST
+      url: https://shop.example.org/upload
+      body:
+        type: multipart-form
+        data:
+          - name: note
+            type: text
+            value: hello
+            contentType: text/plain
+          - name: file
+            type: file
+            value:
+              - /tmp/fake/a.bin
+              - /tmp/fake/b.bin
+            disabled: true
+  - info:
+      name: binary
+      type: http
+      seq: 4
+    http:
+      method: PUT
+      url: https://shop.example.org/binary
+      body:
+        type: file
+        data:
+          - filePath: /tmp/fake/unselected.bin
+            contentType: application/octet-stream
+            selected: false
+          - filePath: /tmp/fake/payload.bin
+            contentType: application/octet-stream
+            selected: true
+  - info:
+      name: no file selected
+      type: http
+      seq: 5
+    http:
+      method: PUT
+      url: https://shop.example.org/binary
+      body:
+        type: file
+        data: []
+  - info:
+      name: variants
+      type: http
+      seq: 6
+    http:
+      method: POST
+      url: https://shop.example.org/variants
+      body:
+        - title: text
+          body:
+            type: text
+            data: "line 1\nline 2"
+        - title: xml
+          selected: true
+          body:
+            type: xml
+            data: "<a/>"
+  - info:
+      name: sparql
+      type: http
+      seq: 7
+    http:
+      method: POST
+      url: https://shop.example.org/sparql
+      body:
+        type: sparql
+        data: SELECT * WHERE {}
+  - info:
+      name: unknown body
+      type: http
+      seq: 8
+    http:
+      method: POST
+      url: https://shop.example.org/unknown
+      body:
+        type: graphql
+        data: "{ items }"
+  - info:
+      name: api key header
+      type: http
+      seq: 9
+    http:
+      method: GET
+      url: https://shop.example.org/key
+      auth:
+        type: apikey
+        key: X-Key
+        value: "{{token}}"
+        placement: header
+  - info:
+      name: api key query
+      type: http
+      seq: 10
+    http:
+      method: GET
+      url: https://shop.example.org/key
+      auth:
+        type: apikey
+        key: key
+        value: fake
+        placement: query
+  - info:
+      name: oauth
+      type: http
+      seq: 11
+    http:
+      method: GET
+      url: https://shop.example.org/oauth
+      auth:
+        type: oauth2
+        flow: client_credentials
+        accessTokenUrl: https://auth.example.org/token
+        refreshTokenUrl: https://auth.example.org/refresh
+        credentials:
+          clientId: client
+          clientSecret: fake-secret
+          placement: body
+        scope: read
+        additionalParameters:
+          accessTokenRequest:
+            - name: audience
+              value: shop
+              placement: body
+            - name: X-Extra
+              value: x
+              placement: header
+        tokenConfig:
+          placement:
+            query: access_token
+  - info:
+      name: oauth basic
+      type: http
+      seq: 12
+    http:
+      method: GET
+      url: https://shop.example.org/oauth
+      auth:
+        type: oauth2
+        flow: client_credentials
+        accessTokenUrl: https://auth.example.org/token
+        credentials:
+          clientId: client
+          clientSecret: fake-secret
+  - info:
+      name: oauth password
+      type: http
+      seq: 13
+    http:
+      method: GET
+      url: https://shop.example.org/oauth
+      auth:
+        type: oauth2
+        flow: resource_owner_password_credentials
+  - info:
+      name: digest
+      type: http
+      seq: 14
+    http:
+      method: GET
+      url: https://shop.example.org/digest
+      auth:
+        type: digest
+        username: u
+        password: p
+  - info:
+      name: expressions
+      type: http
+      seq: 15
+    http:
+      url: "https://shop.example.org/{{process.env.SECRET}}/{{$randomInt}}"
+  - info:
+      name: graphql query
+      type: graphql
+      seq: 16
+    graphql:
+      method: POST
+      url: https://shop.example.org/graphql
+  - info:
+      name: form
+      type: http
+      seq: 17
+    http:
+      method: GET
+      url: https://shop.example.org/duplicate

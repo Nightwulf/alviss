@@ -3,6 +3,7 @@ package bridge
 import (
 	"encoding/json"
 	"fmt"
+	"image"
 	"math"
 	"os"
 	"reflect"
@@ -29,6 +30,9 @@ const (
 
 	configuredStyle = "windows"
 )
+
+// runStarted is when TestMain started the application.
+var runStarted time.Time
 
 // textSource is a response source with a fixed text and fold regions, as
 // the presenter prepares them.
@@ -65,11 +69,60 @@ func TestMain(m *testing.M) {
 			Dispatch(func() { quit(result) })
 		}()
 	}
-	icon, err := os.ReadFile("../media/alviss.png")
+	image, err := os.ReadFile("../media/alviss.png")
 	if err != nil {
 		panic(err)
 	}
-	os.Exit(Run(Handlers{Started: started}, WindowState{Geometry: []byte("invalid"), SplitterState: []byte("invalid"), Appearance: "dark"}, icon))
+	runStarted = time.Now()
+	os.Exit(Run(Handlers{Started: started}, WindowState{Geometry: []byte("invalid"), SplitterState: []byte("invalid"), Appearance: "dark",
+		Splash: image, ShowSplash: true, AboutImage: image, Version: "v9.9.9"}, image))
+}
+
+func TestSplash(t *testing.T) {
+	t.Run("PLAT-011/the splash screen stays at least 1.5 seconds and closes once the main window is ready", func(t *testing.T) {
+		var visible bool
+		for visible = true; visible && time.Since(runStarted) < 10*time.Second; {
+			runOnUIThread(func() { visible = splashVisible() })
+			if visible {
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+		if elapsed := time.Since(runStarted); visible || elapsed < 1500*time.Millisecond {
+			t.Errorf("visible = %v after %v", visible, elapsed)
+		}
+	})
+
+	t.Run("PLAT-012/a click closes the splash screen", func(t *testing.T) {
+		var before, after bool
+		runOnUIThread(func() {
+			showSplash(icon(t))
+			before = splashVisible()
+			clickSplash()
+			after = splashVisible()
+		})
+		if !before || after {
+			t.Errorf("visible before = %v, after = %v", before, after)
+		}
+	})
+
+	t.Run("PLAT-011/the splash screen lies centered over the main window, smaller if the window is smaller", func(t *testing.T) {
+		// 1 × 1 becomes the minimum size of the main window, which depends on
+		// fonts and style.
+		for _, size := range [][2]int{{1200, 900}, {1, 1}} {
+			var window, area image.Rectangle
+			runOnUIThread(func() {
+				showSplash(icon(t))
+				window, area = splashGeometry(size[0], size[1])
+				clickSplash()
+			})
+			side := min(512, window.Dx(), window.Dy())
+			left, top := (window.Dx()-side)/2, (window.Dy()-side)/2
+			want := image.Rect(left, top, left+side, top+side)
+			if area != want {
+				t.Errorf("window %v: splash screen = %v, want %v", window, area, want)
+			}
+		}
+	})
 }
 
 func TestDispatch(t *testing.T) {
@@ -689,6 +742,7 @@ func TestWrappers(t *testing.T) {
 			SetSending(true)
 			SetSending(false)
 			SetResponsePath("$.a")
+			ShowImportPreview(`{"apis":[{"name":"Shop","conflict":true,"items":[{"kind":"group","name":"g","items":[{"kind":"request","name":"r","method":"GET"}]}],"environments":["Base environment"],"variables":["host"]}],"problems":[{"element":"script","reason":"unsupported"}]}`)
 			SetAppearance("dark")
 		})
 	})
@@ -786,4 +840,14 @@ func TestCallbacks(t *testing.T) {
 			AskPassword("password?", true, func(string, bool) {})
 		})
 	})
+}
+
+// icon returns the application icon.
+func icon(t *testing.T) []byte {
+	t.Helper()
+	data, err := os.ReadFile("../media/alviss.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

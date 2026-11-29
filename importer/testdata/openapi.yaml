@@ -1,0 +1,293 @@
+openapi: 3.0.3
+info:
+  title: Pet Shop
+  version: 1.0.0
+servers:
+  - url: https://{region}.shop.example.org/{version}
+    description: Production
+    variables:
+      region:
+        default: eu
+        enum: [eu, us]
+      version:
+        default: v1
+  - url: http://localhost:8080
+tags:
+  - name: pets
+  - name: orders
+security:
+  - bearerAuth: []
+paths:
+  /pets/{petId}:
+    parameters:
+      - name: petId
+        in: path
+        required: true
+        schema:
+          type: integer
+          example: 42
+      - $ref: "#/components/parameters/TraceHeader"
+    get:
+      operationId: getPet
+      tags: [pets, orders]
+      parameters:
+        - name: verbose
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: fields
+          in: query
+          example: name,tag
+        - name: X-Request-Id
+          in: header
+          examples:
+            first:
+              value: fake-id
+        - name: session
+          in: cookie
+        - name: X-Trace
+          in: header
+          example: overridden
+    put:
+      operationId: updatePet
+      tags: [pets]
+      requestBody:
+        $ref: "#/components/requestBodies/Pet"
+      security:
+        - basicAuth: []
+    delete:
+      operationId: deletePet
+      tags: [pets]
+      security: []
+  /pets:
+    servers:
+      - url: https://pets.example.org
+    get:
+      tags: [pets]
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            $ref: "#/components/schemas/Limit"
+    post:
+      operationId: createPet
+      tags: [pets]
+      requestBody:
+        content:
+          application/json:
+            examples:
+              dog:
+                $ref: "#/components/examples/Dog"
+          application/xml:
+            example: <pet/>
+      callbacks:
+        created:
+          "{$request.body#/callback}":
+            post:
+              responses:
+                "200":
+                  description: ok
+  /orders/{orderId}/items/{itemId}:
+    get:
+      operationId: getOrderItem
+      tags: [orders]
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          default: o-1
+        - name: itemId
+          in: path
+          required: true
+        - name: other
+          in: query
+      security:
+        - apiKeyHeader: []
+        - apiKeyQuery: []
+  /orders:
+    post:
+      operationId: createOrder
+      tags: [misc]
+      servers:
+        - url: https://orders.example.org
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            example:
+              quantity: 2
+              item: "{{literal}}"
+      security:
+        - oauthClient: [orders:write, orders:read]
+          apiKeyHeader: []
+  /upload:
+    post:
+      operationId: upload
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              example:
+                note: hello
+  /binary:
+    put:
+      operationId: binary
+      requestBody:
+        content:
+          application/octet-stream: {}
+      security:
+        - apiKeyQuery: []
+  /vendor:
+    post:
+      operationId: vendor
+      requestBody:
+        content:
+          application/vnd.shop+json:
+            schema:
+              $ref: "#/components/schemas/Order"
+      security:
+        - oauthCode: []
+  /text:
+    post:
+      operationId: text
+      requestBody:
+        content:
+          text/plain:
+            example: "line 1\nline 2"
+      security:
+        - openId: []
+  /xml:
+    post:
+      operationId: xml
+      requestBody:
+        content:
+          application/xml: {}
+      security:
+        - digestAuth: []
+  /empty:
+    post:
+      operationId: empty
+      requestBody:
+        content: {}
+      security:
+        - apiKeyCookie: []
+  /optional:
+    get:
+      operationId: optional
+      security:
+        - {}
+  /missing:
+    get:
+      operationId: missing
+      security:
+        - unknownScheme: []
+  /aliased: &aliased
+    get:
+      operationId: aliasedGet
+  /aliased-copy: *aliased
+  /items/{itemId}:
+    $ref: "#/components/pathItems/ItemPath"
+  /raw/{undeclared}:
+    get:
+      operationId: raw
+      parameters:
+        - name: filter
+          in: query
+          example:
+            status: open
+  /cyclic:
+    get:
+      operationId: cyclic
+      parameters:
+        - $ref: "#/components/parameters/Cycle"
+        - $ref: "#/paths/~1pets~1{petId}/parameters/0"
+        - $ref: "#/paths/~1pets~1{petId}/parameters/9"
+        - $ref: "#/info/title/deeper"
+  /duplicate:
+    get:
+      operationId: getPet
+    post: {}
+components:
+  parameters:
+    Cycle:
+      $ref: "#/components/parameters/Cycle"
+    TraceHeader:
+      name: X-Trace
+      in: header
+      schema:
+        type: string
+        default: on
+  requestBodies:
+    Pet:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Pet"
+  examples:
+    Dog:
+      value:
+        name: Rex
+        tags: [dog]
+  schemas:
+    Limit:
+      type: integer
+      example: 10
+    Pet:
+      type: object
+      example:
+        name: Rex
+        age: 3
+    Order:
+      type: object
+      example:
+        id: 7
+  pathItems:
+    ItemPath:
+      get:
+        operationId: getItem
+        parameters:
+          - name: itemId
+            in: path
+            required: true
+            schema:
+              example: i-1
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    basicAuth:
+      type: http
+      scheme: Basic
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    apiKeyQuery:
+      type: apiKey
+      in: query
+      name: api_key
+    apiKeyCookie:
+      type: apiKey
+      in: cookie
+      name: session
+    oauthClient:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://auth.example.org/token
+          scopes:
+            orders:write: write
+            orders:read: read
+    oauthCode:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://auth.example.org/authorize
+          tokenUrl: https://auth.example.org/token
+          scopes: {}
+    openId:
+      type: openIdConnect
+      openIdConnectUrl: https://auth.example.org/.well-known/openid-configuration
+    digestAuth:
+      type: http
+      scheme: digest

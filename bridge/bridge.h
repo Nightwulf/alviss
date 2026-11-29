@@ -237,7 +237,7 @@ void bridge_set_sending(int sending);
 
 // bridge_show_response shows a response in the response view. view holds
 // view_length bytes of UTF-8 encoded JSON:
-//   {"state": "ok" | "error" | "cancelled", "error": string,
+//   {"state": "ok" | "error" | "cancelled" | "none", "error": string,
 //    "status": int, "reason": string,
 //    "headers": [{"name": string, "value": string}],
 //    "metrics": {"total_us", "dns_us", "connect_us", "tls_us", "ttfb_us",
@@ -247,6 +247,7 @@ void bridge_set_sending(int sending);
 //                "response_body_decoded_bytes": int},
 //    "effective_request": string, "language": "json" | "xml" | "text",
 //    "notice": string, "truncated": bool, "paths": bool, "has_body": bool,
+//    "received_at": string,
 //    "binary": bool, "media_type": string, "body_size": int}
 // Absent keys hold their zero value. truncated tells whether the body is
 // longer than its displayed beginning, so that view all is offered; paths
@@ -254,8 +255,9 @@ void bridge_set_sending(int sending);
 // saving the body, which the bridge requests with
 //   {"command": "save_body", "path": string}
 // binary marks a body that is not text; it is described by media_type and
-// body_size instead of being shown. view belongs to the caller and is copied
-// before the function returns.
+// body_size instead of being shown. received_at, in RFC 3339 format, is the
+// time the response was received (MET-012); "none" shows no response. view
+// belongs to the caller and is copied before the function returns.
 //
 // source references the Go response source with the displayed text and its
 // fold regions, or is 0 if the response has no body. The text stays in Go:
@@ -274,6 +276,25 @@ void bridge_show_response(const char *view, size_t view_length, uintptr_t source
 // view below it (RSP-027). path holds length bytes of UTF-8, belongs to the
 // caller and is copied. It must be called on the UI thread.
 void bridge_set_response_path(const char *path, size_t length);
+
+// bridge_show_import_preview shows the elements an import adds to the
+// workspace and the elements it could not convert (XCH-003, XCH-008). preview
+// holds length bytes of JSON
+//   {"apis": [{"name": string, "conflict": bool, "items": [item],
+//              "environments": [string], "variables": [string]}],
+//    "problems": [{"element": string, "reason": string}]}
+// where item is {"kind": "group" | "request", "name": string,
+// "method": string, "items": [item]}. conflict marks an API name that is
+// empty or already in use; the user renames it in the preview (XCH-005). The
+// bridge answers with
+//   {"command": "import_accept", "state": {"names": [string],
+//    "secrets": [{"api": int, "name": string}]}}
+// holding the names of the APIs in their order and the variables the user
+// marked as secrets (XCH-009), by position of their API, or
+//   {"command": "import_cancel"}
+// preview belongs to the caller and is copied. It must be called on the UI
+// thread.
+void bridge_show_import_preview(const char *preview, size_t length);
 
 // bridge_show_search shows the result of a search in the response view
 // (SRCH-001 to SRCH-011). summary holds view_length bytes of JSON
@@ -313,6 +334,32 @@ void bridge_search_status(char *status, size_t size);
 // exists for tests only. It must be called on the UI thread.
 int bridge_search_next(int backwards);
 
+// bridge_set_about sets the version, version_length bytes of UTF-8, and the
+// image, image_length bytes of an image such as PNG, shown in the About
+// dialog (PLAT-014). The image is shown at 128 × 128 logical pixels whatever
+// its size. Both belong to the caller and are copied. It must be called on
+// the UI thread.
+void bridge_set_about(const char *version, size_t version_length, const char *image, size_t image_length);
+
+// bridge_show_splash shows the splash screen with the image, length bytes of
+// an image such as PNG, centered over the main window at 512 × 512 logical
+// pixels whatever its size, smaller if the main window is smaller. It stays
+// until the main window is ready and at least 1.5 seconds have passed, or
+// until the user clicks it (PLAT-011, PLAT-012). It is called after
+// bridge_show_main_window. image belongs to the caller and is copied. It must
+// be called on the UI thread.
+void bridge_show_splash(const char *image, size_t length);
+
+// bridge_splash_visible reports whether the splash screen is shown, and
+// bridge_splash_click clicks it. bridge_splash_geometry resizes the main
+// window to width × height, stores its actual width and height and the x, y,
+// width and height of the splash screen in geometry, six ints, and restores
+// the size of the main window. They exist for tests only. They must be called
+// on the UI thread.
+int bridge_splash_visible(void);
+void bridge_splash_click(void);
+void bridge_splash_geometry(int width, int height, int *geometry);
+
 // bridge_response_render paints the response view into an image. It exists
 // for tests only. It must be called on the UI thread.
 void bridge_response_render(void);
@@ -341,7 +388,8 @@ void bridge_set_appearance(const char *mode, size_t length);
 // bridge_show_preferences shows the preferences dialog and returns
 // immediately. data holds length bytes of UTF-8 encoded JSON:
 //   {"appearance": "dark" | "light" | "system", "secret_store": "system" |
-//    "vault", "vault_lock_minutes": int, "display_limit_mib": int}
+//    "vault", "vault_lock_minutes": int, "display_limit_mib": int,
+//    "show_splash": bool}
 // When the user accepts, the bridge calls bridgeCommand with
 //   {"command": "preferences", "state": settings as above}
 // The menu entry calls bridgeCommand with {"command": "show_preferences"}.

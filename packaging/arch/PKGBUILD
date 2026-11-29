@@ -1,0 +1,42 @@
+# PKGBUILD for Arch Linux. It builds the current state of the repository.
+
+pkgname=alviss
+pkgver=0
+pkgrel=1
+pkgdesc='Native desktop client for REST and RESTful APIs'
+arch=('x86_64')
+url='https://github.com/nightwulf/alviss'
+license=('GPL-3.0-only')
+depends=('qt6-base')
+makedepends=('gcc' 'git' 'go' 'make' 'pkgconf')
+source=('git+https://github.com/nightwulf/alviss.git')
+sha256sums=('SKIP')
+
+# pkgver is derived from git describe --tags, or git describe --tags --all
+# where no tag is reachable; characters pacman does not allow become dots.
+pkgver() {
+  cd "$srcdir/alviss"
+  make -s -C packaging version | sed -e 's/^v//' -e 's/[^A-Za-z0-9._+]/./g'
+}
+
+prepare() {
+  cd "$srcdir/alviss"
+  export GOPATH="$srcdir/gopath"
+  go mod download -modcacherw
+}
+
+build() {
+  cd "$srcdir/alviss"
+  export GOPATH="$srcdir/gopath"
+  export CGO_CPPFLAGS="$CPPFLAGS"
+  export CGO_CFLAGS="$CFLAGS"
+  export CGO_CXXFLAGS="$CXXFLAGS"
+  export CGO_LDFLAGS="$LDFLAGS"
+  export GOFLAGS='-buildmode=pie -mod=readonly -modcacherw'
+  make -C packaging build BUILDDIR="$srcdir/build"
+}
+
+package() {
+  cd "$srcdir/alviss"
+  make -C packaging install BUILDDIR="$srcdir/build" DESTDIR="$pkgdir" PREFIX=/usr
+}

@@ -44,12 +44,15 @@ type Settings struct {
 	// DisplayLimitMiB is the size in MiB above which the response view
 	// shows only the beginning of a body (RSP-023).
 	DisplayLimitMiB int `json:"display_limit_mib"`
+	// ShowSplash tells whether the splash screen is shown at start
+	// (PLAT-013).
+	ShowSplash bool `json:"show_splash"`
 }
 
 // DefaultSettings returns the settings used where none are stored.
 func DefaultSettings() Settings {
 	return Settings{Appearance: AppearanceDark, VaultLockMinutes: DefaultVaultLockMinutes, SecretStore: SecretStoreSystem,
-		DisplayLimitMiB: DefaultDisplayLimitMiB}
+		DisplayLimitMiB: DefaultDisplayLimitMiB, ShowSplash: true}
 }
 
 // Normalized returns the settings with invalid values replaced by their

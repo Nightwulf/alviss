@@ -128,6 +128,18 @@ func TestEdgeChanges(t *testing.T) {
 		}
 	})
 
+	t.Run("XCH-005/an API is inserted unless its name is in use", func(t *testing.T) {
+		workspace, api, _, _ := newEdgeWorkspace(t)
+		duplicate, _ := NewAPI(api.Name)
+		if err := workspace.InsertAPI(duplicate); !errors.Is(err, ErrDuplicateName) {
+			t.Errorf("InsertAPI(duplicate) = %v", err)
+		}
+		other, _ := NewAPI("Billing")
+		if err := workspace.InsertAPI(other); err != nil || workspace.API(other.ID) != other {
+			t.Errorf("InsertAPI() = %v", err)
+		}
+	})
+
 	t.Run("ORG-004/APIs are deleted", func(t *testing.T) {
 		workspace, api, _, _ := newEdgeWorkspace(t)
 		if err := workspace.Delete(api.ID); err != nil || len(workspace.APIs) != 0 {
