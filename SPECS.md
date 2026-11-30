@@ -199,6 +199,8 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **MET-010** When the user deletes a request, the client shall delete its retained response.
 - **MET-011** When the user selects a request that has a retained response, the client shall display the retained response.
 - **MET-012** While the client displays a retained response, the client shall display the date and time the response was received.
+- **MET-013** While a send operation is running, the client shall display, centered over the response column in large type, the time elapsed since sending in seconds with one decimal, updated several times per second, together with a cancel button, and show the previous response dimmed beneath it.
+- **MET-014** When a send operation completes, fails or is cancelled, the client shall remove the display of MET-013.
 
 ### 2.10 RSP – Response view
 
@@ -274,6 +276,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **XCH-025** Where neither XCH-023 nor XCH-024 applies to a created API, the client shall keep each complete URL as the request path and report the API as having no base URL.
 - **XCH-026** When the user invokes the import of an Insomnia export or an OpenAPI document while no workspace is open, the client shall create a new workspace as with *New workspace*, proposing the name of the Insomnia workspace or the title of the OpenAPI document, and import into it.
 - **XCH-027** When the user invokes the import of an Insomnia export or an OpenAPI document while a workspace is open, the client shall add the created APIs to that workspace.
+- **XCH-028** When importing an Insomnia request whose URL contains a query, the client shall remove the query from the request path and add each of its parameters as an enabled query entry with percent-encoding decoded and template expressions converted, before the entries from the Insomnia parameter list; a parameter without value becomes an entry with an empty value.
 
 ### 2.13 PRIV – Privacy
 

@@ -232,7 +232,9 @@ int bridge_on_ui_thread(void);
 void bridge_dispatch(uintptr_t handle);
 
 // bridge_set_sending switches the request editor between the idle and the
-// sending state. It must be called on the UI thread. sending is copied.
+// sending state. While sending lasts longer than two seconds, an overlay
+// over the response column counts the elapsed seconds and offers Cancel
+// (MET-013, MET-014). It must be called on the UI thread. sending is copied.
 void bridge_set_sending(int sending);
 
 // bridge_show_response shows a response in the response view. view holds
@@ -333,6 +335,14 @@ void bridge_search(const char *mode, const char *expression, int case_sensitive)
 // search is running. It exists for tests only. It must be called on the UI
 // thread.
 int bridge_search_count(void);
+
+// bridge_sending_overlay copies the text of the overlay shown while sending
+// into text, at most size bytes including the terminating NUL, size at least
+// 1, and returns whether the overlay is shown and covers the response
+// column. bridge_sending_overlay_cancel clicks its Cancel button. They exist
+// for tests only. They must be called on the UI thread.
+int bridge_sending_overlay(char *text, size_t size);
+void bridge_sending_overlay_cancel(void);
 
 // bridge_search_status copies the text of the search status into status, at
 // most size bytes including the terminating NUL. It exists for tests only.

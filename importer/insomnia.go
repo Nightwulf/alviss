@@ -385,12 +385,96 @@ func (api *insomniaAPI) commonOrigin() (string, []string, bool) {
 }
 
 // setURLs converts the URLs of the requests, given as paths in their order.
+// The query of each path becomes query entries before those of the
+// Insomnia parameter list (XCH-028).
 func (api *insomniaAPI) setURLs(conversion *insomniaImport, paths []string) {
 	for idx, request := range api.requests {
 		values := request.request.Values.Working()
-		values.URL = conversion.text(api, request.name)(paths[idx])
+		path, query := conversion.splitQuery(api, request.name, paths[idx])
+		values.URL = conversion.text(api, request.name)(path)
+		values.Query = append(query, values.Query...)
 		request.request.Values.SetWorking(values)
 	}
+}
+
+// insomniaExpression matches a template expression or template tag of
+// Insomnia.
+var insomniaExpression = regexp.MustCompile(`\{\{.*?\}\}|\{%.*?%\}`)
+
+// splitQuery removes the query from address and returns it as enabled
+// query entries, with percent-encoding decoded and template expressions
+// converted (XCH-028). Characters inside template expressions never start,
+// end or divide the query.
+func (conversion *insomniaImport) splitQuery(api *insomniaAPI, element, address string) (string, []model.Header) {
+	start := indexOutside(address, '?')
+	end := indexOutside(address, '#')
+	if start < 0 || (end >= 0 && end < start) {
+		return address, nil
+	}
+	if end < 0 {
+		end = len(address)
+	}
+	query := address[start+1 : end]
+	var entries []model.Header
+	for len(query) > 0 {
+		piece := query
+		if next := indexOutside(query, '&'); next >= 0 {
+			piece, query = query[:next], query[next+1:]
+		} else {
+			query = ""
+		}
+		if piece == "" {
+			continue
+		}
+		name, value := piece, ""
+		if separator := indexOutside(piece, '='); separator >= 0 {
+			name, value = piece[:separator], piece[separator+1:]
+		}
+		if name == "" {
+			conversion.build.problem(element, "The query parameter %1 has no name and is not sent.", piece)
+		}
+		entries = append(entries, model.Header{Name: conversion.queryText(api, element, name), Value: conversion.queryText(api, element, value), Enabled: true})
+	}
+	return address[:start] + address[end:], entries
+}
+
+// queryText decodes the percent-encoding of the text outside template
+// expressions of a query name or value and converts the expressions. Text
+// that is not correctly encoded is kept and reported.
+func (conversion *insomniaImport) queryText(api *insomniaAPI, element, text string) string {
+	var converted strings.Builder
+	last := 0
+	literal := func(part string) {
+		decoded, err := url.QueryUnescape(part)
+		if err != nil {
+			conversion.build.problem(element, "The query text %1 is not correctly percent-encoded and is kept as it is.", part)
+			decoded = part
+		}
+		converted.WriteString(escapeText(decoded))
+	}
+	for _, span := range insomniaExpression.FindAllStringIndex(text, -1) {
+		literal(text[last:span[0]])
+		converted.WriteString(conversion.text(api, element)(text[span[0]:span[1]]))
+		last = span[1]
+	}
+	literal(text[last:])
+	return converted.String()
+}
+
+// indexOutside returns the index of the first occurrence of char
+// outside template expressions, or -1.
+func indexOutside(text string, char byte) int {
+	spans := insomniaExpression.FindAllStringIndex(text, -1)
+	for idx := range len(text) {
+		inside := false
+		for _, span := range spans {
+			inside = inside || (idx >= span[0] && idx < span[1])
+		}
+		if !inside && text[idx] == char {
+			return idx
+		}
+	}
+	return -1
 }
 
 func setBaseURL(environment *model.Environment, baseURL string) {

@@ -141,6 +141,44 @@ func TestInsomnia(t *testing.T) {
 		}
 	})
 
+	t.Run("XCH-028/the query of a URL becomes enabled query entries before the Insomnia parameter list", func(t *testing.T) {
+		values := find(shop, "query").Values.Saved()
+		if values.URL != "/search#frag" {
+			t.Errorf("URL = %q", values.URL)
+		}
+		type entry struct {
+			name, value string
+			enabled     bool
+		}
+		var got []entry
+		for _, row := range values.Query {
+			got = append(got, entry{refs(row.Name), refs(row.Value), row.Enabled})
+		}
+		want := []entry{{"status", "open", true}, {"tag", "a b", true}, {"tag", "c", true}, {"debug", "", true},
+			{"user", `{{env."auth.user"}}`, true}, {"{{env.token}}", "v", true}, {"", "x", true}, {"bad", "%zz", true},
+			{"plus", "a b", true}, {"enc", `\{{x}}`, true}, {"q", "{{env.count}}?{{env.count}}", true},
+			{"page", "{{env.count}}", true}, {"draft", "true", false}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("query = %+v", got)
+		}
+		if !reported(result, "query", "has no name") || !reported(result, "query", "%zz is not correctly percent-encoded") {
+			t.Error("the nameless and the badly encoded parameter are not reported")
+		}
+		search := find(orders, "search orders").Values.Saved()
+		if search.URL != "/orders" || len(search.Query) != 2 || displayForm(orders)(search.Query[0].Value) != "{{env.count}}" || search.Query[1].Value != "date:desc" {
+			t.Errorf("search orders = %+v", search)
+		}
+	})
+
+	t.Run("XCH-028/a question mark after the fragment or inside an expression starts no query, an empty query is removed", func(t *testing.T) {
+		cases := map[string]string{"fragment first": "/p#frag?x=1", "question mark in expression": `/\{{ _.base_url | default('a?b') }}/x`, "empty query": "/empty"}
+		for name, want := range cases {
+			if values := find(shop, name).Values.Saved(); values.URL != want || len(values.Query) != 0 {
+				t.Errorf("%s: URL = %q, query = %+v", name, values.URL, values.Query)
+			}
+		}
+	})
+
 	t.Run("XCH-021/the authentication of a top-level folder becomes the authentication of its API", func(t *testing.T) {
 		auth := orders.Values.Saved().Auth
 		if auth == nil || auth.Type != model.AuthBearer || displayForm(orders)(auth.Token) != "{{env.token}}" {
@@ -158,10 +196,10 @@ func TestInsomnia(t *testing.T) {
 		for _, item := range orders.Items {
 			top = append(top, item.ItemName())
 		}
-		if !reflect.DeepEqual(top, []string{"create order", "list orders", "Archive"}) {
+		if !reflect.DeepEqual(top, []string{"create order", "list orders", "search orders", "Archive"}) {
 			t.Errorf("orders = %v", top)
 		}
-		if archive := orders.Items[2].(*model.Group).Values.Saved().Auth; archive == nil || archive.Type != model.AuthNone {
+		if archive := orders.Items[3].(*model.Group).Values.Saved().Auth; archive == nil || archive.Type != model.AuthNone {
 			t.Errorf("archive auth = %+v", archive)
 		}
 		var items []string
@@ -170,7 +208,8 @@ func TestInsomnia(t *testing.T) {
 		}
 		want := []string{"form", "upload", "binary", "xml", "text", "graphql", "raw text", "api key header",
 			"api key query", "api key cookie", "oauth", "oauth basic", "oauth code", "token prefix", "digest", "disabled auth",
-			"template tags", "settings", "duplicate", "Unnamed", "case", "duplicate 2"}
+			"template tags", "settings", "duplicate", "Unnamed", "case", "duplicate 2", "query", "fragment first",
+			"question mark in expression", "empty query"}
 		if !reflect.DeepEqual(items, want) {
 			t.Errorf("items = %v", items)
 		}

@@ -63,6 +63,7 @@ These apply to every ticket in addition to its own criteria:
 | M7 – Response view & search | Configurable size limit, binary bodies, JSONPath evaluator, search. |
 | M7.5 – Ready for daily work | After this milestone you can install Alviss as a Debian or Arch package, see the last response of every request when you select it, also after a restart, import your collections from Insomnia, Bruno and OpenAPI, and see the splash screen and the About dialog. |
 | M7.6 – Insomnia workspaces | After this milestone you can import a complete Insomnia workspace with its top-level folders as APIs, with base URLs separated from request paths, also when no workspace is open; OpenAPI documents can be imported without an open workspace as well. |
+| M7.7 – Refinements from team testing | After this milestone imported Insomnia requests show their query parameters on the Query tab instead of in the path, and a running request shows a counter of the elapsed seconds over the response. |
 | M8 – HTTP completeness & persistence | TLS options, proxy, redirects, cookies, logging. |
 | M9 – Import & export | Export and import of Alviss files. |
 | M10 – Platform integration & packaging | Native look, packages for Linux and macOS. |
@@ -664,6 +665,33 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 - **Acceptance criteria:**
   - Test fixtures cover several top-level folders, nested folders, requests outside folders, folder variables, URLs beginning with a common variable, literal URLs with a common host and URLs with different hosts.
   - Manual verification: import the maintainer's Insomnia workspace without an open workspace; every top-level folder appears as an API, and requests are sent with base URL and path separated.
+
+---
+
+## M7.7 – Refinements from team testing
+
+### T-61 Query strings in imported Insomnia URLs
+
+- **Milestone:** M7.7 – Refinements from team testing
+- **Labels:** `area/xch`, `type/feature`
+- **Requirements:** XCH-028
+- **Depends on:** T-60
+- **Description:** Split the query of imported Insomnia request URLs into query entries, as specified. The Bruno importer stays unchanged until the Bruno import has been tested; pasting URLs into the path field is not affected.
+- **Acceptance criteria:**
+  - Test fixtures cover several parameters, repeated names, percent-encoded values, template expressions in names and values, a parameter without value, and a URL query combined with the Insomnia parameter list.
+  - Manual verification: import the maintainer's Insomnia workspace; requests with query strings show their parameters on the Query tab and are sent unchanged.
+
+### T-62 Elapsed time while sending
+
+- **Milestone:** M7.7 – Refinements from team testing
+- **Labels:** `area/met`, `area/rsp`, `type/feature`
+- **Requirements:** MET-013, MET-014
+- **Depends on:** T-16
+- **Description:** While a send operation runs, show an overlay centered over the response column with "Sending… 12.4 s" in large type, counting from the moment of sending with one decimal and updated several times per second, and a Cancel button that acts like Cancel in the request row (HTTP-009). The previous response stays visible, dimmed, beneath the overlay. The overlay disappears when the response arrives, the request fails or is cancelled. The counter runs on the UI thread's timer and never blocks it.
+- **Acceptance criteria:**
+  - The counter runs visibly during a slow request and the UI stays usable.
+  - Cancel in the overlay aborts the send operation like Cancel in the request row.
+  - Manual verification: send a request to an endpoint that answers slowly, watch the counter, and cancel a second attempt from the overlay.
 
 ---
 
