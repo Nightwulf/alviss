@@ -274,6 +274,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **XCH-025** Where neither XCH-023 nor XCH-024 applies to a created API, the client shall keep each complete URL as the request path and report the API as having no base URL.
 - **XCH-026** When the user invokes the import of an Insomnia export or an OpenAPI document while no workspace is open, the client shall create a new workspace as with *New workspace*, proposing the name of the Insomnia workspace or the title of the OpenAPI document, and import into it.
 - **XCH-027** When the user invokes the import of an Insomnia export or an OpenAPI document while a workspace is open, the client shall add the created APIs to that workspace.
+- **XCH-028** When importing an Insomnia request whose URL contains a query, the client shall remove the query from the request path and add each of its parameters as an enabled query entry with percent-encoding decoded and template expressions converted, before the entries from the Insomnia parameter list; a parameter without value becomes an entry with an empty value.
 
 ### 2.13 PRIV – Privacy
 
