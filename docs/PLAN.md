@@ -687,7 +687,7 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 - **Labels:** `area/met`, `area/rsp`, `type/feature`
 - **Requirements:** MET-013, MET-014
 - **Depends on:** T-16
-- **Description:** While a send operation runs, show an overlay centered over the response column with "Sending… 12.4 s" in large type, counting from the moment of sending with one decimal and updated several times per second, and a Cancel button that acts like Cancel in the request row (HTTP-009). The previous response stays visible, dimmed, beneath the overlay. The overlay disappears when the response arrives, the request fails or is cancelled. The counter runs on the UI thread's timer and never blocks it.
+- **Description:** While a send operation runs longer than two seconds, show an overlay centered over the response column with "Sending… 12.4 s" in large type, counting from the moment of sending with one decimal, so that fast requests do not make it flash, and updated several times per second, and a Cancel button that acts like Cancel in the request row (HTTP-009). The previous response stays visible, dimmed, beneath the overlay. The overlay disappears when the response arrives, the request fails or is cancelled. The counter runs on the UI thread's timer and never blocks it.
 - **Acceptance criteria:**
   - The counter runs visibly during a slow request and the UI stays usable.
   - Cancel in the overlay aborts the send operation like Cancel in the request row.

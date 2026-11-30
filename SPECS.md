@@ -199,7 +199,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **MET-010** When the user deletes a request, the client shall delete its retained response.
 - **MET-011** When the user selects a request that has a retained response, the client shall display the retained response.
 - **MET-012** While the client displays a retained response, the client shall display the date and time the response was received.
-- **MET-013** While a send operation is running, the client shall display, centered over the response column in large type, the time elapsed since sending in seconds with one decimal, updated several times per second, together with a cancel button, and show the previous response dimmed beneath it.
+- **MET-013** While a send operation runs longer than two seconds, the client shall display, centered over the response column in large type, the time elapsed since sending in seconds with one decimal, updated several times per second, together with a cancel button, and show the previous response dimmed beneath it.
 - **MET-014** When a send operation completes, fails or is cancelled, the client shall remove the display of MET-013.
 
 ### 2.10 RSP – Response view
