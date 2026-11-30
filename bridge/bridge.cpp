@@ -1168,6 +1168,8 @@ struct Actions {
 
 class AuthEditor;
 
+class SendingOverlay;
+
 struct Views {
     QSplitter *columns = nullptr;
     QTreeView *workspaceTree = nullptr;
@@ -1196,6 +1198,8 @@ struct Views {
     TemplateEdit *url = nullptr;
     QPushButton *send = nullptr;
     QPushButton *cancel = nullptr;
+    // sendingOverlay lies over the response column while sending (MET-013).
+    SendingOverlay *sendingOverlay = nullptr;
     QTableWidget *query = nullptr;
     QTableWidget *headers = nullptr;
     QTableWidget *requestInherited = nullptr;
@@ -2665,6 +2669,103 @@ void saveResponseBody() {
     }
 }
 
+// sendingOverlayDelay is how long a send operation runs before the overlay
+// appears; a counter shown for a moment only could not be read.
+constexpr int sendingOverlayDelay = 2000;
+
+// SendingOverlay lies over the response column while a send operation runs
+// longer than sendingOverlayDelay. It dims the previous response and shows
+// the time elapsed since sending in large type, updated by a timer of the UI
+// thread, and a Cancel button that acts like Cancel in the request row
+// (MET-013, HTTP-009).
+class SendingOverlay : public QWidget {
+public:
+    explicit SendingOverlay(QWidget *parent) : QWidget(parent) {
+        auto *layout = new QVBoxLayout(this);
+        layout->addStretch();
+        elapsed = new QLabel();
+        QFont font = elapsed->font();
+        font.setPointSizeF(font.pointSizeF() * 2.5);
+        font.setBold(true);
+        elapsed->setFont(font);
+        elapsed->setAlignment(Qt::AlignCenter);
+        // A fixed width keeps the text in place while it counts.
+        elapsed->setMinimumWidth(QFontMetrics(font).horizontalAdvance(text(999.9)));
+        layout->addWidget(elapsed, 0, Qt::AlignHCenter);
+        cancel = new QPushButton(QCoreApplication::translate("ResponseView", "Cancel"));
+        layout->addWidget(cancel, 0, Qt::AlignHCenter);
+        layout->addStretch();
+        QObject::connect(cancel, &QPushButton::clicked, this, []() { bridgeCancelRequested(); });
+        timer.setInterval(100);
+        QObject::connect(&timer, &QTimer::timeout, this, [this]() { refresh(); });
+        delay.setSingleShot(true);
+        delay.setInterval(sendingOverlayDelay);
+        QObject::connect(&delay, &QTimer::timeout, this, [this]() { appear(); });
+        parent->installEventFilter(this);
+        hide();
+    }
+
+    // start starts counting and shows the overlay after the delay.
+    void start() {
+        clock.start();
+        delay.start();
+    }
+
+    // stop hides the overlay, or keeps it from appearing.
+    void stop() {
+        delay.stop();
+        timer.stop();
+        hide();
+    }
+
+    QString elapsedText() const {
+        return elapsed->text();
+    }
+
+    void clickCancel() {
+        cancel->click();
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (event->type() == QEvent::Resize) {
+            setGeometry(parentWidget()->rect());
+        }
+        return QWidget::eventFilter(watched, event);
+    }
+
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        QColor dim = palette().color(QPalette::Window);
+        dim.setAlpha(170);
+        painter.fillRect(rect(), dim);
+    }
+
+private:
+    // text returns the label for seconds, with one decimal.
+    static QString text(double seconds) {
+        return QCoreApplication::translate("ResponseView", "Sending… %1 s").arg(QString::number(seconds, 'f', 1));
+    }
+
+    void appear() {
+        refresh();
+        setGeometry(parentWidget()->rect());
+        raise();
+        show();
+        timer.start();
+    }
+
+    void refresh() {
+        elapsed->setText(text(static_cast<double>(clock.elapsed()) / 1000));
+    }
+
+    QLabel *elapsed = nullptr;
+    QPushButton *cancel = nullptr;
+    QTimer timer;
+    QTimer delay;
+    QElapsedTimer clock;
+};
+
 QWidget *createResponseView() {
     auto *view = new QWidget();
     auto *layout = new QVBoxLayout(view);
@@ -2746,6 +2847,7 @@ QWidget *createResponseView() {
     tabs->addTab(views.metrics, QCoreApplication::translate("ResponseView", "Metrics"));
     tabs->addTab(views.effectiveRequest, QCoreApplication::translate("ResponseView", "Effective request"));
     layout->addWidget(tabs);
+    views.sendingOverlay = new SendingOverlay(view);
     return view;
 }
 
@@ -3474,7 +3576,22 @@ void bridge_set_sending(int sending) {
         views.status->setText(QCoreApplication::translate("ResponseView", "Sending…"));
         views.duration->clear();
         views.size->clear();
+        views.sendingOverlay->start();
+    } else {
+        views.sendingOverlay->stop();
     }
+}
+
+int bridge_sending_overlay(char *text, size_t size) {
+    const QByteArray elapsed = views.sendingOverlay->elapsedText().toUtf8();
+    const size_t length = qMin(size - 1, static_cast<size_t>(elapsed.size()));
+    std::memcpy(text, elapsed.constData(), length);
+    text[length] = '\0';
+    return views.sendingOverlay->isVisible() && views.sendingOverlay->geometry() == views.sendingOverlay->parentWidget()->rect();
+}
+
+void bridge_sending_overlay_cancel(void) {
+    views.sendingOverlay->clickCancel();
 }
 
 void bridge_show_response(const char *view, size_t view_length, uintptr_t source) {

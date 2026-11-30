@@ -643,6 +643,20 @@ func searchFor(mode, expression string, caseSensitive bool) {
 	C.bridge_search(modeText, expressionText, boolValue(caseSensitive))
 }
 
+// sendingOverlay reports whether the overlay shown while sending covers the
+// response column, and its text. It must be called on the UI thread.
+func sendingOverlay() (bool, string) {
+	buffer := make([]byte, 256)
+	visible := C.bridge_sending_overlay((*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer))) != 0
+	return visible, C.GoString((*C.char)(unsafe.Pointer(&buffer[0])))
+}
+
+// cancelSendingOverlay clicks the Cancel button of the overlay shown while
+// sending. It must be called on the UI thread.
+func cancelSendingOverlay() {
+	C.bridge_sending_overlay_cancel()
+}
+
 // searchState returns the number of matches shown, -1 while searching, and
 // the search status. It must be called on the UI thread.
 func searchState() (int, string) {

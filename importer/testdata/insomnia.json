@@ -388,6 +388,80 @@
       "_type": "request"
     },
     {
+      "_id": "req_query",
+      "parentId": "wrk_shop",
+      "modified": 1,
+      "created": 1,
+      "url": "https://shop.example.org/search?status=open&tag=a%20b&tag=c&debug&user={{ _.auth.user }}&{{ _.token }}=v&&=x&bad=%zz&plus=a+b&enc=%7B%7Bx%7D%7D&q={{ _.count }}?{{ _.count }}#frag",
+      "name": "query",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "page",
+          "value": "{{ _.count }}"
+        },
+        {
+          "name": "draft",
+          "value": "true",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 26,
+      "_type": "request"
+    },
+    {
+      "_id": "req_query_fragment",
+      "parentId": "wrk_shop",
+      "modified": 1,
+      "created": 1,
+      "url": "https://shop.example.org/p#frag?x=1",
+      "name": "fragment first",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 27,
+      "_type": "request"
+    },
+    {
+      "_id": "req_query_expression",
+      "parentId": "wrk_shop",
+      "modified": 1,
+      "created": 1,
+      "url": "https://shop.example.org/{{ _.base_url | default('a?b') }}/x",
+      "name": "question mark in expression",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 28,
+      "_type": "request"
+    },
+    {
+      "_id": "req_query_empty",
+      "parentId": "wrk_shop",
+      "modified": 1,
+      "created": 1,
+      "url": "https://shop.example.org/empty?",
+      "name": "empty query",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 29,
+      "_type": "request"
+    },
+    {
       "_id": "fld_billing",
       "parentId": "wrk_billing",
       "modified": 1,
@@ -470,6 +544,22 @@
       "settingEncodeUrl": true,
       "settingRebuildPath": true,
       "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_order_query",
+      "parentId": "fld_orders",
+      "modified": 1,
+      "created": 1,
+      "url": "{{ _.base_url }}/orders?size={{ _.count }}&sort=date%3Adesc",
+      "name": "search orders",
+      "description": "",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 3,
       "_type": "request"
     },
     {
