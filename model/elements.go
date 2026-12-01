@@ -78,7 +78,9 @@ type Declaration struct {
 // Environment is a named set of values of an API. The base environment has
 // no name.
 type Environment struct {
-	ID     ULID
+	ID ULID
+	// Name is empty for a base environment that was never renamed; it is
+	// then called DefaultBaseEnvironmentName (ENV-013).
 	Name   string
 	Values Tracked[EnvironmentValues]
 }

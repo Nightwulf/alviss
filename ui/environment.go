@@ -309,7 +309,7 @@ func apiView(api *model.API, refs *resolve.References) apiEditorView {
 		values := environment.Values.Working()
 		entry := environmentView{
 			ID:        string(environment.ID),
-			Name:      environment.Name,
+			Name:      environmentName(api, environment),
 			Label:     selectorLabel(api, environment),
 			Base:      environment == api.BaseEnvironment,
 			Modified:  environment.Values.Modified(),
@@ -374,9 +374,18 @@ func apiModified(api *model.API) bool {
 	return modified
 }
 
+// environmentName returns the name of environment as shown, the default
+// name for a base environment that was never renamed (ENV-013).
+func environmentName(api *model.API, environment *model.Environment) string {
+	if environment == api.BaseEnvironment && environment.Name == "" {
+		return i18n.Tr(textBaseEnvironment)
+	}
+	return environment.Name
+}
+
 func selectorLabel(api *model.API, environment *model.Environment) string {
 	if environment == api.BaseEnvironment {
-		return i18n.Tr(textBaseEnvironment)
+		return environmentName(api, environment)
 	}
 	if environment.Values.Working().Protected {
 		return i18n.Tr("%1 (protected)", environment.Name)

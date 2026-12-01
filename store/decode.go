@@ -322,11 +322,14 @@ func (decode *decoder) declarations(items []*node, path string) []*model.Declara
 func (decode *decoder) environment(at *node, path string, base bool) *model.Environment {
 	allowed := []string{"id", "name", "protected", "base_url", "values", "headers", "tls"}
 	if base {
-		allowed = []string{"id", "base_url", "values", "headers", "tls"}
+		allowed = []string{"id", "name", "base_url", "values", "headers", "tls"}
 	}
 	object := decode.object(at, path, allowed...)
 	environment := &model.Environment{ID: object.identifier()}
-	if !base {
+	if base {
+		// The name of the base environment is optional (ENV-013).
+		environment.Name = object.optionalString("name")
+	} else {
 		environment.Name = object.string("name")
 	}
 	values := model.EnvironmentValues{

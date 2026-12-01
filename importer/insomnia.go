@@ -230,12 +230,17 @@ func (conversion *insomniaImport) workspace(workspace insomniaResource) []*apiBu
 }
 
 // api adds an API named name with copies of the environments of the
-// workspace. The folder variables go into its base environment and replace
+// workspace, its base environment named like the Insomnia base environment. The folder variables go into its base environment and replace
 // the variables of the same name of all environments (XCH-022).
 func (conversion *insomniaImport) api(name string, environments []insomniaResource, folder map[string]insomniaValue) *insomniaAPI {
 	api := &insomniaAPI{apiBuilder: conversion.build.addAPI(name), variables: map[*model.Environment]map[string]insomniaValue{}}
 	base := map[string]insomniaValue{}
 	for _, environment := range environments {
+		// The base environment takes the name of the Insomnia base
+		// environment (XCH-029).
+		if strings.TrimSpace(environment.Name) != "" {
+			api.api.BaseEnvironment.Name = environment.Name
+		}
 		for name, value := range conversion.variables(environment.Name, environment.Data) {
 			base[name] = value
 		}

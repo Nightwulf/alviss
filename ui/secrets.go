@@ -344,12 +344,8 @@ func (presenter *Presenter) secretAddress(secretID, environmentID model.ULID) (s
 	if declaration == nil || !isSecret || environment == nil || owner != api {
 		return secret.Address{}, secret.Label{}, false
 	}
-	environmentName := environment.Name
-	if environment == api.BaseEnvironment {
-		environmentName = i18n.Tr(textBaseEnvironment)
-	}
 	address := secret.Address{Workspace: presenter.workspace.ID, API: api.ID, Environment: environment.ID, Secret: declaration.ID}
-	label := secret.Label{Workspace: presenter.workspace.Name, API: api.Name, Environment: environmentName, Secret: declaration.Name}
+	label := secret.Label{Workspace: presenter.workspace.Name, API: api.Name, Environment: environmentName(api, environment), Secret: declaration.Name}
 	return address, label, true
 }
 

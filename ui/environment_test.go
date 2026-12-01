@@ -63,6 +63,45 @@ func TestEnvironmentPresenter(t *testing.T) {
 		}
 	})
 
+	t.Run("ENV-013/a renamed base environment shows its name in the selector, the API editor, header sources and secret labels", func(t *testing.T) {
+		presenter, screen, path := newOpenPresenter(t)
+		addRequest(t, presenter, "list")
+		api := presenter.workspace.APIs[0]
+		presenter.Command(`{"command":"select","id":"` + string(api.ID) + `"}`)
+		if label := screen.selectors[len(screen.selectors)-1].Environments[0].Label; label != "Base environment" {
+			t.Errorf("default label = %q", label)
+		}
+		presenter.Command(`{"command":"rename_environment","id":"` + string(api.BaseEnvironment.ID) + `","name":"Defaults"}`)
+		flush(t, presenter)
+		if label := screen.selectors[len(screen.selectors)-1].Environments[0].Label; label != "Defaults" {
+			t.Errorf("selector label = %q", label)
+		}
+		if entry := screen.apis[len(screen.apis)-1].Environments[0]; entry.Name != "Defaults" || entry.Label != "Defaults" || !entry.Base {
+			t.Errorf("API editor entry = %+v", entry)
+		}
+		if label := sourceLabel(presenter.workspace, api.BaseEnvironment.ID); label != "Defaults" {
+			t.Errorf("source label = %q", label)
+		}
+		secret, _ := presenter.workspace.AddSecret(api.ID, "token")
+		if _, label, ok := presenter.secretAddress(secret.ID, api.BaseEnvironment.ID); !ok || label.Environment != "Defaults" {
+			t.Errorf("secret label = %+v", label)
+		}
+		if content := readFile(t, path); !strings.Contains(content, `"name": "Defaults"`) {
+			t.Errorf("workspace file:\n%s", content)
+		}
+	})
+
+	t.Run("ENV-014/the base environment cannot be deleted", func(t *testing.T) {
+		presenter, screen, _ := newOpenPresenter(t)
+		addRequest(t, presenter, "list")
+		api := presenter.workspace.APIs[0]
+		screen.answer = true
+		presenter.Command(`{"command":"delete_environment","id":"` + string(api.BaseEnvironment.ID) + `"}`)
+		if environment, _ := presenter.workspace.Environment(api.BaseEnvironment.ID); environment == nil || environment != api.BaseEnvironment {
+			t.Error("the base environment was deleted")
+		}
+	})
+
 	t.Run("ENV-009/a protected environment requires confirmation for unsafe methods", func(t *testing.T) {
 		server := echoServer(t)
 		presenter, screen, _ := newOpenPresenter(t)

@@ -278,7 +278,7 @@ func inheritedRows(workspace *model.Workspace, inherited []model.InheritedHeader
 func sourceLabel(workspace *model.Workspace, id model.ULID) string {
 	if environment, api := workspace.Environment(id); environment != nil {
 		if environment == api.BaseEnvironment {
-			return i18n.Tr(textBaseEnvironment)
+			return environmentName(api, environment)
 		}
 		return i18n.Tr("Environment %1", environment.Name)
 	}

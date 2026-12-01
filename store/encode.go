@@ -108,7 +108,8 @@ func (encode encoder) environment(environment *model.Environment, base bool) obj
 	}
 	values := environment.Values.Saved()
 	result := object{{"id", string(environment.ID)}}
-	result = result.addIf(!base, "name", environment.Name)
+	// A base environment that was never renamed has no name (ENV-013).
+	result = result.addIf(!base || environment.Name != "", "name", environment.Name)
 	result = result.addIf(!base && values.Protected, "protected", true)
 	result = result.addIf(values.BaseURL != "", "base_url", encode.text(values.BaseURL))
 	entries := array{}

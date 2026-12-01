@@ -2218,7 +2218,8 @@ void loadEnvironment(int row) {
     views.environmentProtected->setEnabled(!base && !environment.isEmpty());
     views.environmentBaseURL->setText(environment[QStringLiteral("base_url")].toString());
     views.environmentBaseURL->setEnabled(!environment.isEmpty());
-    views.renameEnvironment->setEnabled(!base && !environment.isEmpty());
+    // The base environment can be renamed but not deleted (ENV-013, ENV-014).
+    views.renameEnvironment->setEnabled(!environment.isEmpty());
     views.deleteEnvironment->setEnabled(!base && !environment.isEmpty());
     views.environmentValues->setRowCount(0);
     for (const QJsonValue &value : environment[QStringLiteral("values")].toArray()) {

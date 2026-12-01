@@ -87,10 +87,24 @@ func (workspace *Workspace) AddEnvironment(api ULID, name string) (*Environment,
 	return environment, nil
 }
 
-// RenameEnvironment renames the named environment id.
+// DefaultBaseEnvironmentName is the name of a base environment that was
+// never renamed (ENV-013).
+const DefaultBaseEnvironmentName = "Base environment"
+
+// EnvironmentName returns the name of environment, DefaultBaseEnvironmentName
+// for a base environment without name (ENV-013).
+func (api *API) EnvironmentName(environment *Environment) string {
+	if environment == api.BaseEnvironment && environment.Name == "" {
+		return DefaultBaseEnvironmentName
+	}
+	return environment.Name
+}
+
+// RenameEnvironment renames the environment id, the base environment
+// included (ENV-013).
 func (workspace *Workspace) RenameEnvironment(id ULID, name string) error {
 	environment, api := workspace.Environment(id)
-	if environment == nil || environment == api.BaseEnvironment {
+	if environment == nil {
 		return fmt.Errorf(errorNoEnvironment, ErrNotFound, id)
 	}
 	if err := checkEnvironmentName(api, name, id); err != nil {
@@ -256,12 +270,15 @@ func checkDeclarationName(api *API, name string, secret bool, except ULID) error
 	return nil
 }
 
+// checkEnvironmentName checks that name is not empty and differs from the
+// names of all environments of api except except, the base environment
+// included (ENV-013).
 func checkEnvironmentName(api *API, name string, except ULID) error {
 	if strings.TrimSpace(name) == "" {
 		return ErrEmptyName
 	}
-	for _, environment := range api.Environments {
-		if environment.ID != except && environment.Name == name {
+	for _, environment := range api.AllEnvironments() {
+		if environment.ID != except && api.EnvironmentName(environment) == name {
 			return fmt.Errorf("%w: environment %q in API %q", ErrDuplicateName, name, api.Name)
 		}
 	}

@@ -47,7 +47,7 @@ func TestInsomnia(t *testing.T) {
 			for _, environment := range api.Environments {
 				environments = append(environments, environment.Name)
 			}
-			if api.Name != "Billing" && api.Name != "Billing 2" && !reflect.DeepEqual(environments, []string{"Staging", "Production", "Staging 2"}) {
+			if api.Name != "Billing" && api.Name != "Billing 2" && !reflect.DeepEqual(environments, []string{"Staging", "Production", "Staging 2", "Base Environment 2"}) {
 				t.Errorf("%s: environments = %v", api.Name, environments)
 			}
 		}
@@ -68,6 +68,18 @@ func TestInsomnia(t *testing.T) {
 		}
 	})
 
+	t.Run("XCH-029/the base environment of every API takes the name of the Insomnia base environment", func(t *testing.T) {
+		for _, api := range result.APIs {
+			want := "Base Environment"
+			if api.Name == "Billing" || api.Name == "Billing 2" {
+				want = model.DefaultBaseEnvironmentName
+			}
+			if name := api.EnvironmentName(api.BaseEnvironment); name != want {
+				t.Errorf("%s: base environment = %q, want %q", api.Name, name, want)
+			}
+		}
+	})
+
 	t.Run("XCH-022/folder variables go into the base environment and replace copied variables of the same name", func(t *testing.T) {
 		if values := savedValues(orders.BaseEnvironment); values["folder_var"] != "x" || values["base_url"] != "https://shop.example.org" {
 			t.Errorf("orders base values = %v", values)
@@ -85,7 +97,7 @@ func TestInsomnia(t *testing.T) {
 	})
 
 	t.Run("XCH-023/the values of the variable all URLs begin with become the base URLs", func(t *testing.T) {
-		want := []string{"https://shop.example.org", "https://staging.example.org", "https://prod.example.org", ""}
+		want := []string{"https://shop.example.org", "https://staging.example.org", "https://prod.example.org", "", ""}
 		if got := baseURLs(orders); !reflect.DeepEqual(got, want) {
 			t.Errorf("orders base URLs = %q", got)
 		}
