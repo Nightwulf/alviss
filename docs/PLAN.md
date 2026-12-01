@@ -64,6 +64,7 @@ These apply to every ticket in addition to its own criteria:
 | M7.5 – Ready for daily work | After this milestone you can install Alviss as a Debian or Arch package, see the last response of every request when you select it, also after a restart, import your collections from Insomnia, Bruno and OpenAPI, and see the splash screen and the About dialog. |
 | M7.6 – Insomnia workspaces | After this milestone you can import a complete Insomnia workspace with its top-level folders as APIs, with base URLs separated from request paths, also when no workspace is open; OpenAPI documents can be imported without an open workspace as well. |
 | M7.7 – Refinements from team testing | After this milestone imported Insomnia requests show their query parameters on the Query tab instead of in the path, and a running request shows a counter of the elapsed seconds over the response. |
+| M7.8 – Refinements from daily work | After this milestone you can rename the base environment of every API; it stays the fallback and cannot be deleted. |
 | M8 – HTTP completeness & persistence | TLS options, proxy, redirects, cookies, logging. |
 | M9 – Import & export | Export and import of Alviss files. |
 | M10 – Platform integration & packaging | Native look, packages for Linux and macOS. |
@@ -692,6 +693,22 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
   - The counter runs visibly during a slow request and the UI stays usable.
   - Cancel in the overlay aborts the send operation like Cancel in the request row.
   - Manual verification: send a request to an endpoint that answers slowly, watch the counter, and cancel a second attempt from the overlay.
+
+---
+
+## M7.8 – Refinements from daily work
+
+### T-63 Renamable base environment
+
+- **Milestone:** M7.8 – Refinements from daily work
+- **Labels:** `area/env`, `area/xch`, `type/feature`
+- **Requirements:** ENV-013, ENV-014, XCH-029
+- **Depends on:** T-60
+- **Description:** Give the base environment a name that the user can rename like any other environment and that appears in the environment selector. Disable deleting the base environment. In the workspace format, `name` is optional for the base environment; a missing name means "Base environment", so existing workspace files load unchanged without schema migration. The Insomnia importer takes over the name of the Insomnia base environment. The role of the base environment as fallback (ENV-002 to ENV-004, ENV-011) is unchanged.
+- **Acceptance criteria:**
+  - A workspace file without base environment name loads with the name "Base environment"; after renaming and saving, the name is stored and loaded again.
+  - The base environment cannot be deleted; all other environments can.
+  - Manual verification: rename the base environment of an API, see the new name in the environment selector, restart Alviss and see it again.
 
 ---
 

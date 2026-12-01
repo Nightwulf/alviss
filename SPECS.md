@@ -77,6 +77,8 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **ENV-010** The client shall let each environment define headers.
 - **ENV-011** The client shall apply the headers of the base environment and of the active environment to all requests of the API, with headers of the active environment taking precedence over headers of the same name of the base environment.
 - **ENV-012** The client shall treat environment headers as inherited from outside the API, such that headers of the same name defined on API, group or request level take precedence and a request or group can suppress them according to HTTP-023.
+- **ENV-013** The client shall give the base environment a name, by default "Base environment", and let the user rename it like any other environment.
+- **ENV-014** The client shall prevent deleting the base environment.
 
 ### 2.4 AUTH – Authentication
 
@@ -276,6 +278,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **XCH-025** Where neither XCH-023 nor XCH-024 applies to a created API, the client shall keep each complete URL as the request path and report the API as having no base URL.
 - **XCH-026** When the user invokes the import of an Insomnia export or an OpenAPI document while no workspace is open, the client shall create a new workspace as with *New workspace*, proposing the name of the Insomnia workspace or the title of the OpenAPI document, and import into it.
 - **XCH-027** When the user invokes the import of an Insomnia export or an OpenAPI document while a workspace is open, the client shall add the created APIs to that workspace.
+- **XCH-029** When importing an Insomnia workspace, the client shall use the name of its base environment as the name of the base environment of every created API.
 - **XCH-028** When importing an Insomnia request whose URL contains a query, the client shall remove the query from the request path and add each of its parameters as an enabled query entry with percent-encoding decoded and template expressions converted, before the entries from the Insomnia parameter list; a parameter without value becomes an entry with an empty value.
 
 ### 2.13 PRIV – Privacy
@@ -344,7 +347,7 @@ To satisfy WS-003, the client serializes as follows:
 | `headers` | array of Header | Optional. Inherited by all contained requests (HTTP-022). |
 | `variables` | array of Declaration | Variable declarations of this API. |
 | `secrets` | array of Declaration | Secret declarations of this API. |
-| `base_environment` | Environment | The base environment. Its `name` field is omitted. |
+| `base_environment` | Environment | The base environment. Its `name` field is optional; if it is missing, the name is "Base environment" (ENV-013). |
 | `environments` | array of Environment | |
 | `items` | array of Group or Request | |
 
@@ -370,7 +373,7 @@ To satisfy WS-003, the client serializes as follows:
 | Key | Type | Description |
 |---|---|---|
 | `id` | ULID | |
-| `name` | string | Omitted for the base environment. |
+| `name` | string | Optional for the base environment (ENV-013). |
 | `protected` | boolean | Optional, default `false` (ENV-009). Not used for the base environment. |
 | `base_url` | string, *template* | Optional. |
 | `values` | array of Value | Values for declared variables. |
