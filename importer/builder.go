@@ -145,11 +145,12 @@ func (build *builder) request(name string) *model.Request {
 	return request
 }
 
-// environment adds a named environment, renamed if its name is taken.
+// environment adds a named environment, renamed if its name is taken, also
+// by the base environment.
 func (api *apiBuilder) environment(name string) *model.Environment {
 	name = uniqueName(nameOr(name), func(candidate string) bool {
-		for _, environment := range api.api.Environments {
-			if environment.Name == candidate {
+		for _, environment := range api.api.AllEnvironments() {
+			if api.api.EnvironmentName(environment) == candidate {
 				return true
 			}
 		}

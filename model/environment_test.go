@@ -122,21 +122,55 @@ func TestEnvironments(t *testing.T) {
 		}
 	})
 
-	t.Run("the base environment cannot be renamed or deleted", func(t *testing.T) {
+	t.Run("ENV-014/the base environment cannot be deleted, all other environments can", func(t *testing.T) {
 		workspace := newTestWorkspace(t)
 		api := mustAPI(t, workspace, "API")
 		if err := workspace.DeleteEnvironment(api.BaseEnvironment.ID); !errors.Is(err, ErrNotFound) {
 			t.Errorf("DeleteEnvironment() error = %v", err)
 		}
-		if err := workspace.RenameEnvironment(api.BaseEnvironment.ID, "x"); !errors.Is(err, ErrNotFound) {
-			t.Errorf("RenameEnvironment() error = %v", err)
-		}
 		staging, _ := workspace.AddEnvironment(api.ID, "staging")
 		mustSucceed(t, workspace.RenameEnvironment(staging.ID, "test"))
 		mustSucceed(t, workspace.DeleteEnvironment(staging.ID))
-		if len(api.Environments) != 0 {
-			t.Errorf("environments = %+v", api.Environments)
+		if len(api.Environments) != 0 || api.BaseEnvironment == nil {
+			t.Errorf("environments = %+v, base = %+v", api.Environments, api.BaseEnvironment)
 		}
+		if err := workspace.RenameEnvironment("01JDX3K7Q4N9V8R2T6W5Y1Z0AZ", "x"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("RenameEnvironment() of a missing environment error = %v", err)
+		}
+	})
+
+	t.Run("ENV-013/the base environment is called Base environment until it is renamed like any other environment", func(t *testing.T) {
+		workspace := newTestWorkspace(t)
+		api := mustAPI(t, workspace, "API")
+		if name := api.EnvironmentName(api.BaseEnvironment); name != DefaultBaseEnvironmentName || api.BaseEnvironment.Name != "" {
+			t.Errorf("EnvironmentName() = %q, Name = %q", name, api.BaseEnvironment.Name)
+		}
+		mustSucceed(t, workspace.RenameEnvironment(api.BaseEnvironment.ID, "Defaults"))
+		if name := api.EnvironmentName(api.BaseEnvironment); name != "Defaults" {
+			t.Errorf("EnvironmentName() = %q", name)
+		}
+		staging, _ := workspace.AddEnvironment(api.ID, "staging")
+		if name := api.EnvironmentName(staging); name != "staging" {
+			t.Errorf("EnvironmentName(staging) = %q", name)
+		}
+	})
+
+	t.Run("ENV-013/environment names are unique within an API, the base environment included", func(t *testing.T) {
+		workspace := newTestWorkspace(t)
+		api := mustAPI(t, workspace, "API")
+		if _, err := workspace.AddEnvironment(api.ID, DefaultBaseEnvironmentName); !errors.Is(err, ErrDuplicateName) {
+			t.Errorf("AddEnvironment(%q) error = %v", DefaultBaseEnvironmentName, err)
+		}
+		staging, _ := workspace.AddEnvironment(api.ID, "staging")
+		if err := workspace.RenameEnvironment(api.BaseEnvironment.ID, "staging"); !errors.Is(err, ErrDuplicateName) {
+			t.Errorf("RenameEnvironment(base, staging) error = %v", err)
+		}
+		if err := workspace.RenameEnvironment(api.BaseEnvironment.ID, " "); !errors.Is(err, ErrEmptyName) {
+			t.Errorf("RenameEnvironment(base, blank) error = %v", err)
+		}
+		mustSucceed(t, workspace.RenameEnvironment(api.BaseEnvironment.ID, "Defaults"))
+		mustSucceed(t, workspace.RenameEnvironment(staging.ID, DefaultBaseEnvironmentName))
+		mustSucceed(t, workspace.RenameEnvironment(api.BaseEnvironment.ID, "Defaults"))
 	})
 }
 

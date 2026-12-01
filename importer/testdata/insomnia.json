@@ -80,6 +80,18 @@
       "_type": "environment"
     },
     {
+      "_id": "env_basename",
+      "parentId": "env_base",
+      "modified": 1,
+      "created": 1,
+      "name": "Base Environment",
+      "data": {},
+      "color": null,
+      "isPrivate": false,
+      "metaSortKey": 5,
+      "_type": "environment"
+    },
+    {
       "_id": "fld_orders",
       "parentId": "wrk_shop",
       "modified": 1,

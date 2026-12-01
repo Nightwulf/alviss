@@ -93,6 +93,47 @@ func TestSerialization(t *testing.T) {
 	})
 }
 
+func TestBaseEnvironmentName(t *testing.T) {
+	golden := readGolden(t, "example.json")
+
+	t.Run("ENV-013/a base environment without name loads as Base environment and is saved without name", func(t *testing.T) {
+		workspace := mustDecode(t, golden)
+		api := workspace.APIs[0]
+		if api.BaseEnvironment.Name != "" || api.EnvironmentName(api.BaseEnvironment) != model.DefaultBaseEnvironmentName {
+			t.Errorf("base environment name = %q", api.BaseEnvironment.Name)
+		}
+		if !bytes.Equal(Encode(workspace), golden) {
+			t.Error("the file changed although the base environment was not renamed")
+		}
+	})
+
+	t.Run("ENV-013/a renamed base environment is saved with its name and loaded again", func(t *testing.T) {
+		workspace := mustDecode(t, golden)
+		api := workspace.APIs[0]
+		if err := workspace.RenameEnvironment(api.BaseEnvironment.ID, "Defaults"); err != nil {
+			t.Fatal(err)
+		}
+		encoded := Encode(workspace)
+		if !strings.Contains(string(encoded), `"base_environment": {
+        "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AF",
+        "name": "Defaults",`) {
+			t.Errorf("encoded:\n%s", encoded)
+		}
+		loaded := mustDecode(t, encoded)
+		if name := loaded.APIs[0].BaseEnvironment.Name; name != "Defaults" || !bytes.Equal(Encode(loaded), encoded) {
+			t.Errorf("loaded name = %q", name)
+		}
+	})
+
+	t.Run("ENV-013/an empty base environment name counts as missing", func(t *testing.T) {
+		text := strings.Replace(string(golden), `"id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AF",`, `"id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AF", "name": "",`, 1)
+		workspace := mustDecode(t, []byte(text))
+		if name := workspace.APIs[0].BaseEnvironment.Name; name != "" || !bytes.Equal(Encode(workspace), golden) {
+			t.Errorf("name = %q", name)
+		}
+	})
+}
+
 func TestDecodeErrors(t *testing.T) {
 	example := string(readGolden(t, "example.json"))
 	cases := []struct {
