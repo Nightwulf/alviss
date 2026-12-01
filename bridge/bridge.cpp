@@ -2722,6 +2722,27 @@ public:
         return elapsed->text();
     }
 
+    bool waiting() const {
+        return delay.isActive();
+    }
+
+    bool counting() const {
+        return timer.isActive();
+    }
+
+    // expire lets the delay pass at once, if it is running.
+    void expire() {
+        if (delay.isActive()) {
+            delay.stop();
+            appear();
+        }
+    }
+
+    // showElapsed shows the label for milliseconds elapsed.
+    void showElapsed(qint64 milliseconds) {
+        elapsed->setText(text(static_cast<double>(milliseconds) / 1000));
+    }
+
     void clickCancel() {
         cancel->click();
     }
@@ -2756,7 +2777,7 @@ private:
     }
 
     void refresh() {
-        elapsed->setText(text(static_cast<double>(clock.elapsed()) / 1000));
+        showElapsed(clock.elapsed());
     }
 
     QLabel *elapsed = nullptr;
@@ -3582,12 +3603,22 @@ void bridge_set_sending(int sending) {
     }
 }
 
-int bridge_sending_overlay(char *text, size_t size) {
+int bridge_sending_overlay(char *text, size_t size, int *waiting, int *counting) {
     const QByteArray elapsed = views.sendingOverlay->elapsedText().toUtf8();
     const size_t length = qMin(size - 1, static_cast<size_t>(elapsed.size()));
     std::memcpy(text, elapsed.constData(), length);
     text[length] = '\0';
+    *waiting = views.sendingOverlay->waiting();
+    *counting = views.sendingOverlay->counting();
     return views.sendingOverlay->isVisible() && views.sendingOverlay->geometry() == views.sendingOverlay->parentWidget()->rect();
+}
+
+void bridge_sending_overlay_expire(void) {
+    views.sendingOverlay->expire();
+}
+
+void bridge_sending_overlay_show_elapsed(int64_t milliseconds) {
+    views.sendingOverlay->showElapsed(milliseconds);
 }
 
 void bridge_sending_overlay_cancel(void) {

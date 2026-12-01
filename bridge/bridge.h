@@ -338,10 +338,16 @@ int bridge_search_count(void);
 
 // bridge_sending_overlay copies the text of the overlay shown while sending
 // into text, at most size bytes including the terminating NUL, size at least
-// 1, and returns whether the overlay is shown and covers the response
-// column. bridge_sending_overlay_cancel clicks its Cancel button. They exist
-// for tests only. They must be called on the UI thread.
-int bridge_sending_overlay(char *text, size_t size);
+// 1, stores in waiting whether the delay before it appears is running and in
+// counting whether its counter is updated, and returns whether the overlay
+// is shown and covers the response column. bridge_sending_overlay_expire
+// lets the delay pass at once, bridge_sending_overlay_show_elapsed shows the
+// label for milliseconds elapsed, and bridge_sending_overlay_cancel clicks
+// its Cancel button. They exist for tests only, which so never depend on
+// timing. They must be called on the UI thread.
+int bridge_sending_overlay(char *text, size_t size, int *waiting, int *counting);
+void bridge_sending_overlay_expire(void);
+void bridge_sending_overlay_show_elapsed(int64_t milliseconds);
 void bridge_sending_overlay_cancel(void);
 
 // bridge_search_status copies the text of the search status into status, at

@@ -7,7 +7,6 @@ import (
 	"math"
 	"os"
 	"reflect"
-	"regexp"
 	"runtime"
 	"runtime/cgo"
 	"strings"
@@ -126,35 +125,33 @@ func TestSplash(t *testing.T) {
 	})
 }
 
+// The tests of the overlay shown while sending never wait for its timers:
+// they let the delay pass and set the elapsed time themselves.
 func TestSendingOverlay(t *testing.T) {
-	// seconds returns the elapsed seconds of the overlay text.
-	seconds := func(t *testing.T, text string) float64 {
-		t.Helper()
-		var value float64
-		if _, err := fmt.Sscanf(text, "Sending… %f s", &value); err != nil {
-			t.Fatalf("text %q: %v", text, err)
-		}
-		return value
-	}
-
-	t.Run("MET-013/after two seconds of sending, the elapsed seconds count over the response column without blocking the UI thread", func(t *testing.T) {
-		var early, visible bool
-		var first, later string
+	t.Run("MET-013/the overlay appears after the delay over the response column and counts with one decimal", func(t *testing.T) {
+		var before, after overlayState
+		var texts []string
 		runOnUIThread(func() {
 			SetSending(true)
-			early, _ = sendingOverlay()
+			before = sendingOverlay()
+			expireSendingOverlay()
+			after = sendingOverlay()
+			for _, milliseconds := range []int64{0, 2049, 12400, 125960} {
+				showSendingOverlayElapsed(milliseconds)
+				texts = append(texts, sendingOverlay().Text)
+			}
+			SetSending(false)
 		})
-		time.Sleep(2100 * time.Millisecond)
-		runOnUIThread(func() { visible, first = sendingOverlay() })
-		time.Sleep(400 * time.Millisecond)
-		runOnUIThread(func() { _, later = sendingOverlay() })
-		if early || !visible || seconds(t, first) < 2 || seconds(t, later) < seconds(t, first)+0.2 {
-			t.Errorf("visible at once = %v, after the delay = %v, first = %q, later = %q", early, visible, first, later)
+		if before.Visible || !before.Waiting || before.Counting {
+			t.Errorf("before the delay = %+v", before)
 		}
-		if !regexp.MustCompile(`^Sending… \d+\.\d s$`).MatchString(later) {
-			t.Errorf("later = %q has not exactly one decimal", later)
+		if !after.Visible || after.Waiting || !after.Counting || !strings.HasPrefix(after.Text, "Sending… ") {
+			t.Errorf("after the delay = %+v", after)
 		}
-		runOnUIThread(func() { SetSending(false) })
+		want := []string{"Sending… 0.0 s", "Sending… 2.0 s", "Sending… 12.4 s", "Sending… 126.0 s"}
+		if !reflect.DeepEqual(texts, want) {
+			t.Errorf("texts = %q", texts)
+		}
 	})
 
 	t.Run("MET-013/Cancel in the overlay cancels like Cancel in the request row", func(t *testing.T) {
@@ -164,6 +161,7 @@ func TestSendingOverlay(t *testing.T) {
 			defer func() { handlers = saved }()
 			handlers = Handlers{CancelRequested: func() { cancelled = true }}
 			SetSending(true)
+			expireSendingOverlay()
 			cancelSendingOverlay()
 			SetSending(false)
 		})
@@ -173,20 +171,19 @@ func TestSendingOverlay(t *testing.T) {
 	})
 
 	t.Run("MET-014/the overlay disappears when sending ends, and never appears for a short send operation", func(t *testing.T) {
-		var during, after, short bool
-		runOnUIThread(func() { SetSending(true) })
-		time.Sleep(2100 * time.Millisecond)
+		var ended, short overlayState
 		runOnUIThread(func() {
-			during, _ = sendingOverlay()
+			SetSending(true)
+			expireSendingOverlay()
 			SetSending(false)
-			after, _ = sendingOverlay()
+			ended = sendingOverlay()
 			SetSending(true)
 			SetSending(false)
+			expireSendingOverlay()
+			short = sendingOverlay()
 		})
-		time.Sleep(2100 * time.Millisecond)
-		runOnUIThread(func() { short, _ = sendingOverlay() })
-		if !during || after || short {
-			t.Errorf("visible during = %v, after = %v, after a short send = %v", during, after, short)
+		if ended.Visible || ended.Counting || short.Visible || short.Waiting || short.Counting {
+			t.Errorf("after sending = %+v, after a short send = %+v", ended, short)
 		}
 	})
 }

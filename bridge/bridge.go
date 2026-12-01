@@ -643,12 +643,36 @@ func searchFor(mode, expression string, caseSensitive bool) {
 	C.bridge_search(modeText, expressionText, boolValue(caseSensitive))
 }
 
-// sendingOverlay reports whether the overlay shown while sending covers the
-// response column, and its text. It must be called on the UI thread.
-func sendingOverlay() (bool, string) {
+// overlayState is the state of the overlay shown while sending.
+type overlayState struct {
+	// Visible reports whether it is shown and covers the response column.
+	Visible bool
+	// Waiting reports whether the delay before it appears is running.
+	Waiting bool
+	// Counting reports whether its counter is updated.
+	Counting bool
+	Text     string
+}
+
+// sendingOverlay returns the state of the overlay shown while sending. It
+// must be called on the UI thread.
+func sendingOverlay() overlayState {
 	buffer := make([]byte, 256)
-	visible := C.bridge_sending_overlay((*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer))) != 0
-	return visible, C.GoString((*C.char)(unsafe.Pointer(&buffer[0])))
+	var waiting, counting C.int
+	visible := C.bridge_sending_overlay((*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer)), &waiting, &counting) != 0
+	return overlayState{Visible: visible, Waiting: waiting != 0, Counting: counting != 0, Text: C.GoString((*C.char)(unsafe.Pointer(&buffer[0])))}
+}
+
+// expireSendingOverlay lets the delay before the overlay appears pass at
+// once. It must be called on the UI thread.
+func expireSendingOverlay() {
+	C.bridge_sending_overlay_expire()
+}
+
+// showSendingOverlayElapsed shows the overlay label for milliseconds
+// elapsed. It must be called on the UI thread.
+func showSendingOverlayElapsed(milliseconds int64) {
+	C.bridge_sending_overlay_show_elapsed(C.int64_t(milliseconds))
 }
 
 // cancelSendingOverlay clicks the Cancel button of the overlay shown while
