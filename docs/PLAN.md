@@ -800,6 +800,11 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 - **Labels:** `area/build`, `area/plat`, `type/feature`, `platform/macos`
 - **Requirements:** PLAT-003
 - **Depends on:** T-49
-- **Description:** Create the application bundle with bundle identifier `org.nightwulf.alviss` and a Homebrew formula that builds Alviss from source.
+- **Description:** Scope as defined by the maintainer:
+  - A GitHub workflow `.github/workflows/ci.yml` analogous to `.gitea/workflows/ci.yml` (gofmt check, build, vet, test), with one job for Linux and one additional job for the macOS build on Apple Silicon. Gitea keeps using `.gitea/workflows/` only.
+  - A Homebrew formula `Formula/alviss.rb` in the Alviss repository itself, no separate tap repository. It builds Alviss from the source of a tagged release and creates the application bundle with bundle identifier `org.nightwulf.alviss`. The maintainer updates URL and checksum by hand for each release.
+  - `README.md` contains only instructions for building and installing on Arch Linux (PKGBUILD), Debian/Ubuntu (`packaging/debian/build-deb.sh`) and macOS (`brew tap` with the repository URL, then `brew install alviss`).
+  - Open questions, to be settled when M10 starts: whether the macOS job also builds the formula, for example on tags only; and whether the README shows how to link the bundle into `/Applications`.
 - **Acceptance criteria:**
   - `brew install` from the formula produces a working application on the two most recent major versions of macOS on arm64.
+  - Both jobs of the GitHub workflow pass on the GitHub-hosted runners.
