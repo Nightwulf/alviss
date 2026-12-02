@@ -155,10 +155,10 @@ func ShowRequest(request string) {
 	C.bridge_show_request(stringData(request), C.size_t(len(request)))
 }
 
-// SetComposedURL shows the URL the edited request is sent to, read-only. It
-// must be called on the UI thread.
-func SetComposedURL(address string) {
-	C.bridge_set_composed_url(stringData(address), C.size_t(len(address)))
+// SetComposedURL shows the URL the edited request is sent to, read-only, and
+// marks it unless complete (HTTP-025). It must be called on the UI thread.
+func SetComposedURL(address string, complete bool) {
+	C.bridge_set_composed_url(stringData(address), C.size_t(len(address)), boolValue(complete))
 }
 
 // ShowAPI loads an API into the API editor, given as JSON as described at
@@ -205,6 +205,14 @@ func SetEditorTitle(name string, modified bool) {
 // modified or not. It must be called on the UI thread.
 func SetEnvironmentModified(id string, modified bool) {
 	C.bridge_set_environment_modified(stringData(id), C.size_t(len(id)), boolValue(modified))
+}
+
+// SetEnvironmentBaseURL shows baseURL as base URL of the environment id in
+// the API editor and marks the field with problem unless it is empty
+// (ENV-015, ENV-016). It must be called on the UI thread.
+func SetEnvironmentBaseURL(id, baseURL, problem string) {
+	C.bridge_set_environment_base_url(stringData(id), C.size_t(len(id)), stringData(baseURL), C.size_t(len(baseURL)),
+		stringData(problem), C.size_t(len(problem)))
 }
 
 // ShowMessage informs the user with text. It returns immediately. It must be
@@ -661,6 +669,46 @@ func sendingOverlay() overlayState {
 	var waiting, counting C.int
 	visible := C.bridge_sending_overlay((*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer)), &waiting, &counting) != 0
 	return overlayState{Visible: visible, Waiting: waiting != 0, Counting: counting != 0, Text: C.GoString((*C.char)(unsafe.Pointer(&buffer[0])))}
+}
+
+// baseURLField describes the base URL field of the API editor.
+type baseURLField struct {
+	Text    string
+	Problem string
+	Marked  bool
+}
+
+// leaveBaseURL lets the base URL field gain and lose the focus; reason is 0
+// for Tab, 1 for a completion popup and 2 for another window. It must be
+// called on the UI thread.
+func leaveBaseURL(reason int) {
+	C.bridge_leave_base_url(C.int(reason))
+}
+
+// confirmBaseURL presses Enter in the base URL field. It must be called on
+// the UI thread.
+func confirmBaseURL() {
+	C.bridge_confirm_base_url()
+}
+
+// baseURLFieldState returns the state of the base URL field. It must be
+// called on the UI thread.
+func baseURLFieldState() baseURLField {
+	text, problem := make([]byte, 256), make([]byte, 256)
+	marked := C.bridge_base_url_field((*C.char)(unsafe.Pointer(&text[0])), C.size_t(len(text)), (*C.char)(unsafe.Pointer(&problem[0])), C.size_t(len(problem))) != 0
+	return baseURLField{Text: C.GoString((*C.char)(unsafe.Pointer(&text[0]))), Problem: C.GoString((*C.char)(unsafe.Pointer(&problem[0]))), Marked: marked}
+}
+
+// environmentListHeight returns the height of the environment list of the
+// API editor. It must be called on the UI thread.
+func environmentListHeight() int {
+	return int(C.bridge_environment_list_height())
+}
+
+// composedURLMarked reports whether the composed URL is marked as
+// incomplete. It must be called on the UI thread.
+func composedURLMarked() bool {
+	return C.bridge_composed_url_marked() != 0
 }
 
 // expireSendingOverlay lets the delay before the overlay appears pass at

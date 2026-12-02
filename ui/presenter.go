@@ -29,12 +29,13 @@ type screen interface {
 	ShowSearch(summary string, result *searchResult)
 	SetWorkspace(snapshot string)
 	ShowRequest(request string)
-	SetComposedURL(address string)
+	SetComposedURL(address string, complete bool)
 	ShowAPI(api string)
 	ShowGroup(group string)
 	SetEnvironments(selector string)
 	SetEditorTitle(name string, modified bool)
 	SetEnvironmentModified(id string, modified bool)
+	SetEnvironmentBaseURL(id, baseURL, problem string)
 	SetSecretStates(states string)
 	AskPassword(text string, create bool, answered func(password string, accepted bool))
 	ShowSecretValue(environment, secret, value string)
@@ -346,8 +347,10 @@ func (bridgeScreen) SetSending(sending bool) { bridge.SetSending(sending) }
 func (bridgeScreen) SetWorkspace(snapshot string) {
 	bridge.SetWorkspace(snapshot)
 }
-func (bridgeScreen) ShowRequest(request string)      { bridge.ShowRequest(request) }
-func (bridgeScreen) SetComposedURL(address string)   { bridge.SetComposedURL(address) }
+func (bridgeScreen) ShowRequest(request string) { bridge.ShowRequest(request) }
+func (bridgeScreen) SetComposedURL(address string, complete bool) {
+	bridge.SetComposedURL(address, complete)
+}
 func (bridgeScreen) ShowAPI(api string)              { bridge.ShowAPI(api) }
 func (bridgeScreen) ShowGroup(group string)          { bridge.ShowGroup(group) }
 func (bridgeScreen) SetEnvironments(selector string) { bridge.SetEnvironments(selector) }
@@ -356,6 +359,9 @@ func (bridgeScreen) SetEditorTitle(name string, modified bool) {
 }
 func (bridgeScreen) SetEnvironmentModified(id string, modified bool) {
 	bridge.SetEnvironmentModified(id, modified)
+}
+func (bridgeScreen) SetEnvironmentBaseURL(id, baseURL, problem string) {
+	bridge.SetEnvironmentBaseURL(id, baseURL, problem)
 }
 func (bridgeScreen) SetSecretStates(states string) { bridge.SetSecretStates(states) }
 func (bridgeScreen) AskPassword(text string, create bool, answered func(string, bool)) {

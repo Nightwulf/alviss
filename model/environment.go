@@ -208,15 +208,20 @@ func (api *API) VariableValue(id, active ULID) (string, bool) {
 // BaseURL returns the working base URL of the environment active, or of the
 // base environment if active defines none (ENV-004).
 func (api *API) BaseURL(active ULID) string {
-	if environment := api.Environment(active); environment != nil {
-		if baseURL := environment.Values.Working().BaseURL; baseURL != "" {
-			return baseURL
-		}
-	}
-	if api.BaseEnvironment != nil {
-		return api.BaseEnvironment.Values.Working().BaseURL
+	if source := api.BaseURLSource(active); source != nil {
+		return source.Values.Working().BaseURL
 	}
 	return ""
+}
+
+// BaseURLSource returns the environment whose base URL BaseURL returns: the
+// environment active if it defines a base URL, otherwise the base
+// environment (ENV-004, HTTP-024).
+func (api *API) BaseURLSource(active ULID) *Environment {
+	if environment := api.Environment(active); environment != nil && environment.Values.Working().BaseURL != "" {
+		return environment
+	}
+	return api.BaseEnvironment
 }
 
 // EnvironmentHeaders returns the working headers of the base environment,

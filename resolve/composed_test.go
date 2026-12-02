@@ -26,8 +26,8 @@ func TestComposedURL(t *testing.T) {
 				stored = fixture.stored(t, path)
 			}
 			fixture.request.Values.SetWorking(model.RequestValues{Method: "GET", URL: stored})
-			if got := ComposedURL(fixture.request, refs, fixture.path); got != want {
-				t.Errorf("ComposedURL(%q) = %q, want %q", path, got, want)
+			if got, complete := ComposedURL(fixture.request, refs, fixture.path); got != want || !complete {
+				t.Errorf("ComposedURL(%q) = %q, %v, want %q", path, got, complete, want)
 			}
 		}
 	})
@@ -38,8 +38,30 @@ func TestComposedURL(t *testing.T) {
 		fixture.request.Values.SetWorking(model.RequestValues{Method: "GET", URL: "/live",
 			Auth: &model.Auth{Type: model.AuthAPIKey, Name: "api_key", Value: "k3y-v4lu3", In: "query"}})
 		refs := NewReferences(fixture.workspace, fixture.api, fixture.api.BaseEnvironment, maskedSecrets)
-		if got := ComposedURL(fixture.request, refs, fixture.path); got != "http://192.168.1.9:8080/live?api_key="+SecretMask {
+		if got, _ := ComposedURL(fixture.request, refs, fixture.path); got != "http://192.168.1.9:8080/live?api_key="+SecretMask {
 			t.Errorf("ComposedURL() = %q", got)
+		}
+	})
+
+	t.Run("HTTP-025/a composed URL that is not an absolute http or https URL is incomplete", func(t *testing.T) {
+		fixture := newSendFixture(t)
+		refs := NewReferences(fixture.workspace, fixture.api, fixture.api.BaseEnvironment, maskedSecrets)
+		cases := map[string]string{
+			"staging.example.org": "/live",
+			"ftp://example.org":   "/live",
+			"{{env.unknown}}":     "/live",
+			"":                    "/live",
+		}
+		for baseURL, want := range cases {
+			fixture.api.BaseEnvironment.Values.SetWorking(model.EnvironmentValues{BaseURL: baseURL})
+			fixture.request.Values.SetWorking(model.RequestValues{Method: "GET", URL: "/live"})
+			if got, complete := ComposedURL(fixture.request, refs, fixture.path); got != want || complete {
+				t.Errorf("base URL %q: ComposedURL() = %q, %v", baseURL, got, complete)
+			}
+		}
+		fixture.request.Values.SetWorking(model.RequestValues{Method: "GET", URL: "ftp://example.org/x"})
+		if got, complete := ComposedURL(fixture.request, refs, fixture.path); got != "ftp://example.org/x" || complete {
+			t.Errorf("absolute ftp URL: ComposedURL() = %q, %v", got, complete)
 		}
 	})
 }

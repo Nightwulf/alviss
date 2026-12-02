@@ -20,6 +20,11 @@ import (
 
 // fakeScreen records what the presenter shows. Dispatched tasks run when the
 // test pumps them.
+// shownBaseURL is a base URL shown with SetEnvironmentBaseURL.
+type shownBaseURL struct {
+	ID, BaseURL, Problem string
+}
+
 type fakeScreen struct {
 	tasks     chan func()
 	snapshots []workspaceSnapshot
@@ -37,6 +42,8 @@ type fakeScreen struct {
 	passwordQuestions []string
 	appearances       []string
 	composed          []string
+	composedComplete  []bool
+	baseURLs          []shownBaseURL
 	paths             []string
 	preferences       []string
 	titles            []string
@@ -343,8 +350,9 @@ func (screen *fakeScreen) ShowImportPreview(preview string) {
 func (screen *fakeScreen) SetResponsePath(path string) {
 	screen.paths = append(screen.paths, path)
 }
-func (screen *fakeScreen) SetComposedURL(address string) {
+func (screen *fakeScreen) SetComposedURL(address string, complete bool) {
 	screen.composed = append(screen.composed, address)
+	screen.composedComplete = append(screen.composedComplete, complete)
 }
 func (screen *fakeScreen) ShowAPI(api string) {
 	var decoded apiEditorView
@@ -366,6 +374,9 @@ func (screen *fakeScreen) SetEditorTitle(name string, modified bool) {
 		name += " *"
 	}
 	screen.titles = append(screen.titles, name)
+}
+func (screen *fakeScreen) SetEnvironmentBaseURL(id, baseURL, problem string) {
+	screen.baseURLs = append(screen.baseURLs, shownBaseURL{ID: id, BaseURL: baseURL, Problem: problem})
 }
 func (screen *fakeScreen) SetEnvironmentModified(id string, modified bool) {
 	if screen.marked == nil {

@@ -69,6 +69,8 @@ void bridge_set_window_icon(const char *data, size_t length);
 //    "state": {"protected": bool, "base_url": string,
 //              "values": [{"variable": string, "set": bool, "value": string}],
 //              "headers": [row]}}
+//   {"command": "leave_base_url", "id": environment}
+//     when the user leaves the base URL field of the environment (ENV-015)
 //   {"command": "edit_api", "id": string,
 //    "state": {"headers": [row], "auth": auth}}
 //   {"command": "edit_group", "id": string,
@@ -102,7 +104,8 @@ void bridge_set_workspace(const char *data, size_t length);
 // bridge_show_request loads a request into the request editor and shows it in
 // the middle column. data holds length bytes of UTF-8 encoded JSON:
 //   {"id": string, "name": string, "modified": bool, "method": string,
-//    "url": string, "composed_url": string, "query": [row], "headers": [row],
+//    "url": string, "composed_url": string, "composed_incomplete": bool,
+//    "query": [row], "headers": [row],
 //    "inherited": [{"name": string, "value": string, "from": string,
 //                   "sent": bool}],
 //    "body": body, "auth": auth}
@@ -114,9 +117,11 @@ void bridge_show_request(const char *data, size_t length);
 // bridge_set_composed_url shows the URL the edited request is sent to: the
 // base URL of the active environment joined with the request path, as
 // composed by Go. The field is read-only; the path is edited separately.
-// address holds length bytes of UTF-8, belongs to the caller and is copied.
-// It must be called on the UI thread.
-void bridge_set_composed_url(const char *address, size_t length);
+// Unless complete, the URL is no absolute http or https URL and the field is
+// marked (HTTP-025); composed_incomplete of bridge_show_request does the
+// same. address holds length bytes of UTF-8, belongs to the caller and is
+// copied. It must be called on the UI thread.
+void bridge_set_composed_url(const char *address, size_t length, int complete);
 
 // bridge_show_api loads an API into the API editor and shows it in the middle
 // column. data holds length bytes of UTF-8 encoded JSON:
@@ -125,7 +130,7 @@ void bridge_set_composed_url(const char *address, size_t length);
 //    "environments": [{"id": string, "name": string, "label": string,
 //                      "base": bool,
 //                      "modified": bool, "protected": bool,
-//                      "base_url": string,
+//                      "base_url": string, "base_url_problem": string,
 //                      "values": [{"variable": string, "name": string,
 //                                  "set": bool, "value": string}],
 //                      "headers": [row]}],
@@ -189,6 +194,14 @@ void bridge_set_editor_title(const char *name, size_t length, int modified);
 // holds length bytes of UTF-8 as modified or not in the API editor. id
 // belongs to the caller and is copied. It must be called on the UI thread.
 void bridge_set_environment_modified(const char *id, size_t length, int modified);
+
+// bridge_set_environment_base_url shows base_url as base URL of the
+// environment id in the API editor, as completed by Go when the user left the
+// field (ENV-015), and marks the field with problem unless it is empty
+// (ENV-016). All strings hold the given number of bytes of UTF-8, belong to
+// the caller and are copied. It must be called on the UI thread.
+void bridge_set_environment_base_url(const char *id, size_t id_length, const char *base_url, size_t base_url_length,
+                                     const char *problem, size_t problem_length);
 
 // bridge_show_message informs the user with text and returns immediately.
 // text holds length bytes of UTF-8 and belongs to the caller; it is copied.
@@ -346,6 +359,25 @@ int bridge_search_count(void);
 // its Cancel button. They exist for tests only, which so never depend on
 // timing. They must be called on the UI thread.
 int bridge_sending_overlay(char *text, size_t size, int *waiting, int *counting);
+
+// bridge_leave_base_url lets the base URL field of the API editor gain the
+// focus and lose it again, for reason 0 by Tab, 1 to a completion popup and
+// 2 to another window. bridge_confirm_base_url presses Enter in the field.
+// bridge_base_url_field copies the text of the field
+// into text and the problem shown below it into problem, at most the given
+// sizes including the terminating NUL, and returns whether the field is
+// marked. bridge_composed_url_marked returns whether the composed URL is
+// marked as incomplete. They exist for tests only and must be called on the
+// UI thread.
+void bridge_leave_base_url(int reason);
+void bridge_confirm_base_url(void);
+int bridge_base_url_field(char *text, size_t size, char *problem, size_t problem_size);
+int bridge_composed_url_marked(void);
+
+// bridge_environment_list_height returns the height of the environment list
+// of the API editor after pending layout changes. It exists for tests only
+// and must be called on the UI thread.
+int bridge_environment_list_height(void);
 void bridge_sending_overlay_expire(void);
 void bridge_sending_overlay_show_elapsed(int64_t milliseconds);
 void bridge_sending_overlay_cancel(void);
