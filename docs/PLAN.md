@@ -65,6 +65,7 @@ These apply to every ticket in addition to its own criteria:
 | M7.6 – Insomnia workspaces | After this milestone you can import a complete Insomnia workspace with its top-level folders as APIs, with base URLs separated from request paths, also when no workspace is open; OpenAPI documents can be imported without an open workspace as well. |
 | M7.7 – Refinements from team testing | After this milestone imported Insomnia requests show their query parameters on the Query tab instead of in the path, and a running request shows a counter of the elapsed seconds over the response. |
 | M7.8 – Refinements from daily work | After this milestone you can rename the base environment of every API; it stays the fallback and cannot be deleted. |
+| M7.9 – Refinements from daily work | After this milestone a base URL entered without scheme is completed with `http://` or `https://` depending on the host, and requests without valid base URL are refused with a clear message instead of being sent to a bare path. |
 | M8 – HTTP completeness & persistence | TLS options, proxy, redirects, cookies, logging. |
 | M9 – Import & export | Export and import of Alviss files. |
 | M10 – Platform integration & packaging | Native look, packages for Linux and macOS. |
@@ -709,6 +710,22 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
   - A workspace file without base environment name loads with the name "Base environment"; after renaming and saving, the name is stored and loaded again.
   - The base environment cannot be deleted; all other environments can.
   - Manual verification: rename the base environment of an API, see the new name in the environment selector, restart Alviss and see it again.
+
+---
+
+## M7.9 – Refinements from daily work
+
+### T-64 Base URL completion and validation
+
+- **Milestone:** M7.9 – Refinements from daily work
+- **Labels:** `area/env`, `area/http`, `type/feature`
+- **Requirements:** ENV-015, ENV-016, ENV-017, HTTP-024, HTTP-025
+- **Depends on:** T-63
+- **Description:** When the user leaves the base URL field of an environment, complete a value without scheme with `http://` for local hosts and `https://` otherwise, as defined in the glossary; use `net/netip` (`IsLoopback`, `IsPrivate`, `IsLinkLocalUnicast`) for addresses, including IPv6 addresses in brackets. Values that are empty, already have a scheme or start with a template expression are left as they are. Mark a base URL with a scheme other than `http` or `https`. Mark invalid stored base URLs when an environment is displayed, without changing them. Before sending, refuse a request whose composed URL is not absolute and name the responsible environment; mark the URL display as incomplete in that case. Base URLs beginning with a template expression are checked after resolution, when sending.
+- **Acceptance criteria:**
+  - Tests cover `localhost`, `api.localhost`, `nas.local`, `127.0.0.1`, `192.168.1.4:8100`, `10.0.0.1`, `172.20.0.1`, `[::1]`, `[fd00::1]:8080`, `[fe80::1%25eth0]`, a public host name, a public IPv4 address, a global IPv6 address, a value with port and path, a value starting with a template expression and `ftp://host`.
+  - A workspace with a stored base URL without scheme loads unchanged; the field is marked and sending is refused with a message naming the environment.
+  - Manual verification: create an API, enter `192.168.1.4:8100` and a public host name as base URLs of two environments, see them completed with `http://` and `https://`, and send a request in both.
 
 ---
 
