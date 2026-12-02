@@ -69,7 +69,12 @@ func (work preparation) url(values model.RequestValues) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !transport.IsAbsolute(address) {
+	if transport.IsAbsolute(address) {
+		if !IsHTTPURL(address) {
+			return "", errors.New(i18n.Tr("The URL %1 must start with http:// or https://.", address))
+		}
+	} else {
+		source := work.refs.API.BaseURLSource(work.refs.Environment.ID)
 		baseText := work.refs.API.BaseURL(work.refs.Environment.ID)
 		if baseText == "" {
 			return "", errors.New(i18n.Tr("The URL %1 is not absolute, and %2 defines no base URL.", address, EnvironmentLabel(work.refs.API, work.refs.Environment)))
@@ -95,8 +100,8 @@ func (work preparation) url(values model.RequestValues) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if !transport.IsAbsolute(address) {
-			return "", errors.New(i18n.Tr("The base URL %1 is not absolute.", baseURL))
+		if !IsHTTPURL(address) {
+			return "", errors.New(i18n.Tr("The base URL %1 of %2 is not an absolute http or https URL.", baseURL, EnvironmentLabel(work.refs.API, source)))
 		}
 	}
 	var parameters []transport.Header
@@ -336,13 +341,14 @@ func Prepare(workspace *model.Workspace, request *model.Request, refs *Reference
 // ComposedURL returns the URL request is sent to, for display: the base URL
 // of the active environment joined with the request path, variables resolved
 // and secrets masked (HTTP-002). References that cannot be resolved are shown
-// as written.
-func ComposedURL(request *model.Request, refs *References, workspacePath string) string {
+// as written. complete is false while the URL is not an absolute http or
+// https URL (HTTP-025).
+func ComposedURL(request *model.Request, refs *References, workspacePath string) (address string, complete bool) {
 	values := request.Values.Working()
 	work := preparation{refs: refs, directory: filepath.Dir(workspacePath), markers: map[string]string{}}
 	address, err := work.url(values)
 	if err != nil {
-		return refs.Display(values.URL)
+		return refs.Display(values.URL), false
 	}
 	// An API key sent as query parameter is shown masked (SEC-012).
 	inheritance, _ := refs.Workspace.InheritedIn(request.ID, refs.Environment.ID)
@@ -357,7 +363,7 @@ func ComposedURL(request *model.Request, refs *References, workspacePath string)
 	for marker, text := range work.markers {
 		address = strings.ReplaceAll(address, marker, text)
 	}
-	return address
+	return address, true
 }
 
 // RelativePath returns path relative to the directory of the workspace file,

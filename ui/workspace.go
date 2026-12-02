@@ -120,6 +120,8 @@ func (presenter *Presenter) Command(text string) {
 		presenter.activateEnvironment(id, model.ULID(received.Environment))
 	case "edit_environment":
 		presenter.editEnvironment(id, received.State)
+	case "leave_base_url":
+		presenter.leaveBaseURL(id)
 	case "edit_api":
 		presenter.editAPI(id, received.State)
 	case "edit_group":
@@ -587,7 +589,8 @@ func (presenter *Presenter) showSelected() {
 		switch item, _ := presenter.workspace.Item(presenter.selected); typed := item.(type) {
 		case *model.Request:
 			view := editorView(presenter.workspace, typed, refs)
-			view.ComposedURL = resolve.ComposedURL(typed, refs, presenter.path)
+			address, complete := resolve.ComposedURL(typed, refs, presenter.path)
+			view.ComposedURL, view.ComposedIncomplete = address, !complete
 			presenter.screen.ShowRequest(encodeJSON(view))
 			presenter.showRetained()
 			return

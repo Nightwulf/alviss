@@ -79,6 +79,9 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **ENV-012** The client shall treat environment headers as inherited from outside the API, such that headers of the same name defined on API, group or request level take precedence and a request or group can suppress them according to HTTP-023.
 - **ENV-013** The client shall give the base environment a name, by default "Base environment", and let the user rename it like any other environment.
 - **ENV-014** The client shall prevent deleting the base environment.
+- **ENV-015** When the user leaves the base URL field of an environment and its value is not empty, starts with no scheme and does not start with a template expression, the client shall prefix the value with `http://` if its host is a *local host* and with `https://` otherwise, and show the completed value in the field.
+- **ENV-016** If the base URL of an environment starts with a scheme other than `http` or `https`, then the client shall mark the field and state that the base URL must start with `http://` or `https://`.
+- **ENV-017** When the client displays an environment whose stored base URL violates ENV-015 or ENV-016, the client shall mark the field without changing the stored value.
 
 ### 2.4 AUTH – Authentication
 
@@ -186,6 +189,8 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **HTTP-021** The client shall send a User-Agent header of the form `Alviss/<version>`, unless the request defines it explicitly.
 - **HTTP-022** The client shall apply headers defined on API and group level to all contained requests, with headers of the same name defined closer to the request taking precedence.
 - **HTTP-023** Where a request or group suppresses an inherited header, the client shall not send it.
+- **HTTP-024** If the URL composed according to HTTP-002 is not an absolute `http` or `https` URL, then the client shall refuse to send the request and name the environment whose base URL is missing or invalid.
+- **HTTP-025** While the URL composed according to HTTP-002 is not an absolute `http` or `https` URL, the client shall mark the URL display as incomplete.
 
 ### 2.9 MET – Metrics
 

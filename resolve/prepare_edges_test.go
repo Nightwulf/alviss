@@ -80,8 +80,8 @@ func TestComposedURLError(t *testing.T) {
 	t.Run("HTTP-002/a URL that cannot be composed is shown as written", func(t *testing.T) {
 		fixture := newSendFixture(t)
 		fixture.request.Values.SetWorking(model.RequestValues{Method: "GET", URL: "/path"})
-		if got := ComposedURL(fixture.request, fixture.refs(nil), fixture.path); got != "/path" {
-			t.Errorf("ComposedURL() = %q", got)
+		if got, complete := ComposedURL(fixture.request, fixture.refs(nil), fixture.path); got != "/path" || complete {
+			t.Errorf("ComposedURL() = %q, %v", got, complete)
 		}
 	})
 }

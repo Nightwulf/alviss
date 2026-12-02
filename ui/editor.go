@@ -86,12 +86,15 @@ type requestEditorView struct {
 	Method   string `json:"method,omitempty"`
 	URL      string `json:"url,omitempty"`
 	// ComposedURL is the URL the request is sent to, shown read-only.
-	ComposedURL string         `json:"composed_url,omitempty"`
-	Query       []editorRow    `json:"query,omitempty"`
-	Headers     []editorRow    `json:"headers,omitempty"`
-	Inherited   []inheritedRow `json:"inherited,omitempty"`
-	Body        bodyState      `json:"body"`
-	Auth        authState      `json:"auth"`
+	ComposedURL string `json:"composed_url,omitempty"`
+	// ComposedIncomplete marks ComposedURL as not an absolute http or https
+	// URL (HTTP-025).
+	ComposedIncomplete bool           `json:"composed_incomplete,omitempty"`
+	Query              []editorRow    `json:"query,omitempty"`
+	Headers            []editorRow    `json:"headers,omitempty"`
+	Inherited          []inheritedRow `json:"inherited,omitempty"`
+	Body               bodyState      `json:"body"`
+	Auth               authState      `json:"auth"`
 }
 
 // groupEditorView is a group as loaded into the group editor, see

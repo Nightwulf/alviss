@@ -301,6 +301,49 @@ QColor errorColor() {
     return darkPalette() ? QColor(0xff, 0x6b, 0x6b) : QColor(0xc0, 0x1c, 0x28);
 }
 
+// markField shows the text of widget in the error color while marked
+// (ENV-016, HTTP-025). Only the text color is set, so all other colors keep
+// following the appearance.
+void markField(QWidget *widget, bool marked) {
+    QPalette palette;
+    if (marked) {
+        palette.setColor(QPalette::Text, errorColor());
+    }
+    widget->setPalette(palette);
+}
+
+// fieldMarked reports whether markField marked widget.
+bool fieldMarked(const QWidget *widget) {
+    return widget->palette().color(QPalette::Text) == errorColor();
+}
+
+// FocusOutFilter calls entered when its widget gains the focus and left when
+// the user leaves it. Opening a completion popup or switching to another
+// window does not leave it.
+class FocusOutFilter : public QObject {
+public:
+    FocusOutFilter(QWidget *watched, std::function<void()> entered, std::function<void()> left)
+        : QObject(watched), entered(std::move(entered)), left(std::move(left)) {
+        watched->installEventFilter(this);
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (event->type() == QEvent::FocusIn) {
+            entered();
+        } else if (event->type() == QEvent::FocusOut) {
+            const Qt::FocusReason reason = static_cast<QFocusEvent *>(event)->reason();
+            if (reason != Qt::PopupFocusReason && reason != Qt::ActiveWindowFocusReason) {
+                left();
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    std::function<void()> entered;
+    std::function<void()> left;
+};
+
 // spanFormat returns the format of a highlighted span: expressions in the key
 // color, undefined references and syntax errors underlined (TPL-008,
 // TPL-009, TPL-014).
@@ -1222,6 +1265,13 @@ struct Views {
     QPushButton *deleteEnvironment = nullptr;
     QCheckBox *environmentProtected = nullptr;
     TemplateEdit *environmentBaseURL = nullptr;
+    // environmentBaseURLProblem states why the base URL is invalid
+    // (ENV-016, ENV-017).
+    QLabel *environmentBaseURLProblem = nullptr;
+    // baseURLEnvironment is the environment whose base URL field has the
+    // focus, so that leaving it completes the base URL of that environment
+    // even if another environment is selected meanwhile (ENV-015).
+    QString baseURLEnvironment;
     QTableWidget *environmentValues = nullptr;
     QTableWidget *environmentHeaders = nullptr;
     // apiSecrets holds the declared secrets, secretStates whether they have
@@ -2052,6 +2102,23 @@ QWidget *createBodyEditor() {
     return container;
 }
 
+// composedURLToolTip explains the field showing the URL the request is sent
+// to.
+QString composedURLToolTip() {
+    return QCoreApplication::translate("RequestEditor", "The URL the request is sent to: the base URL of the active environment and the path");
+}
+
+// showComposedURL shows the URL the request is sent to, marked while it is
+// not an absolute http or https URL (HTTP-025).
+void showComposedURL(const QString &address, bool incomplete) {
+    views.composedURL->setText(address);
+    views.composedURL->setCursorPosition(0);
+    markField(views.composedURL, incomplete);
+    views.composedURL->setToolTip(incomplete ? composedURLToolTip() + QStringLiteral("\n\n") +
+                                                   QCoreApplication::translate("RequestEditor", "The URL is incomplete: the base URL of the environment is missing or invalid.")
+                                             : composedURLToolTip());
+}
+
 QWidget *createRequestEditor() {
     auto *editor = new QWidget();
     auto *layout = new QVBoxLayout(editor);
@@ -2065,7 +2132,7 @@ QWidget *createRequestEditor() {
     views.method->addItems({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"});
     views.composedURL = new QLineEdit();
     views.composedURL->setReadOnly(true);
-    views.composedURL->setToolTip(QCoreApplication::translate("RequestEditor", "The URL the request is sent to: the base URL of the active environment and the path"));
+    views.composedURL->setToolTip(composedURLToolTip());
     views.composedURL->setPlaceholderText(QCoreApplication::translate("RequestEditor", "Base URL of the environment and path"));
     views.url = new TemplateEdit(true);
     views.url->setPlaceholderText(QCoreApplication::translate("RequestEditor", "/resource below the base URL, or a complete URL"));
@@ -2208,6 +2275,18 @@ public:
     }
 };
 
+// showBaseURLProblem marks the base URL field and states problem, or removes
+// the mark if problem is empty (ENV-016, ENV-017).
+void showBaseURLProblem(const QString &problem) {
+    QPalette palette;
+    palette.setColor(QPalette::WindowText, errorColor());
+    views.environmentBaseURLProblem->setPalette(palette);
+    views.environmentBaseURLProblem->setText(problem);
+    views.environmentBaseURLProblem->setToolTip(problem);
+    views.environmentBaseURLProblem->setHidden(problem.isEmpty());
+    markField(views.environmentBaseURL, !problem.isEmpty());
+}
+
 // loadEnvironment shows the environment in row of the environment list.
 void loadEnvironment(int row) {
     views.loadingAPI = true;
@@ -2218,6 +2297,7 @@ void loadEnvironment(int row) {
     views.environmentProtected->setEnabled(!base && !environment.isEmpty());
     views.environmentBaseURL->setText(environment[QStringLiteral("base_url")].toString());
     views.environmentBaseURL->setEnabled(!environment.isEmpty());
+    showBaseURLProblem(environment[QStringLiteral("base_url_problem")].toString());
     // The base environment can be renamed but not deleted (ENV-013, ENV-014).
     views.renameEnvironment->setEnabled(!environment.isEmpty());
     views.deleteEnvironment->setEnabled(!base && !environment.isEmpty());
@@ -2321,6 +2401,26 @@ QWidget *createAPIEditor() {
     views.environmentBaseURL = new TemplateEdit(true);
     views.environmentBaseURL->setPlaceholderText(QCoreApplication::translate("APIEditor", "https://api.example.org"));
     form->addWidget(views.environmentBaseURL);
+    views.environmentBaseURLProblem = new QLabel();
+    // A single line that may be narrower than its text keeps the layout of
+    // the API editor; a wrapping label would shrink the environment list.
+    views.environmentBaseURLProblem->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    views.environmentBaseURLProblem->hide();
+    form->addWidget(views.environmentBaseURLProblem);
+    // Leaving the base URL field or confirming it with Enter lets Go complete
+    // it (ENV-015).
+    views.environmentBaseURL->returnPressed = [] {
+        if (!views.apiEnvironmentID.isEmpty()) {
+            sendCommand({{"command", "leave_base_url"}, {"id", views.apiEnvironmentID}});
+        }
+    };
+    new FocusOutFilter(
+        views.environmentBaseURL, [] { views.baseURLEnvironment = views.apiEnvironmentID; },
+        [] {
+            if (!views.baseURLEnvironment.isEmpty()) {
+                sendCommand({{"command", "leave_base_url"}, {"id", views.baseURLEnvironment}});
+            }
+        });
     form->addWidget(new QLabel(QCoreApplication::translate("APIEditor", "Values of the variables:")));
     views.environmentValues = new QTableWidget(0, 3);
     views.environmentValues->setHorizontalHeaderLabels({
@@ -3614,6 +3714,42 @@ int bridge_sending_overlay(char *text, size_t size, int *waiting, int *counting)
     return views.sendingOverlay->isVisible() && views.sendingOverlay->geometry() == views.sendingOverlay->parentWidget()->rect();
 }
 
+void bridge_leave_base_url(int reason) {
+    QFocusEvent entered(QEvent::FocusIn, Qt::OtherFocusReason);
+    QCoreApplication::sendEvent(views.environmentBaseURL, &entered);
+    const Qt::FocusReason reasons[] = {Qt::TabFocusReason, Qt::PopupFocusReason, Qt::ActiveWindowFocusReason};
+    QFocusEvent left(QEvent::FocusOut, reasons[reason]);
+    QCoreApplication::sendEvent(views.environmentBaseURL, &left);
+}
+
+void bridge_confirm_base_url(void) {
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+    QCoreApplication::sendEvent(views.environmentBaseURL, &press);
+}
+
+int bridge_base_url_field(char *text, size_t size, char *problem, size_t problem_size) {
+    const auto copy = [](const QString &value, char *target, size_t capacity) {
+        const QByteArray data = value.toUtf8();
+        const size_t length = qMin(capacity - 1, static_cast<size_t>(data.size()));
+        std::memcpy(target, data.constData(), length);
+        target[length] = '\0';
+    };
+    copy(views.environmentBaseURL->text(), text, size);
+    copy(views.environmentBaseURLProblem->isHidden() ? QString() : views.environmentBaseURLProblem->text(), problem, problem_size);
+    return fieldMarked(views.environmentBaseURL);
+}
+
+int bridge_environment_list_height(void) {
+    QCoreApplication::processEvents();
+    views.environmentList->window()->layout()->activate();
+    QCoreApplication::processEvents();
+    return views.environmentList->height();
+}
+
+int bridge_composed_url_marked(void) {
+    return fieldMarked(views.composedURL) && views.composedURL->toolTip() != composedURLToolTip();
+}
+
 void bridge_sending_overlay_expire(void) {
     views.sendingOverlay->expire();
 }
@@ -3734,8 +3870,7 @@ void bridge_show_request(const char *data, size_t length) {
     views.editor->setEnabled(views.requestLoaded);
     views.method->setEditText(request[QStringLiteral("method")].toString());
     views.url->setText(request[QStringLiteral("url")].toString());
-    views.composedURL->setText(request[QStringLiteral("composed_url")].toString());
-    views.composedURL->setCursorPosition(0);
+    showComposedURL(request[QStringLiteral("composed_url")].toString(), request[QStringLiteral("composed_incomplete")].toBool());
     setEditorRows(views.query, request[QStringLiteral("query")].toArray());
     setEditorRows(views.headers, request[QStringLiteral("headers")].toArray());
     setInheritedRows(views.requestInherited, request[QStringLiteral("inherited")].toArray());
@@ -3758,9 +3893,8 @@ void bridge_show_request(const char *data, size_t length) {
     updateActions();
 }
 
-void bridge_set_composed_url(const char *address, size_t length) {
-    views.composedURL->setText(QString::fromUtf8(address, static_cast<qsizetype>(length)));
-    views.composedURL->setCursorPosition(0);
+void bridge_set_composed_url(const char *address, size_t length, int complete) {
+    showComposedURL(QString::fromUtf8(address, static_cast<qsizetype>(length)), complete == 0);
 }
 
 void bridge_show_api(const char *data, size_t length) {
@@ -3879,6 +4013,30 @@ void bridge_set_environment_modified(const char *id, size_t length, int modified
             }
         }
     }
+}
+
+void bridge_set_environment_base_url(const char *id, size_t id_length, const char *base_url, size_t base_url_length,
+                                     const char *problem, size_t problem_length) {
+    const QString environmentID = QString::fromUtf8(id, static_cast<qsizetype>(id_length));
+    const QString baseURL = QString::fromUtf8(base_url, static_cast<qsizetype>(base_url_length));
+    const QString text = QString::fromUtf8(problem, static_cast<qsizetype>(problem_length));
+    for (qsizetype idx = 0; idx < views.apiEnvironments.size(); ++idx) {
+        QJsonObject environment = views.apiEnvironments.at(idx).toObject();
+        if (environment[QStringLiteral("id")].toString() == environmentID) {
+            environment[QStringLiteral("base_url")] = baseURL;
+            environment[QStringLiteral("base_url_problem")] = text;
+            views.apiEnvironments[idx] = environment;
+        }
+    }
+    if (environmentID != views.apiEnvironmentID) {
+        return;
+    }
+    if (views.environmentBaseURL->text() != baseURL) {
+        views.loadingAPI = true;
+        views.environmentBaseURL->setText(baseURL);
+        views.loadingAPI = false;
+    }
+    showBaseURLProblem(text);
 }
 
 void bridge_show_message(const char *text, size_t length) {

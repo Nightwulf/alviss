@@ -790,8 +790,8 @@ func TestWrappers(t *testing.T) {
 			showMainWindow()
 			SetWorkspace(`{"workspace":"","nodes":[]}`)
 			ShowRequest(`{"id":"r","name":"request","method":"GET","url":"/","body":{"type":"none"}}`)
-			SetComposedURL("https://example.org/")
-			SetComposedURL("")
+			SetComposedURL("https://example.org/", true)
+			SetComposedURL("", false)
 			ShowAPI(`{"id":"a","name":"API","variables":[],"secrets":[],"environments":[]}`)
 			ShowGroup(`{"id":"g","name":"group"}`)
 			SetEnvironments(`{"api":"","active":"","environments":[]}`)
@@ -914,4 +914,107 @@ func icon(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+func TestBaseURLField(t *testing.T) {
+	var commands []string
+	runOnUIThread(func() {
+		handlers.Command = func(command string) { commands = append(commands, command) }
+	})
+	t.Cleanup(func() { runOnUIThread(func() { handlers.Command = nil }) })
+	const problem = "The base URL must start with http:// or https://."
+	field := func() baseURLField {
+		var state baseURLField
+		runOnUIThread(func() { state = baseURLFieldState() })
+		return state
+	}
+	runOnUIThread(func() {
+		showMainWindow()
+		ShowAPI(`{"id":"a","name":"API","variables":[],"secrets":[],"environments":[` +
+			`{"id":"e1","name":"staging","label":"staging","base_url":"staging.example.org","base_url_problem":"` + problem + `","values":[],"headers":[]},` +
+			`{"id":"e2","name":"live","label":"live","base_url":"https://live.example.org","values":[],"headers":[]}]}`)
+	})
+
+	t.Run("ENV-017/a stored invalid base URL is shown unchanged and marked", func(t *testing.T) {
+		if state := field(); state != (baseURLField{Text: "staging.example.org", Problem: problem, Marked: true}) {
+			t.Errorf("field = %+v", state)
+		}
+	})
+
+	t.Run("ENV-015/leaving the field asks Go to complete it; a completion popup or another window does not leave it", func(t *testing.T) {
+		commands = nil
+		runOnUIThread(func() {
+			leaveBaseURL(1)
+			leaveBaseURL(2)
+		})
+		if len(commands) != 0 {
+			t.Errorf("commands = %v", commands)
+		}
+		runOnUIThread(func() { leaveBaseURL(0) })
+		if len(commands) != 1 || commands[0] != `{"command":"leave_base_url","id":"e1"}` {
+			t.Errorf("commands = %v", commands)
+		}
+	})
+
+	t.Run("ENV-015/confirming the field with Enter asks Go to complete it", func(t *testing.T) {
+		commands = nil
+		runOnUIThread(func() { confirmBaseURL() })
+		if len(commands) != 1 || commands[0] != `{"command":"leave_base_url","id":"e1"}` {
+			t.Errorf("commands = %v", commands)
+		}
+	})
+
+	t.Run("ENV-016/showing a problem keeps the height of the environment list", func(t *testing.T) {
+		var before, after int
+		runOnUIThread(func() {
+			SetEnvironmentBaseURL("e1", "https://staging.example.org", "")
+			before = environmentListHeight()
+			SetEnvironmentBaseURL("e1", "foo", "The base URL needs a host such as api.example.org, localhost or an IP address.")
+			after = environmentListHeight()
+		})
+		if after != before {
+			t.Errorf("height of the environment list = %d, before %d", after, before)
+		}
+	})
+
+	t.Run("ENV-015/ENV-016/the completed base URL is shown without sending an edit, and its mark follows the problem", func(t *testing.T) {
+		commands = nil
+		runOnUIThread(func() { SetEnvironmentBaseURL("e1", "https://staging.example.org", "") })
+		if state := field(); state != (baseURLField{Text: "https://staging.example.org"}) {
+			t.Errorf("field = %+v", state)
+		}
+		runOnUIThread(func() { SetEnvironmentBaseURL("e1", "https://staging.example.org", problem) })
+		if state := field(); state != (baseURLField{Text: "https://staging.example.org", Problem: problem, Marked: true}) {
+			t.Errorf("field = %+v", state)
+		}
+		runOnUIThread(func() { SetEnvironmentBaseURL("e2", "ftp://live", problem) })
+		if state := field(); state.Text != "https://staging.example.org" {
+			t.Errorf("another environment changed the field: %+v", state)
+		}
+		if len(commands) != 0 {
+			t.Errorf("commands = %v", commands)
+		}
+	})
+
+	t.Run("HTTP-025/an incomplete composed URL is marked", func(t *testing.T) {
+		marked := func() bool {
+			var result bool
+			runOnUIThread(func() { result = composedURLMarked() })
+			return result
+		}
+		runOnUIThread(func() {
+			ShowRequest(`{"id":"r","name":"request","method":"GET","url":"/x","composed_url":"/x","composed_incomplete":true,"body":{"type":"none"}}`)
+		})
+		if !marked() {
+			t.Error("the composed URL of the request is not marked")
+		}
+		runOnUIThread(func() { SetComposedURL("https://example.org/x", true) })
+		if marked() {
+			t.Error("a complete URL is marked")
+		}
+		runOnUIThread(func() { SetComposedURL("/x", false) })
+		if !marked() {
+			t.Error("an incomplete URL is not marked")
+		}
+	})
 }

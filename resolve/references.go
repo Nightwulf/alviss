@@ -235,10 +235,11 @@ func (refs *References) Label(expression *template.Expression) string {
 }
 
 func (refs *References) noValue(label string) error {
+	base := EnvironmentLabel(refs.API, refs.API.BaseEnvironment)
 	if len(refs.environments()) == 1 {
-		return errors.New(i18n.Tr("%1 has no value in the base environment.", label))
+		return errors.New(i18n.Tr("%1 has no value in %2.", label, base))
 	}
-	return errors.New(i18n.Tr("%1 has no value in %2 or in the base environment.", label, EnvironmentLabel(refs.API, refs.Environment)))
+	return errors.New(i18n.Tr("%1 has no value in %2 or in %3.", label, EnvironmentLabel(refs.API, refs.Environment), base))
 }
 
 // environments returns the active environment followed by the base
@@ -355,9 +356,13 @@ func requestNamed(api *model.API, name string) *model.Request {
 	return found
 }
 
-// EnvironmentLabel names environment for the user.
+// EnvironmentLabel names environment for the user. A renamed base
+// environment is named with its name (ENV-013).
 func EnvironmentLabel(api *model.API, environment *model.Environment) string {
 	if environment == nil || environment == api.BaseEnvironment {
+		if api.BaseEnvironment != nil && api.BaseEnvironment.Name != "" {
+			return i18n.Tr("the base environment %1", api.BaseEnvironment.Name)
+		}
 		return i18n.Tr("the base environment")
 	}
 	return i18n.Tr("the environment %1", environment.Name)

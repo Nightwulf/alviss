@@ -272,3 +272,25 @@ func expression(t *testing.T, text string) *template.Expression {
 	}
 	return parsed.Expressions()[0]
 }
+
+func TestRenamedBaseEnvironmentLabel(t *testing.T) {
+	t.Run("ENV-013/messages name a renamed base environment by its name", func(t *testing.T) {
+		fixture := newSendFixture(t)
+		staging := fixture.environment(t, "staging")
+		if err := fixture.workspace.RenameEnvironment(fixture.api.BaseEnvironment.ID, "Defaults"); err != nil {
+			t.Fatal(err)
+		}
+		if got := EnvironmentLabel(fixture.api, nil); got != "the base environment Defaults" {
+			t.Errorf("EnvironmentLabel() = %q", got)
+		}
+		fixture.workspace.AddVariable(fixture.api.ID, "host")
+		for environment, want := range map[*model.Environment]string{
+			nil:     "{{env.host}} has no value in the base environment Defaults.",
+			staging: "{{env.host}} has no value in the environment staging or in the base environment Defaults.",
+		} {
+			if _, err := fixture.refs(environment).Value(expression(t, "{{env.host}}")); err == nil || err.Error() != want {
+				t.Errorf("error = %v, want %q", err, want)
+			}
+		}
+	})
+}

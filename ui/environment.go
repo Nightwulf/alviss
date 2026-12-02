@@ -48,15 +48,17 @@ type declarationView struct {
 }
 
 type environmentView struct {
-	ID        string      `json:"id"`
-	Name      string      `json:"name,omitempty"`
-	Label     string      `json:"label"`
-	Base      bool        `json:"base,omitempty"`
-	Modified  bool        `json:"modified,omitempty"`
-	Protected bool        `json:"protected,omitempty"`
-	BaseURL   string      `json:"base_url,omitempty"`
-	Values    []valueRow  `json:"values"`
-	Headers   []editorRow `json:"headers"`
+	ID        string `json:"id"`
+	Name      string `json:"name,omitempty"`
+	Label     string `json:"label"`
+	Base      bool   `json:"base,omitempty"`
+	Modified  bool   `json:"modified,omitempty"`
+	Protected bool   `json:"protected,omitempty"`
+	BaseURL   string `json:"base_url,omitempty"`
+	// BaseURLProblem states why BaseURL is invalid (ENV-016, ENV-017).
+	BaseURLProblem string      `json:"base_url_problem,omitempty"`
+	Values         []valueRow  `json:"values"`
+	Headers        []editorRow `json:"headers"`
 }
 
 // valueRow is the value of one declared variable in an environment. Set is
@@ -240,12 +242,40 @@ func (presenter *Presenter) editEnvironment(id model.ULID, encoded json.RawMessa
 		return
 	}
 	refs := resolve.NewReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets)
-	wasModified := environment.Values.Modified()
 	values := environment.Values.Working()
 	applyEnvironment(&values, state, api, environment == api.BaseEnvironment, refs)
+	presenter.setEnvironmentValues(environment, values)
+}
+
+// leaveBaseURL completes the base URL of the environment id when the user
+// leaves its field and shows the result with its problem, if any (ENV-015,
+// ENV-016).
+func (presenter *Presenter) leaveBaseURL(id model.ULID) {
+	if presenter.workspace == nil {
+		return
+	}
+	environment, api := presenter.workspace.Environment(id)
+	if environment == nil {
+		return
+	}
+	refs := resolve.NewReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets)
+	values := environment.Values.Working()
+	shown := refs.Display(values.BaseURL)
+	completed := resolve.CompleteBaseURL(shown)
+	if completed != shown {
+		values.BaseURL = refs.Store(completed, values.BaseURL)
+		presenter.setEnvironmentValues(environment, values)
+	}
+	presenter.screen.SetEnvironmentBaseURL(string(id), completed, resolve.BaseURLProblem(completed))
+}
+
+// setEnvironmentValues stores values as working values of environment and
+// shows a change of its modified state (WS-005).
+func (presenter *Presenter) setEnvironmentValues(environment *model.Environment, values model.EnvironmentValues) {
+	wasModified := environment.Values.Modified()
 	environment.Values.SetWorking(values)
 	if environment.Values.Modified() != wasModified {
-		presenter.screen.SetEnvironmentModified(string(id), environment.Values.Modified())
+		presenter.screen.SetEnvironmentModified(string(environment.ID), environment.Values.Modified())
 		presenter.showTitle()
 		presenter.showWorkspace()
 	}
@@ -315,8 +345,10 @@ func apiView(api *model.API, refs *resolve.References) apiEditorView {
 			Modified:  environment.Values.Modified(),
 			Protected: values.Protected,
 			BaseURL:   refs.Display(values.BaseURL),
-			Values:    []valueRow{},
-			Headers:   toRows(values.Headers, refs),
+			// A stored invalid base URL is marked, not changed (ENV-017).
+			BaseURLProblem: resolve.BaseURLProblem(refs.Display(values.BaseURL)),
+			Values:         []valueRow{},
+			Headers:        toRows(values.Headers, refs),
 		}
 		for _, declaration := range api.Variables {
 			row := valueRow{Variable: string(declaration.ID), Name: declaration.Name}

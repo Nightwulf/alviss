@@ -22,6 +22,7 @@ Terms used in `SPECS.md` and the documents under `docs/`.
 - **Base environment** – The environment of an API whose values apply wherever the active environment supplies none. It can be renamed but not deleted.
 - **Active environment** – The environment currently used for all requests of an API.
 - **Protected environment** – An environment that requires confirmation before requests with methods other than GET, HEAD or OPTIONS are sent.
+- **Local host** – A host that normally serves without TLS: `localhost` and names ending in `.localhost`, `.local`, `.lan` or `.home.arpa`; IPv4 loopback and private addresses (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`); IPv6 loopback, unique local and link-local addresses (`::1`, `fc00::/7`, `fe80::/10`). Other addresses, including global IPv6 addresses, are not local hosts.
 - **Variable** – A named, non-confidential value. Declared once per API, valued per environment.
 - **Secret** – A named credential. Declared once per API, valued per environment. Its values are kept only in the secret store.
 - **Secret store** – The operating system keyring (Secret Service on Linux, Keychain on macOS) or the vault.
