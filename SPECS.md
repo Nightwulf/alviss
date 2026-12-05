@@ -239,6 +239,8 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **RSP-026** Where a fold region begins in the displayed beginning of a body and ends beyond it, the client shall treat the end of the displayed text as the end of the fold region.
 - **RSP-027** While the cursor of the response view is placed in a JSON body, the client shall display the JSONPath of the innermost value at the cursor in the form defined in Appendix D.
 - **RSP-028** When the user invokes *create extraction* in the context menu of the response view on a JSON body, the client shall create an extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference to it to the clipboard.
+- **RSP-029** When a send operation fails, the client shall display the error message in the response column in at most two lines within the column width, shortened with "…" at the end if it is longer.
+- **RSP-030** When the user clicks a displayed error message, the client shall show the complete message in a popup from which it can be selected and copied.
 
 ### 2.11 SRCH – Search
 
@@ -309,6 +311,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **PLAT-013** Where the splash screen is disabled in the preferences, the client shall start without it.
 - **PLAT-014** When the user invokes *About Alviss*, the client shall display the Alviss image, the name, the version, the license GPL-3.0-only and a link to the repository.
 - **PLAT-015** The client shall report as its version the output of `git describe --tags` for the commit it was built from.
+- **PLAT-016** The client shall change the widths of the columns of the main window only when the user moves a splitter or resizes the window, and never because of the length of displayed content.
 
 ---
 

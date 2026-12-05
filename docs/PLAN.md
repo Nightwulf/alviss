@@ -772,6 +772,18 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
   - Without debug logging, no request or response content appears in logs.
   - Starting the client and working without sending requests produces no network traffic.
 
+### T-65 Error messages resize the window layout
+
+- **Milestone:** M8 – HTTP completeness & persistence
+- **Labels:** `area/rsp`, `area/plat`, `type/feature`
+- **Requirements:** PLAT-016, RSP-029, RSP-030
+- **Depends on:** T-16
+- **Description:** If an error occurs, the Alviss window parts resize according to the length of the error message. The expected behaviour is to keep the window layout and display the error message in two lines or shortened with "…" at the end. A click on the message opens a popup with the complete message, which can be selected and copied. No other displayed content, such as long URLs or request names, may change the column widths either.
+- **Acceptance criteria:**
+  - A failed request with a very long error message leaves the column widths unchanged; the message takes at most two lines and ends with "…" if it is longer.
+  - A click on the message shows the complete text in a popup; it can be copied.
+  - Manual verification: send a request to a port without server, see the shortened message, open and copy the complete message, and compare the column widths before and after.
+
 ---
 
 ## M9 – Import & export
