@@ -27,7 +27,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **WS-001** The client shall store a *workspace* in exactly one *workspace file*.
 - **WS-002** The client shall encode the workspace file as UTF-8 JSON conforming to Appendix A.
 - **WS-003** The client shall serialize the workspace deterministically, such that identical workspace content produces a byte-identical file.
-- **WS-004** When the user makes a *structural change* to an API, group, request or environment, the client shall save the workspace.
+- **WS-004** *(withdrawn, replaced by WS-024)* When the user makes a *structural change* to an API, group, request or environment, the client shall save the workspace.
 - **WS-005** When the user modifies a value of an element, the client shall mark the element as *modified* without saving it.
 - **WS-006** The client shall visibly mark every modified element in the *workspace tree* and in its editor.
 - **WS-007** When the user invokes the save command, the client shall save all modified elements.
@@ -47,12 +47,13 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **WS-021** If the workspace file does not conform to Appendix A, then the client shall refuse to open it and report the location and cause of the first error.
 - **WS-022** When the client starts, the client shall reopen the workspace that was open when the client was last closed.
 - **WS-023** If the workspace to reopen cannot be opened, then the client shall start without workspace and inform the user.
+- **WS-024** When the user makes a *structural change* to an API, *chain*, request or environment, the client shall save the workspace.
 
 ### 2.2 ORG – Organization
 
 - **ORG-001** *(withdrawn, replaced by ORG-013)* The client shall organize a workspace into *APIs*. An API contains *groups* and *requests*, and a group in turn contains groups and requests.
 - **ORG-002** *(withdrawn, replaced by ORG-013)* The client shall support nesting groups to arbitrary depth.
-- **ORG-003** The client shall assign every API, group, request, *environment*, *variable*, *secret* and *extraction* an *identifier* that is unique within the workspace.
+- **ORG-003** *(withdrawn, replaced by ORG-017)* The client shall assign every API, group, request, *environment*, *variable*, *secret* and *extraction* an *identifier* that is unique within the workspace.
 - **ORG-004** The client shall keep an element's identifier unchanged when the element is renamed or moved.
 - **ORG-005** The client shall store references between elements by identifier and display them by name.
 - **ORG-006** The client shall require API names to be unique within the workspace and request names to be unique within their API.
@@ -63,7 +64,10 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **ORG-011** When the user deletes an element that other elements reference, the client shall list the referencing elements and require confirmation.
 - **ORG-012** The client shall declare variables and secrets per API and require their names to be unique within the API.
 - **ORG-013** The client shall organize a workspace into APIs. An API contains requests and *chains*, and a chain contains requests. Chains are not nested.
-- **ORG-014** The client shall display no groups; it shall store a chain as a group of the workspace file format (Appendix A.6).
+- **ORG-014** *(withdrawn, replaced by ORG-015 and ORG-016)* The client shall display no groups; it shall store a chain as a group of the workspace file format (Appendix A.6).
+- **ORG-015** The client shall store a chain as an element of its own kind in the workspace file (Appendix A.6). The workspace file contains no groups.
+- **ORG-016** When the client migrates a workspace of schema version 1, the client shall dissolve every *group*, including nested groups, place its requests in tree order at the position of the group directly in the API, and transfer to each request the authentication, headers and suppressed headers it inherited from the dissolved groups, such that the requests are sent unchanged (Appendix A.10).
+- **ORG-017** The client shall assign every API, chain, request, *action*, *environment*, *variable*, *secret* and *extraction* an *identifier* that is unique within the workspace.
 
 ### 2.3 ENV – Environments
 
@@ -78,19 +82,20 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **ENV-009** Where an environment is marked as *protected*, the client shall require confirmation before sending a request with a method other than GET, HEAD or OPTIONS.
 - **ENV-010** The client shall let each environment define headers.
 - **ENV-011** The client shall apply the headers of the base environment and of the active environment to all requests of the API, with headers of the active environment taking precedence over headers of the same name of the base environment.
-- **ENV-012** The client shall treat environment headers as inherited from outside the API, such that headers of the same name defined on API, group or request level take precedence and a request or group can suppress them according to HTTP-023.
+- **ENV-012** *(withdrawn, replaced by ENV-018)* The client shall treat environment headers as inherited from outside the API, such that headers of the same name defined on API, group or request level take precedence and a request or group can suppress them according to HTTP-023.
 - **ENV-013** The client shall give the base environment a name, by default "Base environment", and let the user rename it like any other environment.
 - **ENV-014** The client shall prevent deleting the base environment.
 - **ENV-015** When the user leaves the base URL field of an environment and its value is not empty, starts with no scheme and does not start with a template expression, the client shall prefix the value with `http://` if its host is a *local host* and with `https://` otherwise, and show the completed value in the field.
 - **ENV-016** If the base URL of an environment starts with a scheme other than `http` or `https`, then the client shall mark the field and state that the base URL must start with `http://` or `https://`.
 - **ENV-017** When the client displays an environment whose stored base URL violates ENV-015 or ENV-016, the client shall mark the field without changing the stored value.
+- **ENV-018** The client shall treat environment headers as inherited from outside the API, such that headers of the same name defined on API, chain or request level take precedence and a request or chain can suppress them according to HTTP-028.
 
 ### 2.4 AUTH – Authentication
 
 - **AUTH-001** The client shall support the authentication types *none*, *Basic*, *Bearer token*, *API key* and *OAuth 2.0 Client Credentials*.
-- **AUTH-002** The client shall allow an authentication configuration on API, group and request level.
+- **AUTH-002** *(withdrawn, replaced by AUTH-024)* The client shall allow an authentication configuration on API, group and request level.
 - **AUTH-003** The client shall apply to a request the authentication configuration of the request itself or, if it defines none, of its nearest ancestor that defines one.
-- **AUTH-004** Where a request or group is set to *no authentication*, the client shall not apply any inherited authentication to it.
+- **AUTH-004** *(withdrawn, replaced by AUTH-025)* Where a request or group is set to *no authentication*, the client shall not apply any inherited authentication to it.
 - **AUTH-005** The client shall resolve the credential values of an authentication configuration through templates, so that each environment can supply its own credentials.
 - **AUTH-006** Where API key authentication is configured, the client shall send the key as header or as query parameter, as configured.
 - **AUTH-007** Where OAuth 2.0 Client Credentials is configured, the client shall obtain an access token from the configured token endpoint using client ID, client secret, scope and additional parameters.
@@ -102,9 +107,16 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **AUTH-013** When the user discards a cached token, the client shall obtain a new token for the next request.
 - **AUTH-014** The client shall display which authentication configuration applies to a request and from which level it is inherited.
 - **AUTH-015** The client shall additionally support the authentication type *chain*, which names a chain of the same API, a JSONPath into the response of the last request of that chain, by default `$.access_token`, and how the value is applied: as bearer token, as a named header or as a named query parameter.
-- **AUTH-016** When sending a request with chain authentication, the client shall use the value from the retained response of the last request of the chain if that response is still valid according to AUTH-018.
-- **AUTH-017** When sending a request with chain authentication and no valid response according to AUTH-016 exists, the client shall ask "Perform chain <name> to sync data first?", run the chain on confirmation and then send the request, and abort the send operation otherwise.
-- **AUTH-018** The client shall determine the validity of the response of the last request of a chain used for authentication from, in this order, a field `expires_in` in seconds counted from receipt; a field `expires_at`, `expiry_date`, `expires_on`, `expiresAt`, `expiryDate` or `expiresOn` as ISO 8601 timestamp or Unix time; the claim `exp` of the applied value if it is a JWT. If none is present, the response is valid until the end of the session.
+- **AUTH-016** *(withdrawn, replaced by AUTH-019)* When sending a request with chain authentication, the client shall use the value from the retained response of the last request of the chain if that response is still valid according to AUTH-018.
+- **AUTH-017** *(withdrawn, replaced by AUTH-020)* When sending a request with chain authentication and no valid response according to AUTH-016 exists, the client shall ask "Perform chain <name> to sync data first?", run the chain on confirmation and then send the request, and abort the send operation otherwise.
+- **AUTH-018** *(withdrawn, replaced by AUTH-021 to AUTH-023)* The client shall determine the validity of the response of the last request of a chain used for authentication from, in this order, a field `expires_in` in seconds counted from receipt; a field `expires_at`, `expiry_date`, `expires_on`, `expiresAt`, `expiryDate` or `expiresOn` as ISO 8601 timestamp or Unix time; the claim `exp` of the applied value if it is a JWT. If none is present, the response is valid until the end of the session.
+- **AUTH-019** When sending a request with chain authentication, the client shall use the value from the retained response of the last request of the chain if that response is valid according to AUTH-021.
+- **AUTH-020** When sending a request with chain authentication while no retained response of the last request of the chain exists or the retained response has expired according to AUTH-021, the client shall ask "Perform chain <name> to sync data first?", run the chain on confirmation and then send the request, and abort the send operation otherwise.
+- **AUTH-021** The client shall determine the expiry of the retained response of the last request of a chain used for authentication from, in this order, a field `expires_in` in seconds counted from receipt; a field `expires_at`, `expiry_date`, `expires_on`, `expiresAt`, `expiryDate` or `expiresOn` as ISO 8601 timestamp or Unix time; the claim `exp` of the applied value if it is a JWT. The response is valid until that expiry.
+- **AUTH-022** Where the expiry of the retained response cannot be determined according to AUTH-021, the client shall run the chain without asking before every sending of a request with chain authentication, and then send the request.
+- **AUTH-023** When the client has run the chain for the current send operation, the client shall apply the value from the response just received without checking its validity.
+- **AUTH-024** The client shall allow an authentication configuration on API, chain and request level.
+- **AUTH-025** Where a request or chain is set to *no authentication*, the client shall not apply any inherited authentication to it.
 
 ### 2.5 SEC – Secrets
 
@@ -179,7 +191,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **CHN-005** When the user invokes *run chain*, the client shall send the requests of the chain in order with the active environment of the API, applying the actions to each following request at send time without changing the stored request.
 - **CHN-006** When an action targets a JSONPath into a JSON body, the client shall replace the value at that path and keep the JSON type of the source value unless a value template is defined.
 - **CHN-007** If a request of a chain run fails, returns a status of 400 or higher, or an action cannot be applied, then the client shall stop the chain run, show the reason and offer to restart the run from that request.
-- **CHN-008** While *step mode* is enabled, the client shall pause a chain run after each request until the user continues.
+- **CHN-008** *(withdrawn)* While *step mode* is enabled, the client shall pause a chain run after each request until the user continues.
 - **CHN-009** While and after a chain run, the client shall list the requests of the chain with their state, status and duration, and show the response and the effective request of the request selected in that list.
 - **CHN-010** When a chain run sends a request, the client shall retain its response as for a request sent on its own (MET-007).
 - **CHN-011** The client shall let the user send every request of a chain on its own with its stored values, without applying actions.
@@ -209,11 +221,13 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **HTTP-019** The client shall decompress response bodies encoded with gzip or deflate.
 - **HTTP-020** The client shall send an Accept-Encoding header that lists only supported encodings, unless the request defines it explicitly.
 - **HTTP-021** The client shall send a User-Agent header of the form `Alviss/<version>`, unless the request defines it explicitly.
-- **HTTP-022** The client shall apply headers defined on API and group level to all contained requests, with headers of the same name defined closer to the request taking precedence.
-- **HTTP-023** Where a request or group suppresses an inherited header, the client shall not send it.
+- **HTTP-022** *(withdrawn, replaced by HTTP-027)* The client shall apply headers defined on API and group level to all contained requests, with headers of the same name defined closer to the request taking precedence.
+- **HTTP-023** *(withdrawn, replaced by HTTP-028)* Where a request or group suppresses an inherited header, the client shall not send it.
 - **HTTP-024** If the URL composed according to HTTP-002 is not an absolute `http` or `https` URL, then the client shall refuse to send the request and name the environment whose base URL is missing or invalid.
 - **HTTP-025** While the URL composed according to HTTP-002 is not an absolute `http` or `https` URL, the client shall mark the URL display as incomplete.
 - **HTTP-026** Where a request is marked *warn before execute*, the client shall require confirmation before every sending of that request, including sending within a chain run.
+- **HTTP-027** The client shall apply headers defined on API and chain level to all contained requests, with headers of the same name defined closer to the request taking precedence.
+- **HTTP-028** Where a request or chain suppresses an inherited header, the client shall not send it.
 
 ### 2.10 MET – Metrics
 
@@ -281,8 +295,8 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 
 ### 2.13 XCH – Export and import
 
-- **XCH-001** The client shall export the whole workspace, an API, a group or a request to a file conforming to Appendix A.
-- **XCH-002** When exporting a group or request, the client shall include the enclosing API with its declarations, environments and authentication configuration as well as all requests the exported elements transitively reference.
+- **XCH-001** *(withdrawn, replaced by XCH-032)* The client shall export the whole workspace, an API, a group or a request to a file conforming to Appendix A.
+- **XCH-002** *(withdrawn, replaced by XCH-033)* When exporting a group or request, the client shall include the enclosing API with its declarations, environments and authentication configuration as well as all requests the exported elements transitively reference.
 - **XCH-003** When the user imports a file, the client shall display a preview of the elements to be imported.
 - **XCH-004** If an imported element has the same identifier as an existing element, then the client shall let the user choose between replacing the existing element and importing a copy with new identifiers.
 - **XCH-005** If an imported API has the same name as an existing API, then the client shall require the user to rename one of them.
@@ -291,7 +305,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **XCH-008** When importing a foreign format, the client shall convert template expressions where an equivalent exists and report every element it could not convert.
 - **XCH-009** When importing a foreign format, the client shall let the user mark imported variables as secrets and store their values in the secret store.
 - **XCH-010** *(withdrawn, replaced by XCH-021 to XCH-025)* The client shall import Insomnia v4 JSON exports, mapping workspaces to APIs, folders to groups, and base and sub environments to base environment and environments.
-- **XCH-011** The client shall import Bruno collection exports in the OpenCollection YAML format, both as a single YAML file and as a ZIP archive, mapping collections to APIs, folders to groups, and environments to environments.
+- **XCH-011** *(withdrawn, replaced by XCH-034)* The client shall import Bruno collection exports in the OpenCollection YAML format, both as a single YAML file and as a ZIP archive, mapping collections to APIs, folders to groups, and environments to environments.
 - **XCH-012** If a Bruno ZIP archive contains a collection in the `.bru` format, then the client shall refuse the import and report that the format is not supported.
 - **XCH-013** The client shall create an API with its requests from an OpenAPI 3.0 or 3.1 document in JSON or YAML.
 - **XCH-014** When creating an API from an OpenAPI document, the client shall create one environment with the base URL for every entry of `servers`, replacing server variables with their default values.
@@ -312,6 +326,9 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **XCH-030** The client shall import Insomnia v4 JSON exports, mapping the Insomnia workspace to the workspace, every top-level folder to an API, and every request inside it, including requests in deeper folders, to a request directly in that API; requests outside any folder go to an additional API named after the Insomnia workspace.
 - **XCH-031** When creating an API from an OpenAPI document, the client shall create one request per operation directly in the API and ignore tags.
 - **XCH-028** When importing an Insomnia request whose URL contains a query, the client shall remove the query from the request path and add each of its parameters as an enabled query entry with percent-encoding decoded and template expressions converted, before the entries from the Insomnia parameter list; a parameter without value becomes an entry with an empty value.
+- **XCH-032** The client shall export the whole workspace, an API, a chain or a request to a file conforming to Appendix A.
+- **XCH-033** When exporting a chain or request, the client shall include the enclosing API with its declarations, environments and authentication configuration as well as all requests the exported elements transitively reference.
+- **XCH-034** The client shall import Bruno collection exports in the OpenCollection YAML format, both as a single YAML file and as a ZIP archive, mapping collections to APIs, every request, including requests in folders at any depth, to a request directly in its API, and environments to environments.
 
 ### 2.14 PRIV – Privacy
 
@@ -364,7 +381,7 @@ To satisfy WS-003, the client serializes as follows:
 
 | Key | Type | Description |
 |---|---|---|
-| `schema_version` | integer | Version of this format. Currently `1`. |
+| `schema_version` | integer | Version of this format. Currently `2`. Files of version `1` are migrated according to A.10. |
 | `id` | ULID | Workspace identifier. |
 | `name` | string | Workspace name. |
 | `apis` | array of API | The APIs of the workspace. |
@@ -377,12 +394,12 @@ To satisfy WS-003, the client serializes as follows:
 | `name` | string | Unique within the workspace. |
 | `settings` | Settings | Optional. |
 | `auth` | Auth | Optional, *inherit* has no effect at API level; absent means *none*. |
-| `headers` | array of Header | Optional. Inherited by all contained requests (HTTP-022). |
+| `headers` | array of Header | Optional. Inherited by all contained requests (HTTP-027). |
 | `variables` | array of Declaration | Variable declarations of this API. |
 | `secrets` | array of Declaration | Secret declarations of this API. |
 | `base_environment` | Environment | The base environment. Its `name` field is optional; if it is missing, the name is "Base environment" (ENV-013). |
 | `environments` | array of Environment | |
-| `items` | array of Group or Request | |
+| `items` | array of Chain or Request | |
 
 **Settings**
 
@@ -436,20 +453,18 @@ To satisfy WS-003, the client serializes as follows:
 | `key_file` | string | Path relative to the workspace file directory. |
 | `key_password_secret` | reference `name@id` | Optional. The declared secret holding the key password. |
 
-### A.6 Group
+### A.6 Chain
 
 | Key | Type | Description |
 |---|---|---|
-| `kind` | `"group"` | |
+| `kind` | `"chain"` | |
 | `id` | ULID | |
-| `name` | string | |
+| `name` | string | Unique among the chains of the API. |
 | `auth` | Auth | Optional, *inherit*. |
 | `headers` | array of Header | Optional. |
-| `suppress_headers` | array of string | Optional. Names of inherited headers not to send (HTTP-023). |
-| `items` | array of Group or Request | |
+| `suppress_headers` | array of string | Optional. Names of inherited headers not to send (HTTP-028). |
+| `items` | array of Request | The requests of the chain in execution order (CHN-002). |
 | `actions` | array of Action | Optional. The actions of the chain (CHN-003). |
-
-A group is displayed and handled as a chain (ORG-014). Within a chain, `items` contains requests only.
 
 **Action**
 
@@ -546,7 +561,7 @@ A group is displayed and handled as a chain (ORG-014). Within a chain, `items` c
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AB",
   "name": "Example workspace",
   "apis": [
@@ -582,7 +597,7 @@ A group is displayed and handled as a chain (ORG-014). Within a chain, `items` c
       ],
       "items": [
         {
-          "kind": "group",
+          "kind": "chain",
           "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AH",
           "name": "Authentication",
           "items": [
@@ -621,6 +636,28 @@ A group is displayed and handled as a chain (ORG-014). Within a chain, `items` c
   ]
 }
 ```
+
+### A.10 Migration from schema version 1
+
+Schema version 1 has no chains. Instead, `items` of an API may contain groups, which in turn contain groups and requests:
+
+| Key | Type | Description |
+|---|---|---|
+| `kind` | `"group"` | |
+| `id` | ULID | |
+| `name` | string | |
+| `auth` | Auth | Optional, *inherit*. |
+| `headers` | array of Header | Optional. |
+| `suppress_headers` | array of string | Optional. |
+| `items` | array of Group or Request | |
+
+The migration to version 2 (ORG-016) replaces every group of an API by its requests, taken in tree order, at the position of the group, so that the API contains requests only. Each moved request receives what it inherited from its former groups:
+
+- If the request inherits its authentication, it receives the authentication of its nearest former group that defines one; if no former group defines one, it keeps inheriting from the API.
+- It receives every header of its former groups that reached it, with headers of inner groups replacing those of outer groups, unless the request defines a header of the same name itself.
+- Its `suppress_headers` receive the suppressed names of its former groups that apply to headers it still inherits from the API or the environment.
+
+Identifiers of requests are kept; identifiers of groups disappear.
 
 ---
 
