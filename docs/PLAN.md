@@ -60,14 +60,14 @@ These apply to every ticket in addition to its own criteria:
 | M4 – Environments & templates | Environments, variables and templates work. |
 | M5 – Secrets & authentication | Secrets are stored safely, all authentication types work. |
 | M5.5 – Foldable response view | After this milestone you can read every JSON or XML response pretty-printed in a single response view and fold it: a left click on a fold marker collapses or expands one fold region, a right click collapses or expands all fold regions of the same level. Bodies above 10 MiB show their beginning, and *view all* shows them completely. The cursor position shows its JSONPath. |
-| M6 – Extractions & chains | After this milestone you can build chains of requests in an API, in which values from each response fill the next request, run them as a whole or step by step, use a chain as authentication of other requests, mark requests as *warn before execute*, and define extractions. Imports put all requests directly into their API. |
+| M6 – Extractions & chaining | Closed; extractions and chains moved to M8. |
 | M7 – Response view & search | Configurable size limit, binary bodies, JSONPath evaluator, search. |
 | M7.5 – Ready for daily work | After this milestone you can install Alviss as a Debian or Arch package, see the last response of every request when you select it, also after a restart, import your collections from Insomnia, Bruno and OpenAPI, and see the splash screen and the About dialog. |
 | M7.6 – Insomnia workspaces | After this milestone you can import a complete Insomnia workspace with its top-level folders as APIs, with base URLs separated from request paths, also when no workspace is open; OpenAPI documents can be imported without an open workspace as well. |
 | M7.7 – Refinements from team testing | After this milestone imported Insomnia requests show their query parameters on the Query tab instead of in the path, and a running request shows a counter of the elapsed seconds over the response. |
 | M7.8 – Refinements from daily work | After this milestone you can rename the base environment of every API; it stays the fallback and cannot be deleted. |
 | M7.9 – Refinements from daily work | After this milestone a base URL entered without scheme is completed with `http://` or `https://` depending on the host, and requests without valid base URL are refused with a clear message instead of being sent to a bare path. |
-| M8 – HTTP completeness & persistence | TLS options, proxy, redirects, cookies, logging. |
+| M8 – HTTP completeness & persistence | After this milestone you can build chains of requests in an API, in which values from each response fill the next request, run them as a whole or step by step, use a chain as authentication of other requests, mark requests as *warn before execute* and define extractions; imports put all requests directly into their API. Also TLS options, proxy, redirects, cookies, logging, and a stable layout on long error messages. |
 | M9 – Import & export | Export and import of Alviss files. |
 | M10 – Platform integration & packaging | Native look, packages for Linux and macOS. |
 
@@ -507,66 +507,9 @@ Order of work: T-12, T-13, T-14, T-16, T-17, T-52, T-18.
 
 ---
 
-## M6 – Extractions & chains
+## M6 – Extractions & chaining
 
-### T-33 Extraction definitions
-
-- **Milestone:** M6 – Extractions & chains
-- **Labels:** `area/ext`, `type/feature`
-- **Requirements:** EXT-001, EXT-002, EXT-003, EXT-004, EXT-005, EXT-006, EXT-007, EXT-008
-- **Depends on:** T-18, T-32
-- **Description:** Implement extractions per request with the sources body, header and status, the sensitive marking and lifetimes, and an editor for them.
-- **Acceptance criteria:**
-  - A lifetime taken from a response field is honored.
-  - Sensitive values are masked wherever they are displayed.
-
-### T-38 Create extraction from the response view
-
-- **Milestone:** M6 – Extractions & chains
-- **Labels:** `area/rsp`, `type/feature`
-- **Requirements:** RSP-028
-- **Depends on:** T-33, T-56
-- **Description:** Offer *create extraction* in the context menu of the response view on JSON bodies. Create the extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference in display form to the clipboard.
-- **Acceptance criteria:**
-  - The created extraction yields exactly the value at the cursor.
-
-### T-66 Chains
-
-- **Milestone:** M6 – Extractions & chains
-- **Labels:** `area/chn`, `area/http`, `type/feature`
-- **Requirements:** ORG-013, ORG-014, CHN-001, CHN-002, CHN-003, CHN-004, CHN-005, CHN-006, CHN-007, CHN-008, CHN-009, CHN-010, CHN-011, CHN-012, CHN-013, HTTP-026
-- **Depends on:** T-43, T-56
-- **Description:** Replace groups in the user interface by chains: New group becomes New chain, and a chain contains requests only, in execution order. Chains are stored as groups with an `actions` array (Appendix A.6); existing workspace files load unchanged. When a chain is selected, the middle column shows its requests as cards with the actions between them, the button Run chain and the step mode switch (ARCHITECTURE §11). Actions take exactly one value from the response of the preceding request (JSONPath, header or status) and put it into the following request (JSONPath into a JSON body, query parameter or header), optionally through a value template with `{{value}}`; a source JSONPath that can yield several values is refused when the action is saved. A run applies the actions at send time without changing stored requests, stops on errors, statuses of 400 or higher and inapplicable actions, and can restart from the failed request. The right column lists the requests of the run with state, status and duration. Actions can be created through Use as action source in the response view and Use as action target in a JSON request body. Requests can be marked warn before execute; they require confirmation before every sending, also within a chain run.
-- **Acceptance criteria:**
-  - A chain of three requests carries a value from the first response into a JSON body field and a header of the second, and from the second into a query parameter of the third; the stored requests stay unchanged.
-  - A source JSONPath such as `$.hotels[*].code` is refused when saving the action, `$.hotels[0].code` is accepted.
-  - Reordering a chain so that an action no longer connects consecutive requests marks it as invalid and prevents running the chain.
-  - Step mode pauses after each request; a failing request stops the run and the run can be restarted from it.
-  - Manual verification: build the chain region search, hotel search, offer search against a real API with actions created through the context menus, and run it as a whole and in step mode.
-
-### T-67 Chain authentication
-
-- **Milestone:** M6 – Extractions & chains
-- **Labels:** `area/auth`, `area/chn`, `type/feature`
-- **Requirements:** AUTH-015, AUTH-016, AUTH-017, AUTH-018
-- **Depends on:** T-66
-- **Description:** Add the authentication type chain: a chain of the same API, a JSONPath into the response of its last request (default `$.access_token`) and how the value is applied (bearer token, named header or query parameter). Before sending, use the retained response of the last request of the chain while it is valid; otherwise ask "Perform chain <name> to sync data first?", run the chain on confirmation and then send, or abort. Validity comes from `expires_in`, absolute expiry fields or the JWT claim `exp`, as specified; without any of them, the response is valid until the end of the session.
-- **Acceptance criteria:**
-  - Tests cover each expiry pattern, ISO 8601 and Unix time, a JWT with `exp`, and a response without expiry.
-  - While the chain response is valid, requests are sent without running the chain; after expiry, the question appears.
-  - Manual verification: configure a token chain as authentication of a request of a real API, send it twice, and see the chain run only for the first send after confirmation.
-
-### T-68 Imports without groups
-
-- **Milestone:** M6 – Extractions & chains
-- **Labels:** `area/xch`, `type/feature`
-- **Requirements:** XCH-030, XCH-031
-- **Depends on:** T-60, T-58
-- **Description:** The Insomnia importer puts all requests of a top-level folder, including those in deeper folders, directly into its API; the OpenAPI importer creates all requests directly in the API and ignores tags. Imports no longer create groups. The Bruno importer stays unchanged until the Bruno import has been tested.
-- **Acceptance criteria:**
-  - Test fixtures with nested Insomnia folders and with OpenAPI tags produce APIs without groups.
-
-The former automatic chaining through references (T-34, T-35, T-36) stays deferred; see `TODO.md`.
+Closed. Its tickets T-33 and T-38 moved to M8 together with chains; the former automatic chaining (T-34, T-35, T-36) stays deferred, see `TODO.md`.
 
 ---
 
@@ -808,6 +751,63 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 - **Acceptance criteria:**
   - Without debug logging, no request or response content appears in logs.
   - Starting the client and working without sending requests produces no network traffic.
+
+### T-33 Extraction definitions
+
+- **Milestone:** M8 – HTTP completeness & persistence
+- **Labels:** `area/ext`, `type/feature`
+- **Requirements:** EXT-001, EXT-002, EXT-003, EXT-004, EXT-005, EXT-006, EXT-007, EXT-008
+- **Depends on:** T-18, T-32
+- **Description:** Implement extractions per request with the sources body, header and status, the sensitive marking and lifetimes, and an editor for them.
+- **Acceptance criteria:**
+  - A lifetime taken from a response field is honored.
+  - Sensitive values are masked wherever they are displayed.
+
+### T-38 Create extraction from the response view
+
+- **Milestone:** M8 – HTTP completeness & persistence
+- **Labels:** `area/rsp`, `type/feature`
+- **Requirements:** RSP-028
+- **Depends on:** T-33, T-56
+- **Description:** Offer *create extraction* in the context menu of the response view on JSON bodies. Create the extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference in display form to the clipboard.
+- **Acceptance criteria:**
+  - The created extraction yields exactly the value at the cursor.
+
+### T-66 Chains
+
+- **Milestone:** M8 – HTTP completeness & persistence
+- **Labels:** `area/chn`, `area/http`, `type/feature`
+- **Requirements:** ORG-013, ORG-014, CHN-001, CHN-002, CHN-003, CHN-004, CHN-005, CHN-006, CHN-007, CHN-008, CHN-009, CHN-010, CHN-011, CHN-012, CHN-013, HTTP-026
+- **Depends on:** T-43, T-56
+- **Description:** Replace groups in the user interface by chains: New group becomes New chain, and a chain contains requests only, in execution order. Chains are stored as groups with an `actions` array (Appendix A.6); existing workspace files load unchanged. When a chain is selected, the middle column shows its requests as cards with the actions between them, the button Run chain and the step mode switch (ARCHITECTURE §11). Actions take exactly one value from the response of the preceding request (JSONPath, header or status) and put it into the following request (JSONPath into a JSON body, query parameter or header), optionally through a value template with `{{value}}`; a source JSONPath that can yield several values is refused when the action is saved. A run applies the actions at send time without changing stored requests, stops on errors, statuses of 400 or higher and inapplicable actions, and can restart from the failed request. The right column lists the requests of the run with state, status and duration. Actions can be created through Use as action source in the response view and Use as action target in a JSON request body. Requests can be marked warn before execute; they require confirmation before every sending, also within a chain run.
+- **Acceptance criteria:**
+  - A chain of three requests carries a value from the first response into a JSON body field and a header of the second, and from the second into a query parameter of the third; the stored requests stay unchanged.
+  - A source JSONPath such as `$.hotels[*].code` is refused when saving the action, `$.hotels[0].code` is accepted.
+  - Reordering a chain so that an action no longer connects consecutive requests marks it as invalid and prevents running the chain.
+  - Step mode pauses after each request; a failing request stops the run and the run can be restarted from it.
+  - Manual verification: build the chain region search, hotel search, offer search against a real API with actions created through the context menus, and run it as a whole and in step mode.
+
+### T-67 Chain authentication
+
+- **Milestone:** M8 – HTTP completeness & persistence
+- **Labels:** `area/auth`, `area/chn`, `type/feature`
+- **Requirements:** AUTH-015, AUTH-016, AUTH-017, AUTH-018
+- **Depends on:** T-66
+- **Description:** Add the authentication type chain: a chain of the same API, a JSONPath into the response of its last request (default `$.access_token`) and how the value is applied (bearer token, named header or query parameter). Before sending, use the retained response of the last request of the chain while it is valid; otherwise ask "Perform chain <name> to sync data first?", run the chain on confirmation and then send, or abort. Validity comes from `expires_in`, absolute expiry fields or the JWT claim `exp`, as specified; without any of them, the response is valid until the end of the session.
+- **Acceptance criteria:**
+  - Tests cover each expiry pattern, ISO 8601 and Unix time, a JWT with `exp`, and a response without expiry.
+  - While the chain response is valid, requests are sent without running the chain; after expiry, the question appears.
+  - Manual verification: configure a token chain as authentication of a request of a real API, send it twice, and see the chain run only for the first send after confirmation.
+
+### T-68 Imports without groups
+
+- **Milestone:** M8 – HTTP completeness & persistence
+- **Labels:** `area/xch`, `type/feature`
+- **Requirements:** XCH-030, XCH-031
+- **Depends on:** T-60, T-58
+- **Description:** The Insomnia importer puts all requests of a top-level folder, including those in deeper folders, directly into its API; the OpenAPI importer creates all requests directly in the API and ignores tags. Imports no longer create groups. The Bruno importer stays unchanged until the Bruno import has been tested.
+- **Acceptance criteria:**
+  - Test fixtures with nested Insomnia folders and with OpenAPI tags produce APIs without groups.
 
 ### T-65 Error messages resize the window layout
 
