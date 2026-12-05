@@ -6,7 +6,7 @@ Topics deferred for later. Each entry is turned into requirements in `SPECS.md` 
 
 Chains (CHN, M8) now cover sequences of requests and the token case through chain authentication (AUTH-015 to AUTH-018). The automatic resolution of references with dependency execution described below stays deferred.
 
-Deferred from M6. Requests are executed automatically as dependencies, so that templates can use values extracted from the responses of other requests. Extractions themselves (EXT-001 to EXT-008, T-33) and creating them from the response view (T-38) stay in M6; the JSONPath evaluator (T-32) was moved to M7 and is done.
+Deferred from M6. Requests are executed automatically as dependencies, so that templates can use values extracted from the responses of other requests. Extractions themselves (EXT-001 to EXT-008, T-33) and creating them from the response view (T-38) moved to M8; the JSONPath evaluator (T-32) was moved to M7 and is done.
 
 ### Requirements
 
