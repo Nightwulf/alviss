@@ -98,6 +98,7 @@ A Gitea Actions workflow under `.gitea/workflows/` runs on every push on the run
 The main window follows the layout established by Insomnia and Bruno:
 
 - **Column widths** change only through the splitters or the window size, never through the length of displayed content (PLAT-016).
+- **Chains:** when a chain is selected, the middle column shows its requests in order as cards with the actions between them, a button *Run chain* and the *step mode* switch. During and after a run, the right column shows the list of the chain's requests with state, status and duration above the response views; they show the request selected in that list (CHN-009).
 - **Left column – workspace tree:** APIs, groups and requests. Above the tree, the environment selector of the API owning the selected request (ENV-008).
 - **Middle column – request:** method, the URL the request is sent to, send and cancel in one row; the URL takes all remaining width. The URL is shown read-only, composed from the base URL of the active environment and the request path with variables resolved and secrets masked (HTTP-002). Below it, the editable request path, then tabs for query, headers, body and authentication.
 - **Right column – response:** status, the date and time the response was received, duration and size in one row; an error message of a failed send operation takes at most two lines there and opens the complete message in a popup on click (RSP-029, RSP-030); below it tabs for body, headers, metrics and effective request. The body tab holds the response view with line numbers and fold markers in its margin, the *view all* checkbox above it, shown only when the body exceeds the configured size, next to the *save body* button, between them and the response view the search bar with search mode, search field, *match case*, the number of matches and buttons for the previous and next match, and below the response view a status line with the JSONPath at the cursor. A body that is not text is described by its media type and size instead of the response view.
@@ -112,11 +113,11 @@ The application uses the configured widget style and never forces a specific Qt 
 |---|---|
 | File | New workspace, Open workspace, Save, Close workspace, Import (Insomnia…, Bruno…, OpenAPI…; from M9 also Alviss…; Insomnia… and OpenAPI… also without an open workspace, XCH-026), Quit |
 | Edit | Undo, Redo, Cut, Copy, Paste, Find, Find next, Find previous, Preferences |
-| Workspace | New API, New group, New request, Rename, Duplicate, Delete |
+| Workspace | New API, New chain, New request, Rename, Duplicate, Delete |
 | Request | Send, Cancel, Save response body |
 | Help | About Alviss, About Qt |
 
-The context menu of the workspace tree offers New API, New group, New request, Rename, Duplicate and Delete, depending on the selected element. The context menu of the response view offers Copy and Select all, and with M6 Create extraction. All commands have platform-conventional keyboard shortcuts (PLAT-007). On macOS, About Alviss and Preferences appear in the application menu. Menu entries for environments, secrets and export are added in the milestones that introduce these functions. Folding is operated with the mouse on the fold markers: left click toggles one fold region, right click collapses or expands all fold regions of the same fold level (RSP-019 to RSP-021).
+The context menu of the workspace tree offers New API, New chain, New request, Run chain, Rename, Duplicate and Delete, depending on the selected element. The context menu of the response view offers Copy and Select all, and with M6 Create extraction and Use as action source; the context menu of a JSON request body offers Use as action target. Run chain is also in the Request menu and in the chain view. All commands have platform-conventional keyboard shortcuts (PLAT-007). On macOS, About Alviss and Preferences appear in the application menu. Menu entries for environments, secrets and export are added in the milestones that introduce these functions. Folding is operated with the mouse on the fold markers: left click toggles one fold region, right click collapses or expands all fold regions of the same fold level (RSP-019 to RSP-021).
 
 ### 11.2 Manual verification
 

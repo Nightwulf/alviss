@@ -9,7 +9,11 @@ Terms used in `SPECS.md` and the documents under `docs/`.
 - **Workspace tree** – The navigation view showing the APIs, groups and requests of a workspace.
 - **State file** – A per-user file outside the workspace that holds UI state such as active environments, expanded nodes of the workspace tree and window geometry.
 - **API** – A collection of groups and requests that represents one remote service and shares variable and secret declarations, environments, authentication, headers and settings.
-- **Group** – A named container within an API that holds requests and further groups. A group can define authentication and headers that its contents inherit.
+- **Group** – The container of the workspace file format. It is not displayed; the client handles every group as a chain.
+- **Chain** – A named sequence of requests within an API, sent in order by *run chain*, with actions that carry values from the response of one request into the next. A chain can define authentication and headers that its requests inherit.
+- **Action** – A rule of a chain that takes one value from the response of a request and puts it into the following request, optionally through a value template.
+- **Step mode** – A way of running a chain that pauses after each request until the user continues.
+- **Warn before execute** – A marking of a request that requires confirmation before every sending of it.
 - **Request** – The definition of a single HTTP request.
 - **Element** – Any API, group, request, environment, variable, secret or extraction.
 - **Identifier** – An immutable ULID that uniquely identifies an element within a workspace. Processing relies on identifiers only.

@@ -50,8 +50,8 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 
 ### 2.2 ORG – Organization
 
-- **ORG-001** The client shall organize a workspace into *APIs*. An API contains *groups* and *requests*, and a group in turn contains groups and requests.
-- **ORG-002** The client shall support nesting groups to arbitrary depth.
+- **ORG-001** *(withdrawn, replaced by ORG-013)* The client shall organize a workspace into *APIs*. An API contains *groups* and *requests*, and a group in turn contains groups and requests.
+- **ORG-002** *(withdrawn, replaced by ORG-013)* The client shall support nesting groups to arbitrary depth.
 - **ORG-003** The client shall assign every API, group, request, *environment*, *variable*, *secret* and *extraction* an *identifier* that is unique within the workspace.
 - **ORG-004** The client shall keep an element's identifier unchanged when the element is renamed or moved.
 - **ORG-005** The client shall store references between elements by identifier and display them by name.
@@ -62,6 +62,8 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **ORG-010** When the user duplicates an element, the client shall assign new identifiers to the copy and all of its descendants.
 - **ORG-011** When the user deletes an element that other elements reference, the client shall list the referencing elements and require confirmation.
 - **ORG-012** The client shall declare variables and secrets per API and require their names to be unique within the API.
+- **ORG-013** The client shall organize a workspace into APIs. An API contains requests and *chains*, and a chain contains requests. Chains are not nested.
+- **ORG-014** The client shall display no groups; it shall store a chain as a group of the workspace file format (Appendix A.6).
 
 ### 2.3 ENV – Environments
 
@@ -99,6 +101,10 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **AUTH-012** Where retry on 401 is enabled, when a request receives status 401, the client shall obtain a new token and repeat the request once.
 - **AUTH-013** When the user discards a cached token, the client shall obtain a new token for the next request.
 - **AUTH-014** The client shall display which authentication configuration applies to a request and from which level it is inherited.
+- **AUTH-015** The client shall additionally support the authentication type *chain*, which names a chain of the same API, a JSONPath into the response of the last request of that chain, by default `$.access_token`, and how the value is applied: as bearer token, as a named header or as a named query parameter.
+- **AUTH-016** When sending a request with chain authentication, the client shall use the value from the retained response of the last request of the chain if that response is still valid according to AUTH-018.
+- **AUTH-017** When sending a request with chain authentication and no valid response according to AUTH-016 exists, the client shall ask "Perform chain <name> to sync data first?", run the chain on confirmation and then send the request, and abort the send operation otherwise.
+- **AUTH-018** The client shall determine the validity of the response of the last request of a chain used for authentication from, in this order, a field `expires_in` in seconds counted from receipt; a field `expires_at`, `expiry_date`, `expires_on`, `expiresAt`, `expiryDate` or `expiresOn` as ISO 8601 timestamp or Unix time; the claim `exp` of the applied value if it is a JWT. If none is present, the response is valid until the end of the session.
 
 ### 2.5 SEC – Secrets
 
@@ -164,7 +170,23 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **EXT-022** *(withdrawn, deferred to `TODO.md`)* When the user cancels the selection, the client shall abort the send operation.
 - **EXT-023** *(withdrawn, deferred to `TODO.md`)* The client shall cache a selected value like any other extracted value.
 
-### 2.8 HTTP – Request execution
+### 2.8 CHN – Chains
+
+- **CHN-001** The client shall let the user create chains in an API next to its requests, and create, move and reorder requests inside a chain.
+- **CHN-002** The client shall treat the order of the requests in a chain as its execution order.
+- **CHN-003** The client shall let the user define *actions* between two consecutive requests of a chain. An action has a source in the response of the preceding request (a JSONPath, a header name or the status), a target in the following request (a JSONPath into a JSON body, a query parameter name or a header name) and an optional value template in which `{{value}}` stands for the source value.
+- **CHN-004** If the JSONPath of an action source can yield more than one value, then the client shall refuse to save the action and state that the path must select exactly one value, for example with an index.
+- **CHN-005** When the user invokes *run chain*, the client shall send the requests of the chain in order with the active environment of the API, applying the actions to each following request at send time without changing the stored request.
+- **CHN-006** When an action targets a JSONPath into a JSON body, the client shall replace the value at that path and keep the JSON type of the source value unless a value template is defined.
+- **CHN-007** If a request of a chain run fails, returns a status of 400 or higher, or an action cannot be applied, then the client shall stop the chain run, show the reason and offer to restart the run from that request.
+- **CHN-008** While *step mode* is enabled, the client shall pause a chain run after each request until the user continues.
+- **CHN-009** While and after a chain run, the client shall list the requests of the chain with their state, status and duration, and show the response and the effective request of the request selected in that list.
+- **CHN-010** When a chain run sends a request, the client shall retain its response as for a request sent on its own (MET-007).
+- **CHN-011** The client shall let the user send every request of a chain on its own with its stored values, without applying actions.
+- **CHN-012** When the user invokes *use as action source* on a value in the response view, and then *use as action target* on a value in the JSON body of the following request of the same chain, the client shall create an action with the JSONPaths of both values.
+- **CHN-013** When the order of a chain changes such that an action's source request no longer directly precedes its target request, the client shall mark the action as invalid and refuse to run the chain until the action is corrected or deleted.
+
+### 2.9 HTTP – Request execution
 
 - **HTTP-001** The client shall support the methods GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS as well as custom method names.
 - **HTTP-002** The client shall compose the request URL from the base URL resolved according to ENV-003 and ENV-004 and the request path, unless the request defines an absolute URL.
@@ -191,8 +213,9 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **HTTP-023** Where a request or group suppresses an inherited header, the client shall not send it.
 - **HTTP-024** If the URL composed according to HTTP-002 is not an absolute `http` or `https` URL, then the client shall refuse to send the request and name the environment whose base URL is missing or invalid.
 - **HTTP-025** While the URL composed according to HTTP-002 is not an absolute `http` or `https` URL, the client shall mark the URL display as incomplete.
+- **HTTP-026** Where a request is marked *warn before execute*, the client shall require confirmation before every sending of that request, including sending within a chain run.
 
-### 2.9 MET – Metrics
+### 2.10 MET – Metrics
 
 - **MET-001** The client shall record for every executed request the status code and reason phrase.
 - **MET-002** The client shall record the total duration and the durations of DNS lookup, TCP connect, TLS handshake, time to first byte and content download.
@@ -209,7 +232,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **MET-013** While a send operation runs longer than two seconds, the client shall display, centered over the response column in large type, the time elapsed since sending in seconds with one decimal, updated several times per second, together with a cancel button, and show the previous response dimmed beneath it.
 - **MET-014** When a send operation completes, fails or is cancelled, the client shall remove the display of MET-013.
 
-### 2.10 RSP – Response view
+### 2.11 RSP – Response view
 
 - **RSP-001** *(withdrawn, replaced by RSP-015)* The client shall display the response body in a raw view and, where the body is JSON, additionally in a *response tree*.
 - **RSP-002** *(withdrawn, replaced by RSP-016 and RSP-017)* The client shall pretty-print JSON and XML bodies in the raw view and allow switching to the original form.
@@ -242,7 +265,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **RSP-029** When a send operation fails, the client shall display the error message in the response column in at most two lines within the column width, shortened with "…" at the end if it is longer.
 - **RSP-030** When the user clicks a displayed error message, the client shall show the complete message in a popup from which it can be selected and copied.
 
-### 2.11 SRCH – Search
+### 2.12 SRCH – Search
 
 - **SRCH-001** The client shall provide the search modes plain text, regular expression and JSONPath.
 - **SRCH-002** In plain text mode, the client shall search case-insensitively unless the user enables case sensitivity.
@@ -256,7 +279,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **SRCH-010** In JSONPath mode, the client shall evaluate the expression against the complete response body, highlight every resulting value within the displayed text and expand every fold region that contains one.
 - **SRCH-011** Where the response view displays only the beginning of the body, in JSONPath mode the client shall display the number of resulting values within the displayed text together with their total number.
 
-### 2.12 XCH – Export and import
+### 2.13 XCH – Export and import
 
 - **XCH-001** The client shall export the whole workspace, an API, a group or a request to a file conforming to Appendix A.
 - **XCH-002** When exporting a group or request, the client shall include the enclosing API with its declarations, environments and authentication configuration as well as all requests the exported elements transitively reference.
@@ -272,13 +295,13 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **XCH-012** If a Bruno ZIP archive contains a collection in the `.bru` format, then the client shall refuse the import and report that the format is not supported.
 - **XCH-013** The client shall create an API with its requests from an OpenAPI 3.0 or 3.1 document in JSON or YAML.
 - **XCH-014** When creating an API from an OpenAPI document, the client shall create one environment with the base URL for every entry of `servers`, replacing server variables with their default values.
-- **XCH-015** When creating an API from an OpenAPI document, the client shall create one group per tag and one request per operation, placing an operation with several tags in the group of its first tag and an operation without tag directly in the API.
+- **XCH-015** *(withdrawn, replaced by XCH-031)* When creating an API from an OpenAPI document, the client shall create one group per tag and one request per operation, placing an operation with several tags in the group of its first tag and an operation without tag directly in the API.
 - **XCH-016** When creating a request from an OpenAPI operation, the client shall declare an API variable for every path parameter and reference it in the request path.
 - **XCH-017** When creating a request from an OpenAPI operation, the client shall add every query and header parameter as a disabled entry, with its example or default value as value.
 - **XCH-018** When creating a request from an OpenAPI operation with a request body, the client shall use the example of its first media type as body.
 - **XCH-019** When creating an API from an OpenAPI document, the client shall convert the security schemes HTTP Bearer, HTTP Basic, API key in header or query, and OAuth 2.0 client credentials into authentication configurations, and report every other security scheme as not converted.
 - **XCH-020** If an OpenAPI document contains a reference to another document or is a Swagger 2.0 document, then the client shall refuse the import and report the reason.
-- **XCH-021** The client shall import Insomnia v4 JSON exports, mapping the Insomnia workspace to the workspace, every top-level folder to an API, deeper folders to groups, and requests outside any folder to an additional API named after the Insomnia workspace.
+- **XCH-021** *(withdrawn, replaced by XCH-030)* The client shall import Insomnia v4 JSON exports, mapping the Insomnia workspace to the workspace, every top-level folder to an API, deeper folders to groups, and requests outside any folder to an additional API named after the Insomnia workspace.
 - **XCH-022** When importing an Insomnia workspace, the client shall copy its base environment and sub environments into the base environment and environments of every created API, and add the environment variables of a top-level folder to the base environment of its API, where they take precedence over copied variables of the same name.
 - **XCH-023** Where all request URLs of a created API begin with the same Insomnia variable, the client shall use the value of that variable in each environment as the base URL of that environment and the remainder of each URL as the request path.
 - **XCH-024** Where all request URLs of a created API are literal and share scheme, host and port, the client shall use them as the base URL of the base environment and the remainder of each URL as the request path.
@@ -286,15 +309,17 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **XCH-026** When the user invokes the import of an Insomnia export or an OpenAPI document while no workspace is open, the client shall create a new workspace as with *New workspace*, proposing the name of the Insomnia workspace or the title of the OpenAPI document, and import into it.
 - **XCH-027** When the user invokes the import of an Insomnia export or an OpenAPI document while a workspace is open, the client shall add the created APIs to that workspace.
 - **XCH-029** When importing an Insomnia workspace, the client shall use the name of its base environment as the name of the base environment of every created API.
+- **XCH-030** The client shall import Insomnia v4 JSON exports, mapping the Insomnia workspace to the workspace, every top-level folder to an API, and every request inside it, including requests in deeper folders, to a request directly in that API; requests outside any folder go to an additional API named after the Insomnia workspace.
+- **XCH-031** When creating an API from an OpenAPI document, the client shall create one request per operation directly in the API and ignore tags.
 - **XCH-028** When importing an Insomnia request whose URL contains a query, the client shall remove the query from the request path and add each of its parameters as an enabled query entry with percent-encoding decoded and template expressions converted, before the entries from the Insomnia parameter list; a parameter without value becomes an entry with an empty value.
 
-### 2.13 PRIV – Privacy
+### 2.14 PRIV – Privacy
 
 - **PRIV-001** The client shall establish network connections only for requests the user initiates and the requests needed to execute them, namely dependencies, token requests and redirects.
 - **PRIV-002** The client shall provide all of its functions without an account or online service.
 - **PRIV-003** The client shall write request and response content to log files only while the user has enabled debug logging, and then masked according to SEC-012.
 
-### 2.14 PLAT – Platforms
+### 2.15 PLAT – Platforms
 
 - **PLAT-001** The client shall run on Linux with KDE Plasma and GNOME, under both Wayland and X11.
 - **PLAT-002** The client shall run on Linux on x86-64, arm64 and riscv64.
@@ -422,6 +447,22 @@ To satisfy WS-003, the client serializes as follows:
 | `headers` | array of Header | Optional. |
 | `suppress_headers` | array of string | Optional. Names of inherited headers not to send (HTTP-023). |
 | `items` | array of Group or Request | |
+| `actions` | array of Action | Optional. The actions of the chain (CHN-003). |
+
+A group is displayed and handled as a chain (ORG-014). Within a chain, `items` contains requests only.
+
+**Action**
+
+| Key | Type | Description |
+|---|---|---|
+| `id` | ULID | |
+| `from` | ULID | The request whose response is the source. |
+| `to` | ULID | The request that receives the value. |
+| `source` | string | `body`, `header` or `status`. |
+| `source_expression` | string | For `body`: JSONPath (Appendix D) selecting exactly one value. For `header`: the header name. Omitted for `status`. |
+| `target` | string | `body`, `query` or `header`. |
+| `target_expression` | string | For `body`: JSONPath into the JSON body. For `query` and `header`: the name. |
+| `template` | string | Optional. Value template; `{{value}}` stands for the source value. |
 
 ### A.7 Request
 
@@ -439,6 +480,7 @@ To satisfy WS-003, the client serializes as follows:
 | `body` | Body | Optional, default type `none`. |
 | `timeout_ms` | integer | Optional. Overrides the API default. |
 | `auto_execute` | boolean | Optional, default `false` (EXT-013). |
+| `warn_before_execute` | boolean | Optional, default `false` (HTTP-026). |
 | `extractions` | array of Extraction | Optional. |
 
 **Header** (also used for query parameters and form fields)
@@ -497,6 +539,7 @@ To satisfy WS-003, the client serializes as follows:
 | `basic` | `username`, `password` |
 | `bearer` | `token` |
 | `api_key` | `name`, `value`, `in` (`header` or `query`, not a template) |
+| `chain` | `chain` (ULID of the chain, not a template), `source` (JSONPath, default `$.access_token`, not a template), `apply` (`bearer`, `header` or `query`, not a template), `name` (for `header` and `query`) |
 | `oauth2_client_credentials` | `token_url`, `client_id`, `client_secret`, `scope`, `extra_params` (array of Header), `client_auth` (`basic` or `post`, not a template), `expiry_margin_s` (integer, default `30`), `retry_on_401` (boolean, default `false`) |
 
 ### A.9 Example
