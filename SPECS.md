@@ -63,11 +63,13 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **ORG-010** When the user duplicates an element, the client shall assign new identifiers to the copy and all of its descendants.
 - **ORG-011** When the user deletes an element that other elements reference, the client shall list the referencing elements and require confirmation.
 - **ORG-012** The client shall declare variables and secrets per API and require their names to be unique within the API.
-- **ORG-013** The client shall organize a workspace into APIs. An API contains requests and *chains*, and a chain contains requests. Chains are not nested.
+- **ORG-013** *(withdrawn, replaced by ORG-018)* The client shall organize a workspace into APIs. An API contains requests and *chains*, and a chain contains requests. Chains are not nested.
 - **ORG-014** *(withdrawn, replaced by ORG-015 and ORG-016)* The client shall display no groups; it shall store a chain as a group of the workspace file format (Appendix A.6).
-- **ORG-015** The client shall store a chain as an element of its own kind in the workspace file (Appendix A.6). The workspace file contains no groups.
+- **ORG-015** *(withdrawn, replaced by ORG-019)* The client shall store a chain as an element of its own kind in the workspace file (Appendix A.6). The workspace file contains no groups.
 - **ORG-016** When the client migrates a workspace of schema version 1, the client shall dissolve every *group*, including nested groups, place its requests in tree order at the position of the group directly in the API, and transfer to each request the authentication, headers and suppressed headers it inherited from the dissolved groups, such that the requests are sent unchanged (Appendix A.10).
 - **ORG-017** The client shall assign every API, chain, request, *action*, *environment*, *variable*, *secret* and *extraction* an *identifier* that is unique within the workspace.
+- **ORG-018** The client shall organize a workspace into APIs. An API contains requests and *chains*. A chain refers to requests of its API in execution order, each at most once, without containing them; a request can be referred to by several chains. Chains are not nested.
+- **ORG-019** The client shall store a chain as an element of its own kind with the identifiers of the requests it refers to (Appendix A.6). The workspace file contains no groups.
 
 ### 2.3 ENV – Environments
 
@@ -88,7 +90,8 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **ENV-015** When the user leaves the base URL field of an environment and its value is not empty, starts with no scheme and does not start with a template expression, the client shall prefix the value with `http://` if its host is a *local host* and with `https://` otherwise, and show the completed value in the field.
 - **ENV-016** If the base URL of an environment starts with a scheme other than `http` or `https`, then the client shall mark the field and state that the base URL must start with `http://` or `https://`.
 - **ENV-017** When the client displays an environment whose stored base URL violates ENV-015 or ENV-016, the client shall mark the field without changing the stored value.
-- **ENV-018** The client shall treat environment headers as inherited from outside the API, such that headers of the same name defined on API, chain or request level take precedence and a request or chain can suppress them according to HTTP-028.
+- **ENV-018** *(withdrawn, replaced by ENV-019)* The client shall treat environment headers as inherited from outside the API, such that headers of the same name defined on API, chain or request level take precedence and a request or chain can suppress them according to HTTP-028.
+- **ENV-019** The client shall treat environment headers as inherited from outside the API, such that headers of the same name defined on API or request level take precedence and a request can suppress them according to HTTP-030.
 
 ### 2.4 AUTH – Authentication
 
@@ -115,8 +118,10 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **AUTH-021** The client shall determine the expiry of the retained response of the last request of a chain used for authentication from, in this order, a field `expires_in` in seconds counted from receipt; a field `expires_at`, `expiry_date`, `expires_on`, `expiresAt`, `expiryDate` or `expiresOn` as ISO 8601 timestamp or Unix time; the claim `exp` of the applied value if it is a JWT. The response is valid until that expiry.
 - **AUTH-022** Where the expiry of the retained response cannot be determined according to AUTH-021, the client shall run the chain without asking before every sending of a request with chain authentication, and then send the request.
 - **AUTH-023** When the client has run the chain for the current send operation, the client shall apply the value from the response just received without checking its validity.
-- **AUTH-024** The client shall allow an authentication configuration on API, chain and request level.
-- **AUTH-025** Where a request or chain is set to *no authentication*, the client shall not apply any inherited authentication to it.
+- **AUTH-024** *(withdrawn, replaced by AUTH-026)* The client shall allow an authentication configuration on API, chain and request level.
+- **AUTH-025** *(withdrawn, replaced by AUTH-027)* Where a request or chain is set to *no authentication*, the client shall not apply any inherited authentication to it.
+- **AUTH-026** The client shall allow an authentication configuration on API and request level. Chains have no authentication configuration.
+- **AUTH-027** Where a request is set to *no authentication*, the client shall not apply any inherited authentication to it.
 
 ### 2.5 SEC – Secrets
 
@@ -184,9 +189,9 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 
 ### 2.8 CHN – Chains
 
-- **CHN-001** The client shall let the user create chains in an API next to its requests, and create, move and reorder requests inside a chain.
+- **CHN-001** *(withdrawn, replaced by CHN-014 and CHN-015)* The client shall let the user create chains in an API next to its requests, and create, move and reorder requests inside a chain.
 - **CHN-002** The client shall treat the order of the requests in a chain as its execution order.
-- **CHN-003** The client shall let the user define *actions* between two consecutive requests of a chain. An action has a source in the response of the preceding request (a JSONPath, a header name or the status), a target in the following request (a JSONPath into a JSON body, a query parameter name or a header name) and an optional value template in which `{{value}}` stands for the source value.
+- **CHN-003** *(withdrawn, replaced by CHN-016)* The client shall let the user define *actions* between two consecutive requests of a chain. An action has a source in the response of the preceding request (a JSONPath, a header name or the status), a target in the following request (a JSONPath into a JSON body, a query parameter name or a header name) and an optional value template in which `{{value}}` stands for the source value.
 - **CHN-004** If the JSONPath of an action source can yield more than one value, then the client shall refuse to save the action and state that the path must select exactly one value, for example with an index.
 - **CHN-005** When the user invokes *run chain*, the client shall send the requests of the chain in order with the active environment of the API, applying the actions to each following request at send time without changing the stored request.
 - **CHN-006** When an action targets a JSONPath into a JSON body, the client shall replace the value at that path and keep the JSON type of the source value unless a value template is defined.
@@ -195,8 +200,16 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **CHN-009** While and after a chain run, the client shall list the requests of the chain with their state, status and duration, and show the response and the effective request of the request selected in that list.
 - **CHN-010** When a chain run sends a request, the client shall retain its response as for a request sent on its own (MET-007).
 - **CHN-011** The client shall let the user send every request of a chain on its own with its stored values, without applying actions.
-- **CHN-012** When the user invokes *use as action source* on a value in the response view, and then *use as action target* on a value in the JSON body of the following request of the same chain, the client shall create an action with the JSONPaths of both values.
-- **CHN-013** When the order of a chain changes such that an action's source request no longer directly precedes its target request, the client shall mark the action as invalid and refuse to run the chain until the action is corrected or deleted.
+- **CHN-012** *(withdrawn, replaced by CHN-017)* When the user invokes *use as action source* on a value in the response view, and then *use as action target* on a value in the JSON body of the following request of the same chain, the client shall create an action with the JSONPaths of both values.
+- **CHN-013** *(withdrawn, replaced by CHN-018)* When the order of a chain changes such that an action's source request no longer directly precedes its target request, the client shall mark the action as invalid and refuse to run the chain until the action is corrected or deleted.
+- **CHN-014** The client shall let the user create chains in an API next to its requests, add a request of the API to a chain by dragging it onto the chain, reorder the requests of a chain and remove a request from a chain without deleting the request.
+- **CHN-015** When the user selects a request in a chain, the client shall show the request read-only and let the user send it on its own according to CHN-011; the request is changed only where it lies in its API.
+- **CHN-016** The client shall let the user define *actions* from a request of a chain to a later request of the same chain. An action has a source in the response of the earlier request (a JSONPath, a header name or the status), a target in the later request (a JSONPath into a JSON body, a query parameter name or a header name) and an optional value template in which `{{value}}` stands for the source value.
+- **CHN-017** When the user invokes *use as action source* on a value in the response view, and then *use as action target* on a value in the JSON body of a later request of the same chain, the client shall create an action with the JSONPaths of both values.
+- **CHN-018** When the order of a chain changes such that an action's source request no longer precedes its target request, or one of them is removed from the chain, the client shall mark the action as invalid and refuse to run the chain until the action is corrected or deleted.
+- **CHN-019** The client shall apply the actions to a request after its authentication, including an obtained access token, so that values set by actions take precedence.
+- **CHN-020** When an action sets the header `Authorization` or `Proxy-Authorization` whose value starts with an authentication scheme such as `Bearer` or `Basic`, the client shall replace only the credentials after the scheme and keep the scheme, unless the value set already starts with that scheme.
+- **CHN-021** When the user deletes a request that chains refer to, the client shall list these chains according to ORG-011 and, after confirmation, remove the request together with the actions that refer to it from them.
 
 ### 2.9 HTTP – Request execution
 
@@ -226,8 +239,10 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **HTTP-024** If the URL composed according to HTTP-002 is not an absolute `http` or `https` URL, then the client shall refuse to send the request and name the environment whose base URL is missing or invalid.
 - **HTTP-025** While the URL composed according to HTTP-002 is not an absolute `http` or `https` URL, the client shall mark the URL display as incomplete.
 - **HTTP-026** Where a request is marked *warn before execute*, the client shall require confirmation before every sending of that request, including sending within a chain run.
-- **HTTP-027** The client shall apply headers defined on API and chain level to all contained requests, with headers of the same name defined closer to the request taking precedence.
-- **HTTP-028** Where a request or chain suppresses an inherited header, the client shall not send it.
+- **HTTP-027** *(withdrawn, replaced by HTTP-029)* The client shall apply headers defined on API and chain level to all contained requests, with headers of the same name defined closer to the request taking precedence.
+- **HTTP-028** *(withdrawn, replaced by HTTP-030)* Where a request or chain suppresses an inherited header, the client shall not send it.
+- **HTTP-029** The client shall apply headers defined on API level to all its requests, with headers of the same name defined on the request taking precedence. Chains define no headers.
+- **HTTP-030** Where a request suppresses an inherited header, the client shall not send it.
 
 ### 2.10 MET – Metrics
 
@@ -394,7 +409,7 @@ To satisfy WS-003, the client serializes as follows:
 | `name` | string | Unique within the workspace. |
 | `settings` | Settings | Optional. |
 | `auth` | Auth | Optional, *inherit* has no effect at API level; absent means *none*. |
-| `headers` | array of Header | Optional. Inherited by all contained requests (HTTP-027). |
+| `headers` | array of Header | Optional. Inherited by all requests of the API (HTTP-029). |
 | `variables` | array of Declaration | Variable declarations of this API. |
 | `secrets` | array of Declaration | Secret declarations of this API. |
 | `base_environment` | Environment | The base environment. Its `name` field is optional; if it is missing, the name is "Base environment" (ENV-013). |
@@ -460,11 +475,8 @@ To satisfy WS-003, the client serializes as follows:
 | `kind` | `"chain"` | |
 | `id` | ULID | |
 | `name` | string | Unique among the chains of the API. |
-| `auth` | Auth | Optional, *inherit*. |
-| `headers` | array of Header | Optional. |
-| `suppress_headers` | array of string | Optional. Names of inherited headers not to send (HTTP-028). |
-| `items` | array of Request | The requests of the chain in execution order (CHN-002). |
-| `actions` | array of Action | Optional. The actions of the chain (CHN-003). |
+| `requests` | array of ULID | The requests of the API the chain refers to, in execution order, each at most once (ORG-018, CHN-002). |
+| `actions` | array of Action | Optional. The actions of the chain (CHN-016). |
 
 **Action**
 
@@ -472,7 +484,7 @@ To satisfy WS-003, the client serializes as follows:
 |---|---|---|
 | `id` | ULID | |
 | `from` | ULID | The request whose response is the source. |
-| `to` | ULID | The request that receives the value. |
+| `to` | ULID | The request that receives the value; it must come after `from` in the chain (CHN-018). |
 | `source` | string | `body`, `header` or `status`. |
 | `source_expression` | string | For `body`: JSONPath (Appendix D) selecting exactly one value. For `header`: the header name. Omitted for `status`. |
 | `target` | string | `body`, `query` or `header`. |
@@ -597,38 +609,39 @@ To satisfy WS-003, the client serializes as follows:
       ],
       "items": [
         {
+          "kind": "request",
+          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AJ",
+          "name": "getToken",
+          "method": "POST",
+          "url": "/{{env.api_version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD}}/auth/token",
+          "auth": { "type": "none" },
+          "body": {
+            "type": "json",
+            "lines": [
+              "{",
+              "  \"secret\": \"{{secret.client_secret@01JDX3K7Q4N9V8R2T6W5Y1Z0AE}}\"",
+              "}"
+            ]
+          },
+          "auto_execute": true,
+          "extractions": [
+            {
+              "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AK",
+              "name": "token",
+              "source": "body",
+              "expression": "$.access_token",
+              "sensitive": true,
+              "lifetime": { "field": "$.expires_in" },
+              "retry_on_401": true
+            }
+          ]
+        },
+        {
           "kind": "chain",
           "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AH",
           "name": "Authentication",
-          "items": [
-            {
-              "kind": "request",
-              "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AJ",
-              "name": "getToken",
-              "method": "POST",
-              "url": "/{{env.api_version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD}}/auth/token",
-              "auth": { "type": "none" },
-              "body": {
-                "type": "json",
-                "lines": [
-                  "{",
-                  "  \"secret\": \"{{secret.client_secret@01JDX3K7Q4N9V8R2T6W5Y1Z0AE}}\"",
-                  "}"
-                ]
-              },
-              "auto_execute": true,
-              "extractions": [
-                {
-                  "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AK",
-                  "name": "token",
-                  "source": "body",
-                  "expression": "$.access_token",
-                  "sensitive": true,
-                  "lifetime": { "field": "$.expires_in" },
-                  "retry_on_401": true
-                }
-              ]
-            }
+          "requests": [
+            "01JDX3K7Q4N9V8R2T6W5Y1Z0AJ"
           ]
         }
       ]

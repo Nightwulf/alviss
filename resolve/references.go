@@ -326,13 +326,12 @@ func workingNames(workspace *model.Workspace) map[model.ULID]string {
 	return names
 }
 
+// walkRequests visits the requests of items, which lie directly in their API
+// (ORG-018).
 func walkRequests(items []model.Item, visit func(*model.Request)) {
 	for _, item := range items {
-		switch typed := item.(type) {
-		case *model.Group:
-			walkRequests(typed.Items, visit)
-		case *model.Request:
-			visit(typed)
+		if request, ok := item.(*model.Request); ok {
+			visit(request)
 		}
 	}
 }

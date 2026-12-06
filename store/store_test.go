@@ -55,7 +55,7 @@ func TestSerialization(t *testing.T) {
 
 	t.Run("WS-001/the whole workspace is one document", func(t *testing.T) {
 		workspace := mustDecode(t, readGolden(t, "complete.json"))
-		if len(workspace.APIs) != 2 || len(workspace.APIs[0].Items) != 5 {
+		if len(workspace.APIs) != 2 || len(workspace.APIs[0].Items) != 7 {
 			t.Errorf("decoded %d APIs, %d items", len(workspace.APIs), len(workspace.APIs[0].Items))
 		}
 	})
@@ -65,14 +65,14 @@ func TestSerialization(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(string(Encode(workspace)), "{\n  \"schema_version\": 1,\n") {
+		if !strings.HasPrefix(string(Encode(workspace)), "{\n  \"schema_version\": 2,\n") {
 			t.Errorf("the schema version is not the first member:\n%s", Encode(workspace))
 		}
 	})
 
 	t.Run("only saved values are written", func(t *testing.T) {
 		workspace := mustDecode(t, readGolden(t, "example.json"))
-		request := workspace.APIs[0].Items[0].(*model.Group).Items[0].(*model.Request)
+		request := workspace.APIs[0].Items[0].(*model.Request)
 		values := request.Values.Working()
 		values.URL = "/unsaved"
 		request.Values.SetWorking(values)
@@ -145,7 +145,7 @@ func TestDecodeErrors(t *testing.T) {
 	}{
 		{"WS-021/a syntax error is located", strings.Replace(example, `"name": "ExampleAPI",`, `"name": "ExampleAPI"`, 1), `"auth": {`, 0, "expected ',' or '}'"},
 		{"WS-021/an unknown member is located", strings.Replace(example, `"name": "Example workspace",`, `"name": "Example workspace", "colour": 1,`, 1), `"colour"`, 0, `unknown member "colour"`},
-		{"WS-021/a missing member is located", strings.Replace(example, "\"method\": \"POST\",\n", "", 1), `"kind": "request"`, -16, `missing member "method"`},
+		{"WS-021/a missing member is located", strings.Replace(example, "\"method\": \"POST\",\n", "", 1), `"kind": "request"`, -12, `missing member "method"`},
 		{"WS-021/a wrong type is located", strings.Replace(example, `"auto_execute": true`, `"auto_execute": "yes"`, 1), `"yes"`, 0, "expected true or false"},
 		{"WS-021/an invalid identifier is located", strings.Replace(example, `"01JDX3K7Q4N9V8R2T6W5Y1Z0AB"`, `"01JDX3K7Q4N9V8R2T6W5Y1Z0AI"`, 1), `"01JDX3K7Q4N9V8R2T6W5Y1Z0AI"`, 0, "invalid ULID"},
 		{"WS-021/a duplicate identifier is rejected", strings.Replace(example, `"01JDX3K7Q4N9V8R2T6W5Y1Z0AH"`, `"01JDX3K7Q4N9V8R2T6W5Y1Z0AC"`, 1), "\"01JDX3K7Q4N9V8R2T6W5Y1Z0AC\",\n          \"name\": \"Authentication\"", 0, "already used at $.apis[0].id"},
@@ -229,7 +229,7 @@ func TestDecodeErrors(t *testing.T) {
 	})
 
 	t.Run("WS-021/a newer schema version is refused", func(t *testing.T) {
-		text := strings.Replace(example, `"schema_version": 1`, `"schema_version": 2`, 1)
+		text := strings.Replace(example, `"schema_version": 2`, `"schema_version": 3`, 1)
 		if _, err := Decode([]byte(text)); !errors.Is(err, ErrUnsupportedVersion) {
 			t.Errorf("Decode() error = %v, want %v", err, ErrUnsupportedVersion)
 		}

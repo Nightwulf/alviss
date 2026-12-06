@@ -125,7 +125,8 @@ type brunoImport struct {
 
 // Bruno converts a Bruno collection in the OpenCollection YAML format, as a
 // single YAML file or as ZIP archive of a collection stored as a tree of
-// files (XCH-011). The collection becomes an API, folders become groups,
+// files (XCH-034). The collection becomes an API that contains the requests
+// of all folders directly, with the settings of the folders transferred,
 // the collection variables the values of the base environment and the
 // environments the environments. A ZIP archive of a collection in the .bru
 // format is refused (XCH-012).

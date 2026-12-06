@@ -147,8 +147,8 @@ func (encode encoder) items(items []model.Item) array {
 	result := array{}
 	for _, item := range items {
 		switch typed := item.(type) {
-		case *model.Group:
-			result = append(result, encode.group(typed))
+		case *model.Chain:
+			result = append(result, encode.chain(typed))
 		case *model.Request:
 			result = append(result, encode.request(typed))
 		}
@@ -156,13 +156,27 @@ func (encode encoder) items(items []model.Item) array {
 	return result
 }
 
-func (encode encoder) group(group *model.Group) object {
-	values := group.Values.Saved()
-	return object{{"kind", "group"}, {"id", string(group.ID)}, {"name", group.Name}}.
-		addIf(values.Auth != nil, "auth", encode.auth(values.Auth)).
-		addIf(len(values.Headers) > 0, "headers", encode.headers(values.Headers)).
-		addIf(len(values.SuppressHeaders) > 0, "suppress_headers", encodeStrings(values.SuppressHeaders)).
-		add("items", encode.items(group.Items))
+// chain encodes a chain with the requests it refers to and its actions (SPECS
+// Appendix A.6).
+func (encode encoder) chain(chain *model.Chain) object {
+	values := chain.Values.Saved()
+	requests := array{}
+	for _, id := range chain.Requests {
+		requests = append(requests, string(id))
+	}
+	result := object{{"kind", model.KindChain}, {"id", string(chain.ID)}, {"name", chain.Name}, {"requests", requests}}
+	if len(values.Actions) > 0 {
+		actions := array{}
+		for _, action := range values.Actions {
+			actions = append(actions, object{{"id", string(action.ID)}, {"from", string(action.From)}, {"to", string(action.To)}, {"source", action.Source}}.
+				addIf(action.SourceExpression != "", "source_expression", action.SourceExpression).
+				add("target", action.Target).
+				add("target_expression", action.TargetExpression).
+				addIf(action.Template != "", "template", action.Template))
+		}
+		result = result.add("actions", actions)
+	}
+	return result
 }
 
 func (encode encoder) request(request *model.Request) object {
@@ -177,7 +191,8 @@ func (encode encoder) request(request *model.Request) object {
 		addIf(values.Auth != nil, "auth", encode.auth(values.Auth)).
 		addIf(values.Body.Type != "" && values.Body.Type != model.BodyNone, "body", encode.body(values.Body)).
 		addIf(values.TimeoutMS > 0, "timeout_ms", values.TimeoutMS).
-		addIf(values.AutoExecute, "auto_execute", true)
+		addIf(values.AutoExecute, "auto_execute", true).
+		addIf(values.WarnBeforeExecute, "warn_before_execute", true)
 	if len(values.Extractions) > 0 {
 		extractions := array{}
 		for _, extraction := range values.Extractions {
@@ -304,21 +319,14 @@ func currentNames(workspace *model.Workspace) map[model.ULID]string {
 		for _, declaration := range append(append([]*model.Declaration{}, api.Variables...), api.Secrets...) {
 			names[declaration.ID] = declaration.Name
 		}
-		var visit func(items []model.Item)
-		visit = func(items []model.Item) {
-			for _, item := range items {
-				switch typed := item.(type) {
-				case *model.Group:
-					visit(typed.Items)
-				case *model.Request:
-					names[typed.ID] = typed.Name
-					for _, extraction := range typed.Values.Saved().Extractions {
-						names[extraction.ID] = extraction.Name
-					}
+		for _, item := range api.Items {
+			if request, ok := item.(*model.Request); ok {
+				names[request.ID] = request.Name
+				for _, extraction := range request.Values.Saved().Extractions {
+					names[extraction.ID] = extraction.Name
 				}
 			}
 		}
-		visit(api.Items)
 	}
 	return names
 }

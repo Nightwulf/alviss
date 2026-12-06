@@ -55,32 +55,34 @@ func TestBruno(t *testing.T) {
 		}
 	})
 
-	t.Run("XCH-011/folders become groups with headers and authentication, items in their order", func(t *testing.T) {
+	t.Run("XCH-034/the requests of folders lie directly in the API in their order, with headers and authentication of the folder", func(t *testing.T) {
 		var top []string
 		for _, item := range api.Items {
+			if _, ok := item.(*model.Request); !ok {
+				t.Errorf("%s is no request", item.ItemName())
+			}
 			top = append(top, item.ItemName())
 		}
-		want := []string{"Orders", "form", "upload", "binary", "no file selected", "variants", "sparql", "unknown body", "api key header",
+		want := []string{"create order", "list orders", "form", "upload", "binary", "no file selected", "variants", "sparql", "unknown body", "api key header",
 			"api key query", "oauth", "oauth basic", "oauth password", "digest", "expressions", "form 2"}
 		if !reflect.DeepEqual(top, want) {
 			t.Errorf("items = %v", top)
 		}
-		orders := api.Items[0].(*model.Group)
-		saved := orders.Values.Saved()
-		if len(saved.Headers) != 1 || saved.Auth == nil || saved.Auth.Type != model.AuthBasic || refs(saved.Auth.Username) != "{{env.user}}" {
-			t.Errorf("orders = %+v", saved)
+		list := find(api, "list orders").Values.Saved()
+		if list.Auth == nil || list.Auth.Type != model.AuthBasic || refs(list.Auth.Username) != "{{env.user}}" || len(list.Headers) != 3 {
+			t.Errorf("list orders = %+v", list)
 		}
-		if orders.Items[0].ItemName() != "create order" || orders.Items[1].ItemName() != "list orders" {
-			t.Errorf("order of requests = %s, %s", orders.Items[0].ItemName(), orders.Items[1].ItemName())
+		if create := find(api, "create order").Values.Saved(); create.Auth == nil || create.Auth.Type != model.AuthNone || len(create.Headers) != 1 {
+			t.Errorf("create order = %+v", create)
 		}
 	})
 
 	t.Run("XCH-008/XCH-011/requests keep URL, parameters, headers, bodies and timeout", func(t *testing.T) {
 		list := find(api, "list orders").Values.Saved()
-		if list.Method != "GET" || refs(list.URL) != "{{env.host}}/{{env.api_version}}/orders/open" || list.TimeoutMS != 5000 || list.Auth != nil {
+		if list.Method != "GET" || refs(list.URL) != "{{env.host}}/{{env.api_version}}/orders/open" || list.TimeoutMS != 5000 {
 			t.Errorf("list = %+v", list)
 		}
-		if len(list.Query) != 2 || refs(list.Query[0].Value) != "{{env.count}}" || list.Query[1].Enabled || len(list.Headers) != 2 || list.Headers[1].Enabled {
+		if len(list.Query) != 2 || refs(list.Query[0].Value) != "{{env.count}}" || list.Query[1].Enabled || len(list.Headers) != 3 || list.Headers[2].Enabled {
 			t.Errorf("query = %+v, headers = %+v", list.Query, list.Headers)
 		}
 		create := find(api, "create order").Values.Saved()
@@ -205,7 +207,7 @@ func TestBruno(t *testing.T) {
 }
 
 func TestBrunoArchives(t *testing.T) {
-	t.Run("XCH-011/a ZIP archive of a collection stored as a tree of files is imported", func(t *testing.T) {
+	t.Run("XCH-034/a ZIP archive of a collection stored as a tree of files is imported without folders", func(t *testing.T) {
 		data, _ := os.ReadFile("testdata/bruno.zip")
 		result, err := Bruno(data, nil)
 		if err != nil {
@@ -216,16 +218,14 @@ func TestBrunoArchives(t *testing.T) {
 		for _, item := range api.Items {
 			top = append(top, item.ItemName())
 		}
-		if api.Name != "Tree Shop" || !reflect.DeepEqual(top, []string{"health", "Orders"}) {
+		if api.Name != "Tree Shop" || !reflect.DeepEqual(top, []string{"health", "old orders", "list orders"}) {
 			t.Fatalf("API %s, items = %v", api.Name, top)
 		}
-		orders := api.Items[1].(*model.Group)
-		if len(orders.Items) != 2 || orders.Items[0].ItemName() != "archive" || orders.Items[1].ItemName() != "list orders" ||
-			len(orders.Values.Saved().Headers) != 1 {
-			t.Errorf("orders = %+v", orders.Items)
-		}
-		if archive := orders.Items[0].(*model.Group); len(archive.Items) != 1 || archive.Items[0].ItemName() != "old orders" {
-			t.Errorf("archive = %+v", archive.Items)
+		// The header of the folder Orders reaches the requests of its subfolder.
+		for _, name := range []string{"old orders", "list orders"} {
+			if headers := find(api, name).Values.Saved().Headers; len(headers) == 0 {
+				t.Errorf("%s has no header of the folder", name)
+			}
 		}
 		if len(api.Environments) != 1 || api.Environments[0].Name != "staging" {
 			t.Errorf("environments = %+v", api.Environments)
@@ -235,7 +235,7 @@ func TestBrunoArchives(t *testing.T) {
 
 	t.Run("XCH-011/a ZIP archive with a bundled collection is imported", func(t *testing.T) {
 		data, _ := os.ReadFile("testdata/bruno-bundled.zip")
-		if result, err := Bruno(data, nil); err != nil || result.APIs[0].Name != "Shop" || len(result.APIs[0].Items) != 16 {
+		if result, err := Bruno(data, nil); err != nil || result.APIs[0].Name != "Shop" || len(result.APIs[0].Items) != 17 {
 			t.Errorf("Bruno() = %+v, %v", result, err)
 		}
 	})

@@ -43,31 +43,18 @@ func TestOpenAPI(t *testing.T) {
 		}
 	})
 
-	t.Run("XCH-015/one group per tag, operations in the group of their first tag or directly in the API", func(t *testing.T) {
+	t.Run("XCH-031/every operation becomes a request directly in the API in document order, tags are ignored", func(t *testing.T) {
 		var top []string
 		for _, item := range api.Items {
+			if _, ok := item.(*model.Request); !ok {
+				t.Errorf("%s is no request", item.ItemName())
+			}
 			top = append(top, item.ItemName())
 		}
-		want := []string{"pets", "orders", "misc", "upload", "binary", "vendor", "text", "xml", "empty", "optional", "missing",
-			"aliasedGet", "aliasedGet 2", "getItem", "raw", "cyclic", "getPet 2", "POST /duplicate"}
+		want := []string{"getPet", "updatePet", "deletePet", "GET /pets", "createPet", "getOrderItem", "createOrder", "upload", "binary",
+			"vendor", "text", "xml", "empty", "optional", "missing", "aliasedGet", "aliasedGet 2", "getItem", "raw", "cyclic", "getPet 2", "POST /duplicate"}
 		if !reflect.DeepEqual(top, want) {
 			t.Errorf("items = %v", top)
-		}
-		names := func(group model.Item) []string {
-			var result []string
-			for _, item := range group.(*model.Group).Items {
-				result = append(result, item.ItemName())
-			}
-			return result
-		}
-		if got := names(api.Items[0]); !reflect.DeepEqual(got, []string{"getPet", "updatePet", "deletePet", "GET /pets", "createPet"}) {
-			t.Errorf("pets = %v", got)
-		}
-		if got := names(api.Items[1]); !reflect.DeepEqual(got, []string{"getOrderItem"}) {
-			t.Errorf("orders = %v", got)
-		}
-		if got := names(api.Items[2]); !reflect.DeepEqual(got, []string{"createOrder"}) {
-			t.Errorf("misc = %v", got)
 		}
 	})
 

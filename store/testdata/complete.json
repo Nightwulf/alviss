@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "01JDX3K7Q4N9V8R2T6W5Y1Z001",
   "name": "Complete workspace – Größe",
   "apis": [
@@ -68,64 +68,76 @@
       ],
       "items": [
         {
-          "kind": "group",
-          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z007",
-          "name": "Orders",
-          "auth": { "type": "none" },
+          "kind": "request",
+          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z009",
+          "name": "createOrder",
+          "method": "POST",
+          "url": "/orders",
+          "query": [
+            { "name": "dry_run", "value": "true", "enabled": false }
+          ],
           "headers": [
-            { "name": "X-Group", "value": "orders" }
+            { "name": "Content-Type", "value": "application/json" }
           ],
           "suppress_headers": [
-            "X-Debug"
+            "X-Group"
           ],
-          "items": [
+          "auth": { "type": "api_key", "name": "X-Api-Key", "value": "fake-key", "in": "header" },
+          "body": {
+            "type": "json",
+            "lines": [
+              "{",
+              "  \"quantity\": 2",
+              "}"
+            ]
+          },
+          "timeout_ms": 1000,
+          "auto_execute": true,
+          "extractions": [
+            { "id": "01JDX3K7Q4N9V8R2T6W5Y1Z010", "name": "status", "source": "status" },
             {
-              "kind": "group",
-              "id": "01JDX3K7Q4N9V8R2T6W5Y1Z008",
-              "name": "Empty group",
-              "items": []
+              "id": "01JDX3K7Q4N9V8R2T6W5Y1Z011",
+              "name": "location",
+              "source": "header",
+              "expression": "Location",
+              "lifetime": { "seconds": 300 }
+            }
+          ]
+        },
+        {
+          "kind": "request",
+          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z008",
+          "name": "confirmOrder",
+          "method": "PUT",
+          "url": "/orders/confirm",
+          "warn_before_execute": true
+        },
+        {
+          "kind": "chain",
+          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z007",
+          "name": "Orders",
+          "requests": [
+            "01JDX3K7Q4N9V8R2T6W5Y1Z009",
+            "01JDX3K7Q4N9V8R2T6W5Y1Z008"
+          ],
+          "actions": [
+            {
+              "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0C1",
+              "from": "01JDX3K7Q4N9V8R2T6W5Y1Z009",
+              "to": "01JDX3K7Q4N9V8R2T6W5Y1Z008",
+              "source": "body",
+              "source_expression": "$.orders[0].id",
+              "target": "body",
+              "target_expression": "$.orderId",
+              "template": "order-{{value}}"
             },
             {
-              "kind": "request",
-              "id": "01JDX3K7Q4N9V8R2T6W5Y1Z009",
-              "name": "createOrder",
-              "method": "POST",
-              "url": "/orders",
-              "query": [
-                { "name": "dry_run", "value": "true", "enabled": false }
-              ],
-              "headers": [
-                { "name": "Content-Type", "value": "application/json" }
-              ],
-              "suppress_headers": [
-                "X-Group"
-              ],
-              "auth": {
-                "type": "api_key",
-                "name": "X-Api-Key",
-                "value": "fake-key",
-                "in": "header"
-              },
-              "body": {
-                "type": "json",
-                "lines": [
-                  "{",
-                  "  \"quantity\": 2",
-                  "}"
-                ]
-              },
-              "timeout_ms": 1000,
-              "auto_execute": true,
-              "extractions": [
-                { "id": "01JDX3K7Q4N9V8R2T6W5Y1Z010", "name": "status", "source": "status" },
-                {
-                  "id": "01JDX3K7Q4N9V8R2T6W5Y1Z011",
-                  "name": "location",
-                  "source": "header",
-                  "expression": "Location",
-                  "lifetime": { "seconds": 300 }
-                }
-              ]
+              "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0C2",
+              "from": "01JDX3K7Q4N9V8R2T6W5Y1Z009",
+              "to": "01JDX3K7Q4N9V8R2T6W5Y1Z008",
+              "source": "status",
+              "target": "header",
+              "target_expression": "X-Status"
             }
           ]
         },

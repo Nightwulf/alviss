@@ -1,0 +1,215 @@
+{
+  "schema_version": 1,
+  "id": "01JDX3K7Q4N9V8R2T6W5Y1Z001",
+  "name": "Complete workspace – Größe",
+  "apis": [
+    {
+      "id": "01JDX3K7Q4N9V8R2T6W5Y1Z002",
+      "name": "Shop API",
+      "settings": {
+        "timeout_ms": 5000,
+        "follow_redirects": false,
+        "max_redirects": 3,
+        "cookies": false,
+        "proxy": "http://proxy.example.org:3128"
+      },
+      "auth": {
+        "type": "basic",
+        "username": "{{env.user@01JDX3K7Q4N9V8R2T6W5Y1Z003}}",
+        "password": "fake"
+      },
+      "headers": [
+        { "name": "Accept", "value": "application/json" },
+        { "name": "X-Debug", "value": "1", "enabled": false }
+      ],
+      "variables": [
+        { "id": "01JDX3K7Q4N9V8R2T6W5Y1Z003", "name": "user" }
+      ],
+      "secrets": [
+        { "id": "01JDX3K7Q4N9V8R2T6W5Y1Z004", "name": "key_password" }
+      ],
+      "base_environment": {
+        "id": "01JDX3K7Q4N9V8R2T6W5Y1Z005",
+        "base_url": "https://api.example.org",
+        "values": [
+          {
+            "variable": "user@01JDX3K7Q4N9V8R2T6W5Y1Z003",
+            "value": "tester <\"quoted\"> & \\ \t ünïcödé"
+          }
+        ],
+        "headers": [
+          { "name": "X-Environment", "value": "base" },
+          { "name": "X-User", "value": "{{env.user@01JDX3K7Q4N9V8R2T6W5Y1Z003}}", "enabled": false }
+        ],
+        "tls": {
+          "verify": false,
+          "ca_files": [
+            "certs/ca.pem"
+          ],
+          "client_cert": {
+            "cert_file": "certs/client.pem",
+            "key_file": "certs/client.key",
+            "key_password_secret": "key_password@01JDX3K7Q4N9V8R2T6W5Y1Z004"
+          }
+        }
+      },
+      "environments": [
+        {
+          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z006",
+          "name": "production",
+          "protected": true,
+          "base_url": "https://shop.example.org",
+          "values": [],
+          "headers": [
+            { "name": "X-Environment", "value": "production" }
+          ],
+          "tls": {}
+        }
+      ],
+      "items": [
+        {
+          "kind": "group",
+          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z007",
+          "name": "Orders",
+          "auth": { "type": "none" },
+          "headers": [
+            { "name": "X-Group", "value": "orders" }
+          ],
+          "suppress_headers": [
+            "X-Debug"
+          ],
+          "items": [
+            {
+              "kind": "group",
+              "id": "01JDX3K7Q4N9V8R2T6W5Y1Z008",
+              "name": "Empty group",
+              "items": []
+            },
+            {
+              "kind": "request",
+              "id": "01JDX3K7Q4N9V8R2T6W5Y1Z009",
+              "name": "createOrder",
+              "method": "POST",
+              "url": "/orders",
+              "query": [
+                { "name": "dry_run", "value": "true", "enabled": false }
+              ],
+              "headers": [
+                { "name": "Content-Type", "value": "application/json" }
+              ],
+              "suppress_headers": [
+                "X-Group"
+              ],
+              "auth": {
+                "type": "api_key",
+                "name": "X-Api-Key",
+                "value": "fake-key",
+                "in": "header"
+              },
+              "body": {
+                "type": "json",
+                "lines": [
+                  "{",
+                  "  \"quantity\": 2",
+                  "}"
+                ]
+              },
+              "timeout_ms": 1000,
+              "auto_execute": true,
+              "extractions": [
+                { "id": "01JDX3K7Q4N9V8R2T6W5Y1Z010", "name": "status", "source": "status" },
+                {
+                  "id": "01JDX3K7Q4N9V8R2T6W5Y1Z011",
+                  "name": "location",
+                  "source": "header",
+                  "expression": "Location",
+                  "lifetime": { "seconds": 300 }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "request",
+          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z012",
+          "name": "login",
+          "method": "POST",
+          "url": "https://auth.example.org/token",
+          "auth": {
+            "type": "oauth2_client_credentials",
+            "token_url": "https://auth.example.org/oauth/token",
+            "client_id": "client",
+            "client_secret": "fake-secret",
+            "scope": "orders:read",
+            "extra_params": [
+              { "name": "audience", "value": "shop" }
+            ],
+            "client_auth": "post",
+            "expiry_margin_s": 60,
+            "retry_on_401": true
+          },
+          "body": {
+            "type": "form_urlencoded",
+            "fields": [
+              { "name": "grant_type", "value": "client_credentials" }
+            ]
+          }
+        },
+        {
+          "kind": "request",
+          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z013",
+          "name": "upload",
+          "method": "PUT",
+          "url": "/files",
+          "body": {
+            "type": "multipart",
+            "parts": [
+              { "name": "description", "kind": "text", "value": "a file" },
+              {
+                "name": "file",
+                "kind": "file",
+                "path": "data/file.bin",
+                "content_type": "application/octet-stream",
+                "enabled": false
+              }
+            ]
+          }
+        },
+        {
+          "kind": "request",
+          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z014",
+          "name": "binary",
+          "method": "PURGE",
+          "url": "/cache",
+          "body": { "type": "binary", "path": "data/payload.bin" }
+        },
+        {
+          "kind": "request",
+          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z015",
+          "name": "text",
+          "method": "POST",
+          "url": "/notes",
+          "body": {
+            "type": "text",
+            "lines": [
+              "first line",
+              ""
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "01JDX3K7Q4N9V8R2T6W5Y1Z016",
+      "name": "Empty API",
+      "variables": [],
+      "secrets": [],
+      "base_environment": {
+        "id": "01JDX3K7Q4N9V8R2T6W5Y1Z017",
+        "values": []
+      },
+      "environments": [],
+      "items": []
+    }
+  ]
+}

@@ -177,14 +177,13 @@ func TestEnvironments(t *testing.T) {
 func TestHeaderInheritance(t *testing.T) {
 	enabled := func(name, value string) Header { return Header{Name: name, Value: value, Enabled: true} }
 
-	t.Run("HTTP-022/headers of API and groups apply to contained requests", func(t *testing.T) {
+	t.Run("HTTP-027/headers of API and chain apply to contained requests", func(t *testing.T) {
 		workspace := newTestWorkspace(t)
 		api := mustAPI(t, workspace, "API")
 		api.Values.SetWorking(APIValues{Headers: []Header{enabled("Accept", "application/json"), enabled("X-API", "1")}})
 		outer := mustGroup(t, workspace, api.ID, "outer")
 		outer.Values.SetWorking(GroupValues{Headers: []Header{enabled("X-Outer", "o")}})
-		inner := mustGroup(t, workspace, outer.ID, "inner")
-		request := mustRequest(t, workspace, inner.ID, "request")
+		request := mustRequest(t, workspace, outer.ID, "request")
 		inheritance, _ := workspace.Inherited(request.ID)
 		headers := EffectiveHeaders(inheritance.Headers, []Header{enabled("X-Own", "r")}, nil)
 		want := []Header{enabled("Accept", "application/json"), enabled("X-API", "1"), enabled("X-Outer", "o"), enabled("X-Own", "r")}

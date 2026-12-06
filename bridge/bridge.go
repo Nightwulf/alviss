@@ -15,6 +15,7 @@ import "C"
 import (
 	"image"
 	"runtime/cgo"
+	"strings"
 	"sync/atomic"
 	"unsafe"
 )
@@ -167,10 +168,31 @@ func ShowAPI(api string) {
 	C.bridge_show_api(stringData(api), C.size_t(len(api)))
 }
 
-// ShowGroup loads a group into the group editor, given as JSON as described
-// at bridge_show_group in bridge.h. It must be called on the UI thread.
-func ShowGroup(group string) {
-	C.bridge_show_group(stringData(group), C.size_t(len(group)))
+// ShowChain loads a chain into the chain editor, given as JSON as described
+// at bridge_show_chain in bridge.h. It must be called on the UI thread.
+func ShowChain(chain string) {
+	C.bridge_show_chain(stringData(chain), C.size_t(len(chain)))
+}
+
+// SetChainRun shows the last run of the selected chain, given as JSON as
+// described at bridge_set_chain_run in bridge.h. It must be called on the UI
+// thread.
+func SetChainRun(run string) {
+	C.bridge_set_chain_run(stringData(run), C.size_t(len(run)))
+}
+
+// SetActionPending shows text about the action being created with the
+// context menus, or nothing if text is empty (CHN-012). It must be called on
+// the UI thread.
+func SetActionPending(text string) {
+	C.bridge_set_action_pending(stringData(text), C.size_t(len(text)))
+}
+
+// SetActionProblem closes the action dialog if problem is empty, and
+// otherwise keeps it open and states problem (CHN-004). It must be called on
+// the UI thread.
+func SetActionProblem(problem string) {
+	C.bridge_set_action_problem(stringData(problem), C.size_t(len(problem)))
 }
 
 // SetEnvironments shows the environments of an API in the environment
@@ -697,6 +719,132 @@ func baseURLFieldState() baseURLField {
 	text, problem := make([]byte, 256), make([]byte, 256)
 	marked := C.bridge_base_url_field((*C.char)(unsafe.Pointer(&text[0])), C.size_t(len(text)), (*C.char)(unsafe.Pointer(&problem[0])), C.size_t(len(problem))) != 0
 	return baseURLField{Text: C.GoString((*C.char)(unsafe.Pointer(&text[0]))), Problem: C.GoString((*C.char)(unsafe.Pointer(&problem[0]))), Marked: marked}
+}
+
+// columnWidths resizes the main window to width × height if needed and
+// returns the widths of its columns. It must be called on the UI thread.
+func columnWidths(width, height int) [3]int {
+	var sizes [3]C.int
+	C.bridge_column_widths(C.int(width), C.int(height), &sizes[0], 3)
+	return [3]int{int(sizes[0]), int(sizes[1]), int(sizes[2])}
+}
+
+// statusLines returns the lines shown in the status of the response. It must
+// be called on the UI thread.
+func statusLines() []string {
+	buffer := make([]byte, 4096)
+	count := C.bridge_status_lines((*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer)))
+	if count == 0 {
+		return nil
+	}
+	return strings.Split(C.GoString((*C.char)(unsafe.Pointer(&buffer[0]))), "\n")
+}
+
+// clickStatus clicks the status of the response and returns the text of the
+// popup that opened, whether one opened and whether its text is read-only
+// and selectable. It must be called on the UI thread.
+func clickStatus() (text string, opened, selectable bool) {
+	buffer := make([]byte, 8192)
+	result := C.bridge_click_status((*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer)))
+	return C.GoString((*C.char)(unsafe.Pointer(&buffer[0]))), result != 0, result == 1
+}
+
+// chainSteps returns the texts of the cards and actions of the chain editor.
+// It must be called on the UI thread.
+func chainSteps() []string {
+	buffer := make([]byte, 8192)
+	if C.bridge_chain_steps((*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer))) == 0 {
+		return nil
+	}
+	return strings.Split(C.GoString((*C.char)(unsafe.Pointer(&buffer[0]))), "\n")
+}
+
+// selectChainStep selects a row of the chain editor. It must be called on the
+// UI thread.
+func selectChainStep(row int) {
+	C.bridge_select_chain_step(C.int(row))
+}
+
+// clickChainButton clicks Add action (0), Edit action (1) or Delete action
+// (2) and reports whether it was enabled. It must be called on the UI thread.
+func clickChainButton(button int) bool {
+	return C.bridge_click_chain_button(C.int(button)) != 0
+}
+
+// fillActionDialog sets the fields of the action dialog, given as JSON. It
+// must be called on the UI thread.
+func fillActionDialog(state string) {
+	C.bridge_fill_action_dialog(stringData(state), C.size_t(len(state)))
+}
+
+// actionDialog clicks OK if accept holds and returns whether the action
+// dialog is open and the problem it shows. It must be called on the UI
+// thread.
+func actionDialog(accept bool) (open bool, problem string) {
+	buffer := make([]byte, 1024)
+	open = C.bridge_action_dialog((*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer)), boolValue(accept)) != 0
+	return open, C.GoString((*C.char)(unsafe.Pointer(&buffer[0])))
+}
+
+// chainRunState returns the lines of the run list as described at
+// bridge_chain_run_state in bridge.h and whether it is shown. It must be
+// called on the UI thread.
+func chainRunState() ([]string, bool) {
+	buffer := make([]byte, 4096)
+	shown := C.bridge_chain_run_state((*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer))) != 0
+	return strings.Split(C.GoString((*C.char)(unsafe.Pointer(&buffer[0]))), "\n"), shown
+}
+
+// clickRun clicks Run chain (0), Restart (1) or triggers the menu entry Run
+// chain (2). It must be called on the UI thread.
+func clickRun(target int) {
+	C.bridge_click_run(C.int(target))
+}
+
+// selectRunRow selects a row of the run list. It must be called on the UI
+// thread.
+func selectRunRow(row int) {
+	C.bridge_select_run_row(C.int(row))
+}
+
+// runChainEnabled reports whether the menu entry Run chain is enabled. It
+// must be called on the UI thread.
+func runChainEnabled() bool {
+	return C.bridge_run_chain_enabled() != 0
+}
+
+// responseMenu builds the context menu of the response view for a click at
+// line and column and reports whether Use as action source is enabled; it
+// triggers the entry if trigger holds. It must be called on the UI thread.
+func responseMenu(line, column int, trigger bool) bool {
+	return C.bridge_response_menu(C.int(line), C.int(column), boolValue(trigger)) != 0
+}
+
+// bodyMenu builds the context menu of the request body for a click at
+// position and reports whether Use as action target is enabled; it triggers
+// the entry if trigger holds. It must be called on the UI thread.
+func bodyMenu(position int, trigger bool) bool {
+	return C.bridge_body_menu(C.int(position), boolValue(trigger)) != 0
+}
+
+// statusMessage returns the message of the status bar. It must be called on
+// the UI thread.
+func statusMessage() string {
+	buffer := make([]byte, 1024)
+	C.bridge_status_message((*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer)))
+	return C.GoString((*C.char)(unsafe.Pointer(&buffer[0])))
+}
+
+// clickWarnBeforeExecute clicks the checkbox Warn before execute. It must be
+// called on the UI thread.
+func clickWarnBeforeExecute() {
+	C.bridge_click_warn_before_execute()
+}
+
+// closeActionDialog cancels the action dialog. It must be called on the UI
+// thread.
+func closeActionDialog() {
+	C.bridge_close_action_dialog()
 }
 
 // environmentListHeight returns the height of the environment list of the

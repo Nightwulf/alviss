@@ -24,8 +24,8 @@ func TestImportPreview(t *testing.T) {
 			APIs: []importedAPI{{
 				Name: "Shop",
 				Items: []importedItem{
-					{Kind: model.KindGroup, Name: "orders", Items: []importedItem{{Kind: model.KindRequest, Name: "list", Method: "GET"}}},
-					{Kind: model.KindRequest, Name: "health", Method: "GET"},
+					{Kind: model.KindRequest, Name: "list", Method: "GET", Items: []importedItem{}},
+					{Kind: model.KindRequest, Name: "health", Method: "GET", Items: []importedItem{}},
 				},
 				Environments: []string{"Base environment", "staging"},
 				Variables:    []string{"host"},
@@ -141,8 +141,7 @@ func newImportResult(t *testing.T, name string) *importer.Result {
 		t.Fatal(err)
 	}
 	scratch.APIs = append(scratch.APIs, api)
-	group, _ := scratch.AddGroup(api.ID, "orders")
-	scratch.AddRequest(group.ID, "list")
+	scratch.AddRequest(api.ID, "list")
 	scratch.AddRequest(api.ID, "health")
 	scratch.AddEnvironment(api.ID, "staging")
 	scratch.AddVariable(api.ID, "host")

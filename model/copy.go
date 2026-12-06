@@ -78,6 +78,17 @@ func remapItem(item Item, mapping map[ULID]ULID) Item {
 			copied.Items = append(copied.Items, remapItem(child, mapping))
 		}
 		return copied
+	case *Chain:
+		// The requests a chain refers to are copied only together with
+		// their API; otherwise the copy refers to the same requests.
+		copied := &Chain{ID: mapping[typed.ID], Name: typed.Name, Values: remapTracked(typed.Values, mapping)}
+		for _, id := range typed.Requests {
+			if replacement, ok := mapping[id]; ok {
+				id = replacement
+			}
+			copied.Requests = append(copied.Requests, id)
+		}
+		return copied
 	case *Request:
 		return &Request{ID: mapping[typed.ID], Name: typed.Name, Values: remapTracked(typed.Values, mapping)}
 	}

@@ -304,3 +304,29 @@ func writeValue(t *testing.T, text *strings.Builder, value any) {
 		text.Write(encoded)
 	}
 }
+
+func TestSingular(t *testing.T) {
+	t.Run("CHN-004/only paths of member names and single indexes select exactly one value", func(t *testing.T) {
+		cases := map[string]bool{
+			"$":                     true,
+			"$.hotels[0].code":      true,
+			"$['hotels'][-1].code":  true,
+			"$.a.b.c":               true,
+			"$.hotels[*].code":      false,
+			"$.hotels.*":            false,
+			"$..code":               false,
+			"$.hotels[0:2].code":    false,
+			"$.hotels[0,1].code":    false,
+			"$['hotels','regions']": false,
+		}
+		for text, want := range cases {
+			query, err := Parse(text)
+			if err != nil {
+				t.Fatalf("Parse(%q) error = %v", text, err)
+			}
+			if got := query.Singular(); got != want {
+				t.Errorf("Singular(%q) = %v, want %v", text, got, want)
+			}
+		}
+	})
+}

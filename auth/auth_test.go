@@ -133,8 +133,7 @@ func TestDescribe(t *testing.T) {
 		t.Fatal(err)
 	}
 	api, _ := workspace.AddAPI("Shop")
-	group, _ := workspace.AddGroup(api.ID, "Orders")
-	request, _ := workspace.AddRequest(group.ID, "list")
+	request, _ := workspace.AddRequest(api.ID, "list")
 
 	t.Run("AUTH-014/the applied authentication and its origin are described", func(t *testing.T) {
 		cases := []struct {
@@ -145,7 +144,7 @@ func TestDescribe(t *testing.T) {
 			{nil, "", "Applied: No authentication"},
 			{&model.Auth{Type: model.AuthBasic}, request.ID, "Applied: Basic authentication, defined here"},
 			{&model.Auth{Type: model.AuthBearer}, api.ID, "Applied: Bearer token, inherited from the API Shop"},
-			{&model.Auth{Type: model.AuthAPIKey}, group.ID, "Applied: API key, inherited from the group Orders"},
+			{&model.Auth{Type: model.AuthAPIKey}, api.ID, "Applied: API key, inherited from the API Shop"},
 			{&model.Auth{Type: model.AuthOAuth2ClientCredentials}, "", "Applied: OAuth 2.0 Client Credentials"},
 		}
 		for _, entry := range cases {

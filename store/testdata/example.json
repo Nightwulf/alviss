@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AB",
   "name": "Example workspace",
   "apis": [
@@ -35,38 +35,39 @@
       ],
       "items": [
         {
-          "kind": "group",
+          "kind": "request",
+          "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AJ",
+          "name": "getToken",
+          "method": "POST",
+          "url": "/{{env.api_version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD}}/auth/token",
+          "auth": { "type": "none" },
+          "body": {
+            "type": "json",
+            "lines": [
+              "{",
+              "  \"secret\": \"{{secret.client_secret@01JDX3K7Q4N9V8R2T6W5Y1Z0AE}}\"",
+              "}"
+            ]
+          },
+          "auto_execute": true,
+          "extractions": [
+            {
+              "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AK",
+              "name": "token",
+              "source": "body",
+              "expression": "$.access_token",
+              "sensitive": true,
+              "lifetime": { "field": "$.expires_in" },
+              "retry_on_401": true
+            }
+          ]
+        },
+        {
+          "kind": "chain",
           "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AH",
           "name": "Authentication",
-          "items": [
-            {
-              "kind": "request",
-              "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AJ",
-              "name": "getToken",
-              "method": "POST",
-              "url": "/{{env.api_version@01JDX3K7Q4N9V8R2T6W5Y1Z0AD}}/auth/token",
-              "auth": { "type": "none" },
-              "body": {
-                "type": "json",
-                "lines": [
-                  "{",
-                  "  \"secret\": \"{{secret.client_secret@01JDX3K7Q4N9V8R2T6W5Y1Z0AE}}\"",
-                  "}"
-                ]
-              },
-              "auto_execute": true,
-              "extractions": [
-                {
-                  "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AK",
-                  "name": "token",
-                  "source": "body",
-                  "expression": "$.access_token",
-                  "sensitive": true,
-                  "lifetime": { "field": "$.expires_in" },
-                  "retry_on_401": true
-                }
-              ]
-            }
+          "requests": [
+            "01JDX3K7Q4N9V8R2T6W5Y1Z0AJ"
           ]
         }
       ]

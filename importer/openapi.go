@@ -34,8 +34,6 @@ type openAPIImport struct {
 	build *builder
 	api   *apiBuilder
 	root  *object
-	// groups maps tags to their groups.
-	groups map[string]*model.Group
 }
 
 // OpenAPI creates an API with its requests from an OpenAPI 3.0 or 3.1
@@ -68,9 +66,8 @@ func OpenAPI(data []byte, secrets Secrets) (*Result, error) {
 	}
 	info := asObject(root.get("info"))
 	build.result.Name = text(info.get("title"))
-	conversion := &openAPIImport{build: build, api: build.addAPI(build.result.Name), root: root, groups: map[string]*model.Group{}}
+	conversion := &openAPIImport{build: build, api: build.addAPI(build.result.Name), root: root}
 	conversion.servers()
-	conversion.tags()
 	conversion.securityDefault()
 	conversion.paths()
 	if root.get("webhooks") != nil {
@@ -100,25 +97,6 @@ func (conversion *openAPIImport) servers() {
 	}
 }
 
-// tags creates the groups of the declared tags in their order; groups of
-// tags used but not declared follow in the order of first use (XCH-015).
-func (conversion *openAPIImport) tags() {
-	for _, entry := range asList(conversion.root.get("tags")) {
-		conversion.group(text(asObject(entry).get("name")))
-	}
-}
-
-func (conversion *openAPIImport) group(tag string) *model.Group {
-	if group := conversion.groups[tag]; group != nil {
-		return group
-	}
-	group := conversion.build.group(tag)
-	group.Values = model.NewTracked(model.GroupValues{})
-	conversion.groups[tag] = group
-	conversion.api.api.Items = append(conversion.api.api.Items, group)
-	return group
-}
-
 // securityDefault applies the security requirement of the document to the
 // API (XCH-019).
 func (conversion *openAPIImport) securityDefault() {
@@ -129,8 +107,8 @@ func (conversion *openAPIImport) securityDefault() {
 	}
 }
 
-// paths creates one request per operation, in the group of its first tag or
-// directly in the API (XCH-015).
+// paths creates one request per operation directly in the API, ignoring tags
+// (XCH-031).
 func (conversion *openAPIImport) paths() {
 	paths := asObject(conversion.root.get("paths"))
 	for _, path := range paths.names() {
@@ -168,13 +146,8 @@ func (conversion *openAPIImport) operation(path, method string, operation *objec
 		}
 	}
 	request.Values = model.NewTracked(values)
-	tags := asList(operation.get("tags"))
-	if len(tags) == 0 {
-		conversion.api.api.Items = append(conversion.api.api.Items, request)
-		return
-	}
-	group := conversion.group(text(tags[0]))
-	group.Items = append(group.Items, request)
+	// Tags are ignored; every request lies directly in the API (XCH-031).
+	conversion.api.api.Items = append(conversion.api.api.Items, request)
 }
 
 // parameters adds the query and header parameters of the path item and the

@@ -54,17 +54,6 @@ func TestApplyEditor(t *testing.T) {
 	})
 }
 
-func TestApplyGroup(t *testing.T) {
-	t.Run("AUTH-002/the authentication of a group is stored", func(t *testing.T) {
-		fixture := newEditorFixture(t)
-		var values model.GroupValues
-		applyGroup(&values, groupState{Auth: &authState{Type: model.AuthBasic, Username: "user"}}, fixture.refs)
-		if values.Auth == nil || values.Auth.Type != model.AuthBasic || values.Auth.Username != "user" {
-			t.Errorf("auth = %+v", values.Auth)
-		}
-	})
-}
-
 func TestEditorView(t *testing.T) {
 	t.Run("HTTP-004/multipart parts are shown with file paths, a missing body type as none", func(t *testing.T) {
 		fixture := newEditorFixture(t)

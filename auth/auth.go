@@ -171,15 +171,14 @@ func Describe(workspace *model.Workspace, authentication *model.Auth, from, self
 			kind = i18n.Tr("OAuth 2.0 Client Credentials")
 		}
 	}
-	switch {
-	case from == "":
+	// Requests inherit from their API only (AUTH-026).
+	switch from {
+	case "":
 		return i18n.Tr("Applied: %1", kind)
-	case from == self:
+	case self:
 		return i18n.Tr("Applied: %1, defined here", kind)
-	case workspace.Kind(from) == model.KindAPI:
-		return i18n.Tr("Applied: %1, inherited from the API %2", kind, workspace.ElementName(from))
 	}
-	return i18n.Tr("Applied: %1, inherited from the group %2", kind, workspace.ElementName(from))
+	return i18n.Tr("Applied: %1, inherited from the API %2", kind, workspace.ElementName(from))
 }
 
 // usesSecret reports whether a stored template references a secret.

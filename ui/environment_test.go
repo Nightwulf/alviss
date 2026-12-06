@@ -232,26 +232,6 @@ func TestEnvironmentPresenter(t *testing.T) {
 		}
 	})
 
-	t.Run("HTTP-023/a group suppresses inherited headers", func(t *testing.T) {
-		presenter, screen, path := newOpenPresenter(t)
-		addRequest(t, presenter, "list")
-		api := presenter.workspace.APIs[0]
-		api.Values = model.NewTracked(model.APIValues{Settings: model.DefaultSettings(), Headers: []model.Header{{Name: "X-Trace", Value: "1", Enabled: true}}})
-		presenter.Command(`{"command":"new_group","name":"Group","id":"` + string(api.ID) + `"}`)
-		groupID := presenter.selected
-		if shown := screen.groups[len(screen.groups)-1]; len(shown.Inherited) != 1 || !shown.Inherited[0].Sent || shown.Inherited[0].From != api.Name {
-			t.Fatalf("group editor = %+v", shown)
-		}
-		encoded, _ := json.Marshal(groupState{Headers: []editorRow{{Name: "X-Group", Value: "g", Enabled: true}}, SuppressHeaders: []string{"X-Trace"}})
-		presenter.Command(`{"command":"edit_group","id":"` + string(groupID) + `","state":` + string(encoded) + `}`)
-		presenter.Command(`{"command":"save"}`)
-		flush(t, presenter)
-		saved := readWorkspace(t, path).APIs[0].Items[1].(*model.Group).Values.Saved()
-		if len(saved.SuppressHeaders) != 1 || saved.Headers[0].Name != "X-Group" {
-			t.Errorf("saved group = %+v", saved)
-		}
-	})
-
 	t.Run("HTTP-005/moving the workspace directory with its files keeps requests working", func(t *testing.T) {
 		server := echoServer(t)
 		presenter, screen, path := newOpenPresenter(t)

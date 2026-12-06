@@ -307,14 +307,13 @@ func (presenter *Presenter) cancelImport() {
 	presenter.pendingImport = nil
 }
 
+// importedItems returns the requests of an import, which contains no chains
+// (XCH-030, XCH-031, XCH-034).
 func importedItems(items []model.Item) []importedItem {
 	result := []importedItem{}
 	for _, item := range items {
-		switch typed := item.(type) {
-		case *model.Group:
-			result = append(result, importedItem{Kind: model.KindGroup, Name: typed.Name, Items: importedItems(typed.Items)})
-		case *model.Request:
-			result = append(result, importedItem{Kind: model.KindRequest, Name: typed.Name, Method: typed.Values.Saved().Method})
+		if request, ok := item.(*model.Request); ok {
+			result = append(result, importedItem{Kind: model.KindRequest, Name: request.Name, Method: request.Values.Saved().Method})
 		}
 	}
 	return result

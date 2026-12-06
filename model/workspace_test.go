@@ -64,28 +64,67 @@ func TestTracked(t *testing.T) {
 }
 
 func TestWorkspaceStructure(t *testing.T) {
-	t.Run("ORG-001/APIs contain groups and requests, groups contain groups and requests", func(t *testing.T) {
+	t.Run("ORG-018/APIs contain chains and requests", func(t *testing.T) {
 		workspace := newTestWorkspace(t)
 		api := mustAPI(t, workspace, "API")
-		group := mustGroup(t, workspace, api.ID, "Group")
-		inner := mustGroup(t, workspace, group.ID, "Inner")
+		chain := mustChain(t, workspace, api.ID, "Chain")
 		mustRequest(t, workspace, api.ID, "top")
-		mustRequest(t, workspace, group.ID, "in group")
-		mustRequest(t, workspace, inner.ID, "in inner")
-		if len(api.Items) != 2 || len(group.Items) != 2 || len(inner.Items) != 1 {
-			t.Errorf("items: API %d, group %d, inner %d", len(api.Items), len(group.Items), len(inner.Items))
+		if len(api.Items) != 2 || workspace.Kind(chain.ID) != KindChain {
+			t.Errorf("items: API %d", len(api.Items))
+		}
+		if _, err := workspace.AddRequest(chain.ID, "in chain"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("AddRequest() into a chain error = %v", err)
 		}
 	})
 
-	t.Run("ORG-002/groups nest to arbitrary depth", func(t *testing.T) {
+	t.Run("ORG-018/chains are not nested", func(t *testing.T) {
 		workspace := newTestWorkspace(t)
-		parent := mustAPI(t, workspace, "API").ID
-		for depth := range 100 {
-			parent = mustGroup(t, workspace, parent, fmt.Sprint("level ", depth)).ID
+		api := mustAPI(t, workspace, "API")
+		chain := mustChain(t, workspace, api.ID, "Chain")
+		other := mustChain(t, workspace, api.ID, "Other")
+		request := mustRequest(t, workspace, api.ID, "request")
+		for _, parent := range []ULID{chain.ID, request.ID} {
+			if _, err := workspace.AddChain(parent, "inner"); !errors.Is(err, ErrInvalidMove) {
+				t.Errorf("AddChain(%s) error = %v", parent, err)
+			}
 		}
-		request := mustRequest(t, workspace, parent, "deep")
-		if found, _ := workspace.Item(request.ID); found != request {
-			t.Error("the deeply nested request is not found")
+		if _, err := workspace.AddChain("unknown", "inner"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("AddChain(unknown) error = %v", err)
+		}
+		if err := workspace.Move(other.ID, chain.ID, 0); !errors.Is(err, ErrInvalidMove) {
+			t.Errorf("Move() of a chain into a chain error = %v", err)
+		}
+	})
+
+	t.Run("ORG-018/chain names are unique among the chains of an API", func(t *testing.T) {
+		workspace := newTestWorkspace(t)
+		api := mustAPI(t, workspace, "API")
+		chain := mustChain(t, workspace, api.ID, "Chain")
+		other := mustChain(t, workspace, api.ID, "Other")
+		if _, err := workspace.AddChain(api.ID, "Chain"); !errors.Is(err, ErrDuplicateName) {
+			t.Errorf("AddChain() error = %v", err)
+		}
+		if _, err := workspace.AddChain(api.ID, " "); !errors.Is(err, ErrEmptyName) {
+			t.Errorf("AddChain() error = %v", err)
+		}
+		if err := workspace.Rename(other.ID, "Chain"); !errors.Is(err, ErrDuplicateName) {
+			t.Errorf("Rename() error = %v", err)
+		}
+		if err := workspace.Rename(chain.ID, "Chain"); err != nil {
+			t.Errorf("renaming a chain to its own name: %v", err)
+		}
+		copied, err := workspace.Duplicate(chain.ID, func(name string, attempt int) string {
+			return fmt.Sprintf("%s copy %d", name, attempt)
+		})
+		if found, _ := workspace.Item(copied); err != nil || found.ItemName() != "Chain copy 1" {
+			t.Errorf("Duplicate() = %v, %v", found, err)
+		}
+		mustChain(t, workspace, api.ID, "Chain copy 2")
+		copied, _ = workspace.Duplicate(chain.ID, func(name string, attempt int) string {
+			return fmt.Sprintf("%s copy %d", name, attempt)
+		})
+		if found, _ := workspace.Item(copied); found.ItemName() != "Chain copy 3" {
+			t.Errorf("second copy = %s", found.ItemName())
 		}
 	})
 
@@ -230,11 +269,8 @@ func TestWorkspaceStructure(t *testing.T) {
 		workspace := newTestWorkspace(t)
 		api := mustAPI(t, workspace, "API")
 		group := mustGroup(t, workspace, api.ID, "Group")
-		inner := mustGroup(t, workspace, group.ID, "Inner")
-		for _, target := range []ULID{group.ID, inner.ID} {
-			if err := workspace.Move(group.ID, target, 0); !errors.Is(err, ErrInvalidMove) {
-				t.Errorf("Move() into %s error = %v, want %v", target, err, ErrInvalidMove)
-			}
+		if err := workspace.Move(group.ID, group.ID, 0); !errors.Is(err, ErrInvalidMove) {
+			t.Errorf("Move() into itself error = %v, want %v", err, ErrInvalidMove)
 		}
 	})
 
@@ -357,11 +393,24 @@ func mustAPI(t *testing.T, workspace *Workspace, name string) *API {
 	return api
 }
 
+// mustGroup adds a group of schema version 1 to the API or group parent.
+// Groups exist only while such a file is read, so they are added directly.
 func mustGroup(t *testing.T, workspace *Workspace, parent ULID, name string) *Group {
 	t.Helper()
-	group, err := workspace.AddGroup(parent, name)
+	items, _, err := workspace.container(parent)
 	mustSucceed(t, err)
+	id, err := NewULID()
+	mustSucceed(t, err)
+	group := &Group{ID: id, Name: name, Values: NewTracked(GroupValues{})}
+	*items = append(*items, group)
 	return group
+}
+
+func mustChain(t *testing.T, workspace *Workspace, api ULID, name string) *Chain {
+	t.Helper()
+	chain, err := workspace.AddChain(api, name)
+	mustSucceed(t, err)
+	return chain
 }
 
 func mustRequest(t *testing.T, workspace *Workspace, parent ULID, name string) *Request {

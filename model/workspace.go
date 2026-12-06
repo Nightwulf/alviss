@@ -30,7 +30,7 @@ var (
 const (
 	KindWorkspace = "workspace"
 	KindAPI       = "api"
-	KindGroup     = "group"
+	KindChain     = "chain"
 	KindRequest   = "request"
 )
 
@@ -86,13 +86,13 @@ func NewAPI(name string) (*API, error) {
 	}, nil
 }
 
-// NewGroup returns an empty group with a new identifier.
-func NewGroup(name string) (*Group, error) {
+// NewChain returns an empty chain with a new identifier.
+func NewChain(name string) (*Chain, error) {
 	id, err := NewULID()
 	if err != nil {
 		return nil, err
 	}
-	return &Group{ID: id, Name: name, Values: NewTracked(GroupValues{})}, nil
+	return &Chain{ID: id, Name: name, Values: NewTracked(ChainValues{})}, nil
 }
 
 // NewRequest returns a GET request without body with a new identifier.
@@ -127,24 +127,28 @@ func (workspace *Workspace) InsertAPI(api *API) error {
 	return nil
 }
 
-// AddGroup appends a new group named name to the API or group parent.
-func (workspace *Workspace) AddGroup(parent ULID, name string) (*Group, error) {
-	if strings.TrimSpace(name) == "" {
-		return nil, ErrEmptyName
+// AddChain appends a new chain named name to the API parent. Chains are not
+// nested (ORG-013).
+func (workspace *Workspace) AddChain(parent ULID, name string) (*Chain, error) {
+	api := workspace.API(parent)
+	if api == nil {
+		if _, ok := workspace.find(parent); !ok {
+			return nil, fmt.Errorf("%w: %s", ErrNotFound, parent)
+		}
+		return nil, fmt.Errorf("%w: a chain can only be created directly in an API", ErrInvalidMove)
 	}
-	items, _, err := workspace.container(parent)
+	if err := checkChainName(api, name, ""); err != nil {
+		return nil, err
+	}
+	chain, err := NewChain(name)
 	if err != nil {
 		return nil, err
 	}
-	group, err := NewGroup(name)
-	if err != nil {
-		return nil, err
-	}
-	*items = append(*items, group)
-	return group, nil
+	api.Items = append(api.Items, chain)
+	return chain, nil
 }
 
-// AddRequest appends a new request named name to the API or group parent.
+// AddRequest appends a new request named name to the API or chain parent.
 func (workspace *Workspace) AddRequest(parent ULID, name string) (*Request, error) {
 	items, api, err := workspace.container(parent)
 	if err != nil {
@@ -161,7 +165,7 @@ func (workspace *Workspace) AddRequest(parent ULID, name string) (*Request, erro
 	return request, nil
 }
 
-// Rename renames the API, group or request id. It keeps the identifier
+// Rename renames the API, chain or request id. It keeps the identifier
 // (ORG-004).
 func (workspace *Workspace) Rename(id ULID, name string) error {
 	if api := workspace.API(id); api != nil {
@@ -176,9 +180,9 @@ func (workspace *Workspace) Rename(id ULID, name string) error {
 		return fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
 	switch item := (*place.items)[place.index].(type) {
-	case *Group:
-		if strings.TrimSpace(name) == "" {
-			return ErrEmptyName
+	case *Chain:
+		if err := checkChainName(place.api, name, id); err != nil {
+			return err
 		}
 		item.Name = name
 	case *Request:
@@ -191,8 +195,8 @@ func (workspace *Workspace) Rename(id ULID, name string) error {
 }
 
 // Move moves the element id to position within parent. An API is moved
-// within the workspace, whose identifier is then parent. A group or request
-// is moved into an API or group of any API. Identifiers stay unchanged, so
+// within the workspace, whose identifier is then parent. A chain is moved into
+// an API, a request into an API or chain of any API. Identifiers stay unchanged, so
 // that all references stay valid (ORG-004, ORG-007).
 func (workspace *Workspace) Move(id, parent ULID, position int) error {
 	if from := workspace.apiIndex(id); from >= 0 {
@@ -209,12 +213,16 @@ func (workspace *Workspace) Move(id, parent ULID, position int) error {
 		return fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
 	item := (*place.items)[place.index]
-	if parent == id || containsID(item, parent) {
-		return fmt.Errorf("%w: an element cannot be moved into itself", ErrInvalidMove)
+	if parent == id || containsID(item, parent) || workspace.Kind(parent) == KindChain {
+		return fmt.Errorf("%w: an element cannot be moved into itself or a chain", ErrInvalidMove)
 	}
 	targetItems, targetAPI, err := workspace.container(parent)
 	if err != nil {
 		return err
+	}
+	if _, isChain := item.(*Chain); isChain && targetAPI != place.api {
+		// A chain refers to requests of its API only (ORG-018).
+		return fmt.Errorf("%w: a chain stays in its API", ErrInvalidMove)
 	}
 	if targetAPI != place.api {
 		for _, name := range requestNames(item) {
@@ -225,10 +233,15 @@ func (workspace *Workspace) Move(id, parent ULID, position int) error {
 	}
 	*place.items = append((*place.items)[:place.index], (*place.items)[place.index+1:]...)
 	*targetItems = insertAt(*targetItems, clamp(position, len(*targetItems)), item)
+	if targetAPI != place.api {
+		moved := map[ULID]bool{}
+		collectItemIDs(item, moved)
+		removeReferences(place.api, moved)
+	}
 	return nil
 }
 
-// Duplicate inserts a copy of the API, group or request id after the original
+// Duplicate inserts a copy of the API, chain or request id after the original
 // and returns the identifier of the copy. The copy and all its descendants
 // receive new identifiers (ORG-010); references among them are rewritten.
 // copyName returns the name of a copy for the given attempt, starting with 1,
@@ -256,11 +269,16 @@ func (workspace *Workspace) Duplicate(id ULID, copyName func(name string, attemp
 	}
 	taken := func(name string) bool { return checkRequestName(place.api, name, "") != nil }
 	renameCopies(copied, copyName, taken)
+	if chain, isChain := copied.(*Chain); isChain {
+		original := (*place.items)[place.index].ItemName()
+		chain.Name = uniqueName(original, copyName, func(name string) bool { return checkChainName(place.api, name, "") != nil })
+	}
 	*place.items = insertAt(*place.items, place.index+1, copied)
 	return copied.ItemID(), nil
 }
 
-// Delete removes the API, group or request id with all its descendants.
+// Delete removes the API, chain or request id with all its descendants. The
+// actions of chains that refer to a removed request are removed as well.
 func (workspace *Workspace) Delete(id ULID) error {
 	if from := workspace.apiIndex(id); from >= 0 {
 		workspace.APIs = append(workspace.APIs[:from], workspace.APIs[from+1:]...)
@@ -270,11 +288,14 @@ func (workspace *Workspace) Delete(id ULID) error {
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
+	removed := map[ULID]bool{}
+	collectItemIDs((*place.items)[place.index], removed)
 	*place.items = append((*place.items)[:place.index], (*place.items)[place.index+1:]...)
+	removeReferences(place.api, removed)
 	return nil
 }
 
-// Referencing returns the identifiers of the APIs, groups and requests outside
+// Referencing returns the identifiers of the APIs, chains and requests outside
 // the element id that reference id or one of its descendants (ORG-011).
 func (workspace *Workspace) Referencing(id ULID) []ULID {
 	targets := map[ULID]bool{}
@@ -308,9 +329,31 @@ func (workspace *Workspace) Referencing(id ULID) []ULID {
 		}
 		walkItems(api.Items, func(item Item) {
 			references(item.ItemID(), itemTexts(item))
+			listed := len(result) > 0 && result[len(result)-1] == item.ItemID()
+			if chain, ok := item.(*Chain); ok && !listed && !targets[chain.ID] && actionsRefer(chain, targets) {
+				result = append(result, chain.ID)
+			}
 		})
 	}
 	return result
+}
+
+// actionsRefer reports whether chain refers to one of targets, as request
+// of the chain or in an action.
+func actionsRefer(chain *Chain, targets map[ULID]bool) bool {
+	for _, request := range chain.Requests {
+		if targets[request] {
+			return true
+		}
+	}
+	for _, values := range []ChainValues{chain.Values.saved, chain.Values.working} {
+		for _, action := range values.Actions {
+			if targets[action.From] || targets[action.To] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // API returns the API id, or nil.
@@ -356,8 +399,8 @@ func (workspace *Workspace) Kind(id ULID) string {
 		return KindAPI
 	}
 	switch item, _ := workspace.Item(id); item.(type) {
-	case *Group:
-		return KindGroup
+	case *Chain:
+		return KindChain
 	case *Request:
 		return KindRequest
 	}
@@ -412,6 +455,8 @@ func (workspace *Workspace) Commit() {
 		walkItems(api.Items, func(item Item) {
 			switch typed := item.(type) {
 			case *Group:
+				typed.Values.Commit()
+			case *Chain:
 				typed.Values.Commit()
 			case *Request:
 				typed.Values.Commit()
@@ -494,7 +539,7 @@ func (workspace *Workspace) container(id ULID) (*[]Item, *API, error) {
 			return &group.Items, place.api, nil
 		}
 	}
-	return nil, nil, fmt.Errorf("%w: no API or group %s", ErrNotFound, id)
+	return nil, nil, fmt.Errorf("%w: no API %s", ErrNotFound, id)
 }
 
 func (workspace *Workspace) find(id ULID) (location, bool) {
@@ -554,6 +599,20 @@ func checkRequestName(api *API, name string, except ULID) error {
 		}
 	})
 	return err
+}
+
+// checkChainName reports whether name can be the name of a chain of api other
+// than except: it must not be empty and unique among the chains of the API.
+func checkChainName(api *API, name string, except ULID) error {
+	if strings.TrimSpace(name) == "" {
+		return ErrEmptyName
+	}
+	for _, item := range api.Items {
+		if chain, ok := item.(*Chain); ok && chain.ID != except && chain.Name == name {
+			return fmt.Errorf("%w: chain %q in API %q", ErrDuplicateName, name, api.Name)
+		}
+	}
+	return nil
 }
 
 func walkItems(items []Item, visit func(Item)) {
@@ -711,10 +770,17 @@ func collectAPIIDs(api *API, ids map[ULID]bool) {
 func collectItemIDs(item Item, ids map[ULID]bool) {
 	walkItems([]Item{item}, func(child Item) {
 		ids[child.ItemID()] = true
-		if request, ok := child.(*Request); ok {
-			for _, values := range []RequestValues{request.Values.saved, request.Values.working} {
+		switch typed := child.(type) {
+		case *Request:
+			for _, values := range []RequestValues{typed.Values.saved, typed.Values.working} {
 				for _, extraction := range values.Extractions {
 					ids[extraction.ID] = true
+				}
+			}
+		case *Chain:
+			for _, values := range []ChainValues{typed.Values.saved, typed.Values.working} {
+				for _, action := range values.Actions {
+					ids[action.ID] = true
 				}
 			}
 		}
