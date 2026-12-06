@@ -4347,16 +4347,19 @@ void bridge_splash_geometry(int width, int height, int *geometry) {
     QCoreApplication::processEvents();
 }
 
-void bridge_measure_main_window(int width, int height, int *sizes, int count) {
+void bridge_measure_main_window(int width, int height, int *sizes, int *minimums, int count) {
     QGuiApplication::setQuitOnLastWindowClosed(false);
     QMainWindow *window = createMainWindow(width, height);
     window->show();
     for (int pass = 0; pass < 3; ++pass) {
         QCoreApplication::processEvents();
     }
-    const QList<int> current = static_cast<QSplitter *>(window->centralWidget())->sizes();
+    auto *splitter = static_cast<QSplitter *>(window->centralWidget());
+    const QList<int> current = splitter->sizes();
     for (int idx = 0; idx < count; ++idx) {
         sizes[idx] = idx < current.size() ? current[idx] : 0;
+        QWidget *column = idx < splitter->count() ? splitter->widget(idx) : nullptr;
+        minimums[idx] = column != nullptr ? qMax(column->minimumWidth(), column->minimumSizeHint().width()) : 0;
     }
     window->hide();
     delete window;

@@ -630,11 +630,15 @@ func onUIThread() bool {
 }
 
 // measureMainWindow returns the column widths of a main window of the given
-// size right after it has been shown. It must be called on the UI thread.
-func measureMainWindow(width, height int) [3]int {
-	var sizes [3]C.int
-	C.bridge_measure_main_window(C.int(width), C.int(height), &sizes[0], C.int(len(sizes)))
-	return [3]int{int(sizes[0]), int(sizes[1]), int(sizes[2])}
+// size right after it has been shown, and the minimum widths of the columns.
+// It must be called on the UI thread.
+func measureMainWindow(width, height int) (columns, minimums [3]int) {
+	var sizes, least [3]C.int
+	C.bridge_measure_main_window(C.int(width), C.int(height), &sizes[0], &least[0], C.int(len(sizes)))
+	for idx := range sizes {
+		columns[idx], minimums[idx] = int(sizes[idx]), int(least[idx])
+	}
+	return columns, minimums
 }
 
 // showMainWindow creates and shows a main window. It must be called on the UI

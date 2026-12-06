@@ -245,7 +245,7 @@ func TestMainWindowLayout(t *testing.T) {
 	for _, size := range sizes {
 		t.Run(fmt.Sprintf("columns start at 2:3:3 in a %dx%d window", size[0], size[1]), func(t *testing.T) {
 			var columns [3]int
-			runOnUIThread(func() { columns = measureMainWindow(size[0], size[1]) })
+			runOnUIThread(func() { columns, _ = measureMainWindow(size[0], size[1]) })
 			total := columns[0] + columns[1] + columns[2]
 			t.Logf("columns %v of %d", columns, total)
 			for idx, share := range []float64{0.25, 0.375, 0.375} {
@@ -258,16 +258,21 @@ func TestMainWindowLayout(t *testing.T) {
 	}
 
 	t.Run("minimum widths take precedence over the ratio in a small window", func(t *testing.T) {
-		var columns [3]int
-		runOnUIThread(func() { columns = measureMainWindow(800, 600) })
-		t.Logf("columns %v", columns)
-		if columns[1] <= int(0.375*float64(columns[0]+columns[1]+columns[2])) {
-			t.Errorf("request column %d is not wider than its share, so its minimum width was not applied", columns[1])
-		}
-		for idx, width := range columns {
-			if width <= 0 {
-				t.Errorf("column %d collapsed to %d pixels", idx, width)
+		const width = 600
+		var columns, minimums [3]int
+		runOnUIThread(func() { columns, minimums = measureMainWindow(width, 600) })
+		t.Logf("columns %v, minimum widths %v", columns, minimums)
+		exceeded := false
+		for idx, share := range []float64{0.25, 0.375, 0.375} {
+			if minimums[idx] <= 0 || columns[idx] < minimums[idx] {
+				t.Errorf("column %d is %d pixels wide, below its minimum width %d", idx, columns[idx], minimums[idx])
 			}
+			// The window is small enough only if some minimum width exceeds
+			// the share of its column.
+			exceeded = exceeded || float64(minimums[idx]) > share*width
+		}
+		if !exceeded {
+			t.Errorf("no minimum width %v exceeds its share of %d pixels; the window is too large for this test", minimums, width)
 		}
 	})
 }

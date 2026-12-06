@@ -273,12 +273,13 @@ void bridge_show_message(const char *text, size_t length);
 void bridge_confirm(const char *text, size_t length, uintptr_t handle);
 
 // bridge_measure_main_window creates a main window of width by height pixels,
-// shows it, stores the widths of its first count columns in sizes and
-// destroys it again. It exists for tests only and replaces the state of the
-// main window's views, so it must not be used while the main window is
-// shown. It must be called on the UI thread. width, height and count are
-// copied; sizes belongs to the caller and must hold count values.
-void bridge_measure_main_window(int width, int height, int *sizes, int count);
+// shows it, stores the widths of its first count columns in sizes and their
+// minimum widths in minimums and destroys it again. It exists for tests only
+// and replaces the state of the main window's views, so it must not be used
+// while the main window is shown. It must be called on the UI thread. width,
+// height and count are copied; sizes and minimums belong to the caller and
+// must hold count values each.
+void bridge_measure_main_window(int width, int height, int *sizes, int *minimums, int count);
 
 // bridge_exec runs the event loop until it is quit or the last window is
 // closed, and returns the exit code of the event loop. It must be called on
