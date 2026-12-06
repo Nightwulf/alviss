@@ -99,7 +99,7 @@ type insomniaImport struct {
 }
 
 // insomniaAPI is an API built from a top-level folder or from the requests
-// outside any folder (XCH-021).
+// outside any folder (XCH-030).
 type insomniaAPI struct {
 	*apiBuilder
 	// variables holds the variable values of every environment as in the
@@ -133,8 +133,9 @@ var insomniaOrigin = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*)://([^/?#{}\s
 var defaultPorts = map[string]string{"http": "80", "https": "443"}
 
 // Insomnia converts an Insomnia v4 JSON export, as written by Insomnia
-// 2023.5.8 (XCH-021): every top-level folder of a workspace becomes an API,
-// deeper folders become groups, and the requests outside any folder become
+// 2023.5.8 (XCH-030): every top-level folder of a workspace becomes an API
+// that contains the requests of all its deeper folders directly, with the
+// settings of those folders transferred, and the requests outside any folder become
 // an additional API named after the workspace. Every API receives the base
 // environment and the sub environments of the workspace (XCH-022) and a
 // base URL where its URLs allow one (XCH-023 to XCH-025). Template

@@ -23,10 +23,10 @@ func TestIdentifierFailures(t *testing.T) {
 		checks := map[string]error{}
 		_, checks["NewWorkspace"] = NewWorkspace("w")
 		_, checks["NewAPI"] = NewAPI("a")
-		_, checks["NewGroup"] = NewGroup("g")
+		_, checks["NewChain"] = NewChain("g")
 		_, checks["NewRequest"] = NewRequest("r")
 		_, checks["AddAPI"] = workspace.AddAPI("new")
-		_, checks["AddGroup"] = workspace.AddGroup(api.ID, "new")
+		_, checks["AddChain"] = workspace.AddChain(api.ID, "new")
 		_, checks["AddRequest"] = workspace.AddRequest(api.ID, "new")
 		_, checks["AddVariable"] = workspace.AddVariable(api.ID, "new")
 		_, checks["AddEnvironment"] = workspace.AddEnvironment(api.ID, "new")
@@ -55,7 +55,7 @@ func TestEdgeErrors(t *testing.T) {
 		}
 		_, checks["AddEnvironment"] = workspace.AddEnvironment(unknown, "x")
 		_, checks["AddVariable"] = workspace.AddVariable(unknown, "x")
-		_, checks["AddGroup"] = workspace.AddGroup(unknown, "x")
+		_, checks["AddChain"] = workspace.AddChain(unknown, "x")
 		_, checks["AddRequest"] = workspace.AddRequest(unknown, "x")
 		_, checks["Duplicate"] = workspace.Duplicate(unknown, edgeCopyName)
 		for name, err := range checks {
@@ -66,15 +66,16 @@ func TestEdgeErrors(t *testing.T) {
 	})
 
 	t.Run("ORG-006/empty names are refused", func(t *testing.T) {
-		workspace, api, group, _ := newEdgeWorkspace(t)
+		workspace, api, _, _ := newEdgeWorkspace(t)
 		staging, _ := workspace.AddEnvironment(api.ID, "staging")
+		chain, _ := workspace.AddChain(api.ID, "chain")
 		checks := map[string]error{
-			"Rename group":      workspace.Rename(group.ID, " "),
+			"Rename chain":      workspace.Rename(chain.ID, " "),
 			"RenameEnvironment": workspace.RenameEnvironment(staging.ID, ""),
 			"RenameDeclaration": workspace.RenameDeclaration(api.Variables[0].ID, ""),
 		}
 		_, checks["AddAPI"] = workspace.AddAPI(" ")
-		_, checks["AddGroup"] = workspace.AddGroup(api.ID, "")
+		_, checks["AddChain"] = workspace.AddChain(api.ID, "")
 		_, checks["AddRequest"] = workspace.AddRequest(api.ID, "")
 		_, checks["AddEnvironment"] = workspace.AddEnvironment(api.ID, "")
 		for name, err := range checks {
@@ -105,13 +106,14 @@ func TestEdgeErrors(t *testing.T) {
 }
 
 func TestEdgeChanges(t *testing.T) {
-	t.Run("ORG-004/APIs, groups and declarations are renamed", func(t *testing.T) {
-		workspace, api, group, _ := newEdgeWorkspace(t)
+	t.Run("ORG-004/APIs, chains and declarations are renamed", func(t *testing.T) {
+		workspace, api, _, _ := newEdgeWorkspace(t)
+		chain, _ := workspace.AddChain(api.ID, "chain")
 		if err := workspace.Rename(api.ID, "Renamed"); err != nil || api.Name != "Renamed" {
 			t.Errorf("API: %v, %q", err, api.Name)
 		}
-		if err := workspace.Rename(group.ID, "Folder"); err != nil || group.ItemName() != "Folder" {
-			t.Errorf("group: %v, %q", err, group.Name)
+		if err := workspace.Rename(chain.ID, "Folder"); err != nil || chain.ItemName() != "Folder" {
+			t.Errorf("chain: %v, %q", err, chain.Name)
 		}
 		if err := workspace.RenameDeclaration(api.Variables[0].ID, "server"); err != nil || api.Variables[0].Name != "server" {
 			t.Errorf("declaration: %v, %q", err, api.Variables[0].Name)
@@ -170,6 +172,7 @@ func TestEdgeChanges(t *testing.T) {
 
 func TestEdgeQueries(t *testing.T) {
 	workspace, api, group, request := newEdgeWorkspace(t)
+	chain, _ := workspace.AddChain(api.ID, "chain")
 	staging, _ := workspace.AddEnvironment(api.ID, "staging")
 	unknown := ULID("01JDX3K7Q4N9V8R2T6W5Y1Z0AZ")
 
@@ -177,7 +180,8 @@ func TestEdgeQueries(t *testing.T) {
 		cases := map[ULID][2]string{
 			workspace.ID:        {KindWorkspace, "edges"},
 			api.ID:              {KindAPI, "Shop"},
-			group.ID:            {KindGroup, "auth"},
+			group.ID:            {"", "auth"},
+			chain.ID:            {KindChain, "chain"},
 			request.ID:          {KindRequest, "login"},
 			api.Variables[0].ID: {KindVariable, "host"},
 			api.Secrets[0].ID:   {KindSecret, "password"},
@@ -250,9 +254,9 @@ func TestEdgeQueries(t *testing.T) {
 		}
 	})
 
-	t.Run("AUTH-003/the enclosing groups are found behind other groups", func(t *testing.T) {
-		other, _ := workspace.AddGroup(api.ID, "other")
-		nested, _ := workspace.AddGroup(other.ID, "nested")
+	t.Run("ORG-016/the enclosing groups of a file of schema version 1 are found behind other groups", func(t *testing.T) {
+		other := mustGroup(t, workspace, api.ID, "other")
+		nested := mustGroup(t, workspace, other.ID, "nested")
 		inner, _ := workspace.AddRequest(nested.ID, "inner")
 		if got := workspace.ancestors(api, inner.ID); !reflect.DeepEqual(got, []*Group{other, nested}) {
 			t.Errorf("ancestors() = %v", got)
@@ -331,7 +335,7 @@ func newEdgeWorkspace(t *testing.T) (*Workspace, *API, *Group, *Request) {
 	api, _ := workspace.AddAPI("Shop")
 	workspace.AddVariable(api.ID, "host")
 	workspace.AddSecret(api.ID, "password")
-	group, _ := workspace.AddGroup(api.ID, "auth")
+	group := mustGroup(t, workspace, api.ID, "auth")
 	request, _ := workspace.AddRequest(group.ID, "login")
 	return workspace, api, group, request
 }

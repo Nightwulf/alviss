@@ -35,17 +35,20 @@ void bridge_set_window_icon(const char *data, size_t length);
 //                     "multipart" | "binary",
 //             "text": string, "fields": [row], "parts": [part],
 //             "path": string},
-//    "auth": auth}
+//    "auth": auth, "warn_before_execute": bool}
 //   row:  {"name": string, "value": string, "enabled": bool}
 //   auth: {"type": "inherit" | "none" | "basic" | "bearer" | "api_key" |
-//                  "oauth2_client_credentials",
+//                  "oauth2_client_credentials" | "chain",
 //          "username", "password", "token", "name", "value",
 //          "token_url", "client_id", "client_secret", "scope": string,
 //          "in": "header" | "query", "client_auth": "basic" | "post",
 //          "extra_params": [row], "expiry_margin_s": int,
-//          "retry_on_401": bool, "applied": string}
-//     where "applied" describes the configuration that applies and is only
-//     shown
+//          "retry_on_401": bool, "chain": string, "source": string,
+//          "apply": "bearer" | "header" | "query",
+//          "chains": [{"id": string, "name": string}], "applied": string}
+//     where "applied" describes the configuration that applies and
+//     "chains" lists the chains of the API to choose from (AUTH-015); both
+//     are only shown
 //   part: {"name": string, "kind": "text" | "file", "value": string,
 //          "content_type": string, "enabled": bool}
 // where the value of a file part is its path. When the user cancels, the
@@ -53,7 +56,7 @@ void bridge_set_window_icon(const char *data, size_t length);
 // bridgeCommand with UTF-8 encoded JSON:
 //   {"command": "new_workspace" | "open_workspace", "path": string}
 //   {"command": "save" | "close_workspace"}
-//   {"command": "new_api" | "new_group" | "new_request", "name": string,
+//   {"command": "new_api" | "new_chain" | "new_request", "name": string,
 //    "id": selected element or ""}
 //   {"command": "rename", "id": string, "name": string}
 //   {"command": "duplicate" | "delete" | "select", "id": string}
@@ -68,13 +71,29 @@ void bridge_set_window_icon(const char *data, size_t length);
 //   {"command": "edit_environment", "id": string,
 //    "state": {"protected": bool, "base_url": string,
 //              "values": [{"variable": string, "set": bool, "value": string}],
-//              "headers": [row]}}
+//              "headers": [row], "tls": tls}}
+//     where tls is {"verify": bool, "ca_files": [string], "cert_file": string,
+//     "key_file": string, "key_password_secret": string} (HTTP-012 to HTTP-014)
 //   {"command": "leave_base_url", "id": environment}
 //     when the user leaves the base URL field of the environment (ENV-015)
 //   {"command": "edit_api", "id": string,
-//    "state": {"headers": [row], "auth": auth}}
-//   {"command": "edit_group", "id": string,
-//    "state": {"headers": [row], "suppress_headers": [string], "auth": auth}}
+//    "state": {"headers": [row], "auth": auth, "settings": settings}}
+//     where settings is {"timeout_ms": int, "follow_redirects": bool,
+//     "max_redirects": int, "cookies": bool, "proxy": string}
+//   {"command": "clear_cookies", "id": API}
+//     discards the cookies of the API in its active environment (HTTP-018)
+//   {"command": "set_action", "id": chain, "action": string, "state": action}
+//     where action is empty for a new action, see bridge_show_chain
+//   {"command": "delete_action", "id": chain, "action": string}
+//   {"command": "run_chain", "id": chain}
+//   {"command": "restart_chain", "id": chain}
+//   {"command": "select_run_entry", "position": int}
+//   {"command": "action_source", "line": int, "column": int}
+//     from the context menu of the response view, with the position of the
+//     click (CHN-012)
+//   {"command": "action_target", "value": body text, "position": int}
+//     from the context menu of a JSON request body, with the position of the
+//     click in UTF-16 code units (CHN-012)
 //   {"command": "discard_token", "id": selected element}
 //   {"command": "choose_file", "target": "binary" | "part", "position": int,
 //    "path": string}
@@ -92,10 +111,12 @@ void bridge_show_main_window(const char *geometry, size_t geometry_length,
 // bridge_set_workspace shows a workspace in the workspace tree. data holds
 // length bytes of UTF-8 encoded JSON:
 //   {"open": bool, "title": string, "read_only": bool, "modified": bool,
-//    "nodes": [{"id": string, "kind": "api" | "group" | "request",
+//    "nodes": [{"id": string, "kind": "api" | "chain" | "request" | "reference",
 //               "name": string, "modified": bool, "children": [node]}],
 //    "expanded": [string], "reset_expansion": bool, "selected": string}
-// Absent keys hold their zero value. With reset_expansion, exactly the nodes
+// A node of the kind "reference" is a request below a chain; its id is
+// "<chain>/<request>" (CHN-014). Absent keys hold their zero value. With
+// reset_expansion, exactly the nodes
 // in expanded are expanded; otherwise the current expansion is kept. data
 // belongs to the caller and is copied before the function returns. It must
 // be called on the UI thread.
@@ -108,8 +129,9 @@ void bridge_set_workspace(const char *data, size_t length);
 //    "query": [row], "headers": [row],
 //    "inherited": [{"name": string, "value": string, "from": string,
 //                   "sent": bool}],
-//    "body": body, "auth": auth}
-// with rows and body as in the editor state. An empty id clears and disables
+//    "body": body, "auth": auth, "warn_before_execute": bool, "chain": string}
+// with rows and body as in the editor state. A request with chain is shown
+// read-only below that chain and can only be sent (CHN-015). An empty id clears and disables
 // the editor. data belongs to the caller and is copied before the function
 // returns. It must be called on the UI thread.
 void bridge_show_request(const char *data, size_t length);
@@ -133,10 +155,13 @@ void bridge_set_composed_url(const char *address, size_t length, int complete);
 //                      "base_url": string, "base_url_problem": string,
 //                      "values": [{"variable": string, "name": string,
 //                                  "set": bool, "value": string}],
-//                      "headers": [row]}],
+//                      "headers": [row], "tls": tls}],
 //    "secrets": [{"id": string, "name": string}],
 //    "secrets_available": bool,
-//    "headers": [row], "auth": auth}
+//    "headers": [row], "auth": auth, "settings": settings}
+// with tls and settings as in the commands edit_environment and edit_api;
+// tls additionally holds "own", false while the TLS settings of the base
+// environment apply.
 // data belongs to the caller and is copied before the function returns. It
 // must be called on the UI thread. When the user enters, reveals or clears a
 // secret value, the bridge calls bridgeCommand with
@@ -150,22 +175,54 @@ void bridge_set_composed_url(const char *address, size_t length, int complete);
 //   {"command": "delete_secret", "id": string}
 void bridge_show_api(const char *data, size_t length);
 
-// bridge_show_group loads a group into the group editor and shows it in the
-// middle column. data holds length bytes of UTF-8 encoded JSON:
-//   {"id": string, "name": string, "modified": bool, "headers": [row],
-//    "inherited": [{"name": string, "value": string, "from": string,
-//                   "sent": bool}],
-//    "auth": auth}
+// bridge_show_chain loads a chain into the chain editor and shows it in the
+// middle column: the requests it refers to as cards with the actions from
+// each into later requests below them. data holds length bytes of UTF-8 encoded
+// JSON:
+//   {"id": string, "name": string, "modified": bool,
+//    "requests": [{"id": string, "name": string, "method": string,
+//                  "warn": bool}],
+//    "actions": [{"id": string, "label": string, "invalid": bool} + action]}
+// where action is {"from": string, "to": string, "source": "body" |
+// "header" | "status", "source_expression": string, "target": "body" |
+// "query" | "header", "target_expression": string, "template": string}.
 // data belongs to the caller and is copied before the function returns. It
 // must be called on the UI thread.
-void bridge_show_group(const char *data, size_t length);
+void bridge_show_chain(const char *data, size_t length);
+
+// bridge_set_action_problem closes the action dialog if problem is empty,
+// and otherwise keeps it open and states problem (CHN-004). problem holds
+// length bytes of UTF-8, belongs to the caller and is copied. It must be
+// called on the UI thread.
+void bridge_set_action_problem(const char *problem, size_t length);
+
+// bridge_set_chain_run shows the last run of the selected chain above the
+// response view (CHN-009), or hides it if there are no entries. data holds
+// length bytes of UTF-8 encoded JSON:
+//   {"chain": string,
+//    "entries": [{"request": string, "name": string,
+//                 "state": "pending" | "running" | "done" | "failed",
+//                 "status": int, "duration_us": int, "reason": string}],
+//    "selected": int, "running": bool, "restart": string}
+// where restart names the request the run can be restarted from (CHN-007).
+// Selecting an entry sends {"command": "select_run_entry", "position": int},
+// the restart button {"command": "restart_chain", "id": chain}. data belongs
+// to the caller and is copied. It must be called on the UI thread.
+void bridge_set_chain_run(const char *data, size_t length);
+
+// bridge_set_action_pending shows text about the action being created with
+// the context menus in the status bar, or clears it if text is empty
+// (CHN-012). text holds length bytes of UTF-8, belongs to the caller and is
+// copied. It must be called on the UI thread.
+void bridge_set_action_pending(const char *text, size_t length);
 
 // bridge_set_environments shows the environments of the API owning the
 // selected element in the environment selector above the workspace tree.
 // data holds length bytes of UTF-8 encoded JSON:
 //   {"api": string, "environments": [{"id": string, "label": string}],
-//    "active": string}
-// An empty api disables the selector. data belongs to the caller and is
+//    "active": string, "insecure": bool}
+// An empty api disables the selector. insecure shows that TLS verification
+// is disabled in the active environment (HTTP-013). data belongs to the caller and is
 // copied before the function returns. It must be called on the UI thread.
 void bridge_set_environments(const char *data, size_t length);
 
@@ -259,7 +316,10 @@ void bridge_set_sending(int sending);
 //                "download_us": int, "reused": bool,
 //                "request_header_bytes", "request_body_bytes",
 //                "response_header_bytes", "response_body_transferred_bytes",
-//                "response_body_decoded_bytes": int},
+//                "response_body_decoded_bytes": int,
+//                "hops": [{"url": string, "status": int, "reason": string,
+//                          "metrics": metrics}]},
+//      where hops are the redirects followed before the response (MET-006)
 //    "effective_request": string, "language": "json" | "xml" | "text",
 //    "notice": string, "truncated": bool, "paths": bool, "has_body": bool,
 //    "received_at": string,
@@ -298,7 +358,7 @@ void bridge_set_response_path(const char *path, size_t length);
 //   {"apis": [{"name": string, "conflict": bool, "items": [item],
 //              "environments": [string], "variables": [string]}],
 //    "problems": [{"element": string, "reason": string}]}
-// where item is {"kind": "group" | "request", "name": string,
+// where item is {"kind": "chain" | "request", "name": string,
 // "method": string, "items": [item]}. conflict marks an API name that is
 // empty or already in use; the user renames it in the preview (XCH-005). The
 // bridge answers with
@@ -378,6 +438,103 @@ int bridge_composed_url_marked(void);
 // of the API editor after pending layout changes. It exists for tests only
 // and must be called on the UI thread.
 int bridge_environment_list_height(void);
+
+// bridge_column_widths resizes the main window to width × height if needed,
+// lets pending layout changes take effect and stores the widths of its
+// columns in sizes, at most count of them. It exists for tests only and must
+// be called on the UI thread.
+void bridge_column_widths(int width, int height, int *sizes, int count);
+
+// Test helpers of the chain editor. bridge_chain_steps copies the texts of
+// the cards and actions, joined by LF, into text, at most size bytes
+// including the terminating NUL, and returns their number.
+// bridge_select_chain_step selects a row. bridge_click_chain_button clicks
+// Add action (0), Edit action (1) or Delete action (2) and returns whether
+// it was enabled. bridge_fill_action_dialog sets the fields of the action
+// dialog from length bytes of JSON {"from": index, "source": string, ...}.
+// bridge_action_dialog clicks OK if accept is set, copies the problem shown
+// into problem and returns whether the dialog is open.
+// bridge_close_action_dialog cancels it. They exist for tests only and must
+// be called on the UI thread.
+int bridge_chain_steps(char *text, size_t size);
+void bridge_select_chain_step(int row);
+int bridge_click_chain_button(int button);
+void bridge_fill_action_dialog(const char *data, size_t length);
+int bridge_action_dialog(char *problem, size_t size, int accept);
+void bridge_close_action_dialog(void);
+
+// bridge_click_warn_before_execute clicks the checkbox Warn before execute of
+// the request editor. It exists for tests only and must be called on the UI
+// thread.
+void bridge_click_warn_before_execute(void);
+
+// bridge_request_editable copies the editor title into title, at most size
+// bytes including the terminating NUL, and returns which parts of the
+// request editor accept input: 1 method, 2 path, 4 body, 8 query, 16 send.
+// bridge_workspace_actions returns which entries of the workspace menu are
+// enabled: 1 rename, 2 duplicate, 4 delete. They exist for tests only and
+// must be called on the UI thread.
+int bridge_request_editable(char *title, size_t size);
+int bridge_workspace_actions(void);
+
+// bridge_emit_editor_states sends the state of the API editor and of its
+// environment as when the user changes them. bridge_click_clear_cookies
+// clicks Clear cookies. bridge_insecure_shown returns whether the indicator
+// of disabled TLS verification is shown. They exist for tests only and must
+// be called on the UI thread.
+void bridge_emit_editor_states(void);
+void bridge_click_clear_cookies(void);
+int bridge_insecure_shown(void);
+
+// bridge_preferences_log_level selects the log level index of the open
+// preferences dialog unless index is negative, copies the description shown
+// into description, at most size bytes including the terminating NUL, clicks
+// OK if accept is set and returns the index selected before, or -1 without
+// open dialog. It exists for tests only and must be called on the UI thread.
+int bridge_preferences_log_level(int index, char *description, size_t size, int accept);
+
+// bridge_enter_highlight_limit enters length bytes of text as size limit of
+// highlighting in the open preferences dialog and returns whether OK is
+// enabled. bridge_response_highlighted returns whether the response view
+// highlights its text. They exist for tests only and must be called on the
+// UI thread.
+int bridge_enter_highlight_limit(const char *text, size_t length);
+int bridge_response_highlighted(void);
+
+// Test helpers of chain runs. bridge_chain_run_state copies the rows of the
+// run list, their columns joined by " | " and the selected row marked with
+// " *", followed by the lines "reason: …" and "restart: …", joined by LF,
+// into text, at most size bytes including the terminating NUL, and returns
+// whether the run list is shown. bridge_click_run clicks Run chain of the
+// chain editor (0), the restart button (1) or triggers the menu entry Run
+// chain (2). bridge_select_run_row selects a row of the run list.
+// bridge_run_chain_enabled returns whether the menu entry Run chain is
+// enabled. They exist for tests only and must be called on the UI thread.
+int bridge_chain_run_state(char *text, size_t size);
+void bridge_click_run(int target);
+void bridge_select_run_row(int row);
+int bridge_run_chain_enabled(void);
+
+// Test helpers of the context menus that create actions (CHN-012).
+// bridge_response_menu builds the context menu of the response view for a
+// click at line and column, bridge_body_menu that of the request body for a
+// click at position; both return whether Use as action source, respectively
+// target, is enabled and trigger it if trigger is set. bridge_status_message
+// copies the message of the status bar into text, at most size bytes
+// including the terminating NUL. They exist for tests only and must be called
+// on the UI thread.
+int bridge_response_menu(int line, int column, int trigger);
+int bridge_body_menu(int position, int trigger);
+void bridge_status_message(char *text, size_t size);
+
+// bridge_status_lines copies the lines shown in the status of the response,
+// joined by LF, into text, at most size bytes including the terminating NUL,
+// and returns their number. bridge_click_status clicks the status, copies the
+// text of the popup that opens into text and closes it; it returns 0 if no
+// popup opened, 1 if the popup text is read-only and selectable and 2
+// otherwise. They exist for tests only and must be called on the UI thread.
+int bridge_status_lines(char *text, size_t size);
+int bridge_click_status(char *text, size_t size);
 void bridge_sending_overlay_expire(void);
 void bridge_sending_overlay_show_elapsed(int64_t milliseconds);
 void bridge_sending_overlay_cancel(void);
@@ -443,11 +600,18 @@ int bridge_response_line_visible(int line);
 // on the UI thread after bridge_init.
 void bridge_set_appearance(const char *mode, size_t length);
 
+// bridge_set_highlight_limit sets the size in bytes of the displayed text up
+// to which the response view highlights its syntax; larger texts are shown
+// without highlighting (RSP-003). It applies to the next response shown and
+// must be called on the UI thread.
+void bridge_set_highlight_limit(int64_t limit);
+
 // bridge_show_preferences shows the preferences dialog and returns
 // immediately. data holds length bytes of UTF-8 encoded JSON:
 //   {"appearance": "dark" | "light" | "system", "secret_store": "system" |
 //    "vault", "vault_lock_minutes": int, "display_limit_mib": int,
-//    "show_splash": bool}
+//    "show_splash": bool, "log_level": "info" | "debug",
+//    "highlight_limit_mib": int}
 // When the user accepts, the bridge calls bridgeCommand with
 //   {"command": "preferences", "state": settings as above}
 // The menu entry calls bridgeCommand with {"command": "show_preferences"}.

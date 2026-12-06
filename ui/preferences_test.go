@@ -23,6 +23,11 @@ func TestPreferences(t *testing.T) {
 		if len(screen.appearances) != 1 || screen.appearances[0] != "light" {
 			t.Errorf("appearances = %v", screen.appearances)
 		}
+		// RSP-003: the size limit of highlighting applies at once.
+		presenter.Command(`{"command":"preferences","state":{"appearance":"light","secret_store":"system","vault_lock_minutes":3,"highlight_limit_mib":5}}`)
+		if limits := screen.highlightLimits; len(limits) != 2 || limits[0] != 2<<20 || limits[1] != 5<<20 {
+			t.Errorf("highlight limits = %v", limits)
+		}
 		waitFor(t, func() bool {
 			loaded, _ := state.LoadSettings()
 			return loaded.Appearance == state.AppearanceLight && loaded.VaultLockMinutes == 3

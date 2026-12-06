@@ -28,7 +28,6 @@ func TestCommandErrors(t *testing.T) {
 			`{"command":"new_api","name":"x"}`,
 			`{"command":"delete","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}`,
 			`{"command":"move","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","position":0}`,
-			`{"command":"edit_group","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","state":{}}`,
 			`{"command":"choose_file","target":"binary","path":"/tmp/file"}`,
 		} {
 			presenter.Command(command)
@@ -41,10 +40,10 @@ func TestCommandErrors(t *testing.T) {
 
 	t.Run("ORG-001/creating elements reports what is missing or wrong", func(t *testing.T) {
 		presenter, screen, _ := newOpenPresenter(t)
-		presenter.Command(`{"command":"new_group","name":"group"}`)
+		presenter.Command(`{"command":"new_chain","name":"group"}`)
 		presenter.Command(`{"command":"new_api","name":""}`)
 		presenter.Command(`{"command":"new_api","name":"API"}`)
-		presenter.Command(`{"command":"new_group","name":""}`)
+		presenter.Command(`{"command":"new_chain","name":""}`)
 		presenter.Command(`{"command":"new_request","name":""}`)
 		want := []string{"Create an API first.", "Enter a name.", "Enter a name.", "Enter a name."}
 		if strings.Join(screen.messages, "|") != strings.Join(want, "|") {
@@ -67,7 +66,7 @@ func TestCommandErrors(t *testing.T) {
 		presenter, screen, _ := newOpenPresenter(t)
 		addRequest(t, presenter, "request")
 		api := presenter.workspace.APIs[0]
-		presenter.Command(`{"command":"new_group","name":"group","id":"` + string(api.ID) + `"}`)
+		presenter.Command(`{"command":"new_chain","name":"group","id":"` + string(api.ID) + `"}`)
 		group := presenter.selected
 		presenter.Command(`{"command":"move","id":"` + string(group) + `","parent":"` + string(group) + `","position":0}`)
 		presenter.Command(`{"command":"rename_environment","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","name":"x"}`)
@@ -91,7 +90,7 @@ func TestCommandErrors(t *testing.T) {
 		presenter, screen, _ := newOpenPresenter(t)
 		requestID := addRequest(t, presenter, "request")
 		api := presenter.workspace.APIs[0]
-		presenter.Command(`{"command":"new_group","name":"group","id":"` + string(api.ID) + `"}`)
+		presenter.Command(`{"command":"new_chain","name":"group","id":"` + string(api.ID) + `"}`)
 		presenter.Command(`{"command":"move","id":"` + string(requestID) + `","parent":"` + string(presenter.selected) + `","position":0}`)
 		if len(screen.messages) != 0 {
 			t.Errorf("messages = %v", screen.messages)
@@ -135,7 +134,6 @@ func TestEditorInput(t *testing.T) {
 		api := presenter.workspace.APIs[0]
 		presenter.Command(`{"command":"select","id":"` + string(api.ID) + `"}`)
 		presenter.EditorChanged(editorJSON("POST", "/changed", ""))
-		presenter.Command(`{"command":"edit_group","id":"` + string(request.ID) + `","state":{}}`)
 		if request.Modified() || len(screen.composed) != 0 {
 			t.Errorf("request modified = %v, composed = %v", request.Modified(), screen.composed)
 		}

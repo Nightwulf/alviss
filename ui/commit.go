@@ -32,9 +32,9 @@ func commitValid(workspace *model.Workspace) []string {
 		}
 		walkItems(api.Items, func(item model.Item) {
 			switch typed := item.(type) {
-			case *model.Group:
-				values := typed.Values.Working()
-				commit(typed.Name, typed.Modified(), append(headerTexts(values.Headers), authTexts(values.Auth)...), typed.Values.Commit)
+			case *model.Chain:
+				// The actions of a chain hold no templates.
+				commit(typed.Name, typed.Modified(), nil, typed.Values.Commit)
 			case *model.Request:
 				commit(typed.Name, typed.Modified(), requestTexts(typed.Values.Working()), typed.Values.Commit)
 			}
@@ -82,11 +82,10 @@ func authTexts(auth *model.Auth) []string {
 	return append(texts, headerTexts(auth.ExtraParams)...)
 }
 
+// walkItems visits the requests and chains of an API, which lie directly in
+// it (ORG-018).
 func walkItems(items []model.Item, visit func(model.Item)) {
 	for _, item := range items {
 		visit(item)
-		if group, ok := item.(*model.Group); ok {
-			walkItems(group.Items, visit)
-		}
 	}
 }

@@ -176,6 +176,27 @@ func (refs *References) Value(expression *template.Expression) (Resolved, error)
 	}
 }
 
+// secretValue returns the value of the secret id from the active environment
+// or the base environment, such as the password of a client key (HTTP-014).
+func (refs *References) secretValue(id model.ULID) (string, error) {
+	for _, declaration := range refs.API.Secrets {
+		if declaration.ID != id {
+			continue
+		}
+		for _, environment := range refs.environments() {
+			value, found, err := refs.secrets(refs.API, environment, declaration)
+			if err != nil {
+				return "", errors.New(i18n.Tr("The secret %1 cannot be read: %2", declaration.Name, err))
+			}
+			if found {
+				return value, nil
+			}
+		}
+		return "", refs.noValue(i18n.Tr("The secret %1", declaration.Name))
+	}
+	return "", errors.New(i18n.Tr("The key password refers to a secret that does not exist in the API %1.", refs.API.Name))
+}
+
 // ids returns the identifiers of the targets of expression, resolving
 // targets in display form by name, and checks that a reference to an
 // extraction points to an existing one.
@@ -326,13 +347,12 @@ func workingNames(workspace *model.Workspace) map[model.ULID]string {
 	return names
 }
 
+// walkRequests visits the requests of items, which lie directly in their API
+// (ORG-018).
 func walkRequests(items []model.Item, visit func(*model.Request)) {
 	for _, item := range items {
-		switch typed := item.(type) {
-		case *model.Group:
-			walkRequests(typed.Items, visit)
-		case *model.Request:
-			visit(typed)
+		if request, ok := item.(*model.Request); ok {
+			visit(request)
 		}
 	}
 }

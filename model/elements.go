@@ -11,10 +11,13 @@ const (
 	BodyMultipart      = "multipart"
 	BodyBinary         = "binary"
 
-	AuthNone                    = "none"
-	AuthBasic                   = "basic"
-	AuthBearer                  = "bearer"
-	AuthAPIKey                  = "api_key"
+	AuthNone   = "none"
+	AuthBasic  = "basic"
+	AuthBearer = "bearer"
+	AuthAPIKey = "api_key"
+	// AuthChain takes the authentication value from the response of the
+	// last request of a chain (AUTH-015).
+	AuthChain                   = "chain"
 	AuthOAuth2ClientCredentials = "oauth2_client_credentials"
 
 	PartText = "text"
@@ -24,13 +27,29 @@ const (
 	SourceHeader = "header"
 	SourceStatus = "status"
 
+	TargetBody   = "body"
+	TargetQuery  = "query"
+	TargetHeader = "header"
+
+	// ValuePlaceholder stands for the source value in the template of an
+	// action (CHN-003).
+	ValuePlaceholder = "{{value}}"
+
 	// SchemaVersion is the version of the workspace file format.
-	SchemaVersion = 1
+	SchemaVersion = 2
 
 	// Defaults of SPECS Appendix A.
 	DefaultTimeoutMS     = 30000
 	DefaultMaxRedirects  = 10
 	DefaultExpiryMarginS = 30
+
+	// DefaultChainSource is the JSONPath of the value of a chain
+	// authentication unless another is given (AUTH-015).
+	DefaultChainSource = "$.access_token"
+	// How the value of a chain authentication is applied (AUTH-015).
+	ApplyBearer = "bearer"
+	ApplyHeader = "header"
+	ApplyQuery  = "query"
 )
 
 // Workspace is the top-level unit of work, stored in one workspace file.
@@ -123,7 +142,8 @@ type ClientCertificate struct {
 	KeyPasswordSecret *Reference `json:"key_password_secret,omitempty"`
 }
 
-// Item is a group or a request.
+// Item is a chain or a request, or a group while a workspace of schema
+// version 1 or an import is converted.
 type Item interface {
 	ItemID() ULID
 	ItemName() string
@@ -132,7 +152,9 @@ type Item interface {
 	Modified() bool
 }
 
-// Group is a named container of groups and requests within an API.
+// Group is the container of schema version 1 of the workspace file, which
+// holds groups and requests (SPECS Appendix A.10). Groups exist only while
+// such a file or an import is converted; they are dissolved (ORG-016).
 type Group struct {
 	ID     ULID
 	Name   string
@@ -140,12 +162,53 @@ type Group struct {
 	Items  []Item
 }
 
-// GroupValues are the editable values of a group.
+// GroupValues are the values of a group that its requests inherit.
 type GroupValues struct {
 	// Auth is nil to inherit the authentication.
 	Auth            *Auth    `json:"auth,omitempty"`
 	Headers         []Header `json:"headers,omitempty"`
 	SuppressHeaders []string `json:"suppress_headers,omitempty"`
+}
+
+// Chain is a named sequence of references to requests of its API, sent in
+// order by run chain (ORG-018, CHN-002). It contains no requests and defines
+// no authentication or headers. Its name is unique among the chains of the
+// API.
+type Chain struct {
+	ID   ULID
+	Name string
+	// Requests are the identifiers of the requests the chain refers to, in
+	// execution order, each at most once. Changing them is a structural
+	// change (WS-024).
+	Requests []ULID
+	Values   Tracked[ChainValues]
+}
+
+// ChainValues are the editable values of a chain.
+type ChainValues struct {
+	// Actions carry values from the response of a request of the chain into
+	// a later request (CHN-016).
+	Actions []Action `json:"actions,omitempty"`
+}
+
+// Action takes one value from the response of the request From and puts it
+// into the request To, which must come after From in the chain (CHN-016,
+// CHN-018).
+type Action struct {
+	ID   ULID `json:"id"`
+	From ULID `json:"from"`
+	To   ULID `json:"to"`
+	// Source is SourceBody, SourceHeader or SourceStatus. SourceExpression
+	// is the JSONPath selecting exactly one value or the header name.
+	Source           string `json:"source,omitempty"`
+	SourceExpression string `json:"source_expression,omitempty"`
+	// Target is TargetBody, TargetQuery or TargetHeader. TargetExpression
+	// is the JSONPath into the JSON body or the name.
+	Target           string `json:"target,omitempty"`
+	TargetExpression string `json:"target_expression,omitempty"`
+	// Template is the optional value template in which {{value}} stands for
+	// the source value.
+	Template string `json:"template,omitempty"`
 }
 
 // Request is the definition of a single HTTP request. Its name is unique
@@ -167,9 +230,12 @@ type RequestValues struct {
 	Auth *Auth `json:"auth,omitempty"`
 	Body Body  `json:"body"`
 	// TimeoutMS is zero to use the default of the API.
-	TimeoutMS   int          `json:"timeout_ms,omitempty"`
-	AutoExecute bool         `json:"auto_execute,omitempty"`
-	Extractions []Extraction `json:"extractions,omitempty"`
+	TimeoutMS   int  `json:"timeout_ms,omitempty"`
+	AutoExecute bool `json:"auto_execute,omitempty"`
+	// WarnBeforeExecute requires confirmation before every sending of the
+	// request (HTTP-026).
+	WarnBeforeExecute bool         `json:"warn_before_execute,omitempty"`
+	Extractions       []Extraction `json:"extractions,omitempty"`
 }
 
 // Header is a name-value pair of a header, a query parameter or a form field.
@@ -216,6 +282,13 @@ type Auth struct {
 	ClientAuth    string   `json:"client_auth,omitempty"`
 	ExpiryMarginS int      `json:"expiry_margin_s,omitempty"`
 	RetryOn401    bool     `json:"retry_on_401,omitempty"`
+	// Chain, Source and Apply configure the type chain: the chain of the
+	// same API, the JSONPath into the response of its last request and how
+	// the value is applied; Name names the header or query parameter
+	// (AUTH-015).
+	Chain  ULID   `json:"chain,omitempty"`
+	Source string `json:"source,omitempty"`
+	Apply  string `json:"apply,omitempty"`
 }
 
 // Extraction derives a named value from a response.
@@ -249,6 +322,15 @@ func (group *Group) ItemName() string { return group.Name }
 
 // Modified implements Item.
 func (group *Group) Modified() bool { return group.Values.Modified() }
+
+// ItemID implements Item.
+func (chain *Chain) ItemID() ULID { return chain.ID }
+
+// ItemName implements Item.
+func (chain *Chain) ItemName() string { return chain.Name }
+
+// Modified implements Item.
+func (chain *Chain) Modified() bool { return chain.Values.Modified() }
 
 // ItemID implements Item.
 func (request *Request) ItemID() ULID { return request.ID }

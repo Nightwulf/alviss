@@ -103,7 +103,7 @@ func TestRetainedResponses(t *testing.T) {
 		screen.answer = true
 		first := sendAndLeave(t, presenter, screen, "first", "/1")
 		api := presenter.workspace.APIs[0]
-		presenter.Command(`{"command":"new_group","name":"group","id":"` + string(api.ID) + `"}`)
+		presenter.Command(`{"command":"new_chain","name":"group","id":"` + string(api.ID) + `"}`)
 		group := presenter.selected
 		presenter.Command(`{"command":"new_request","name":"inner","id":"` + string(group) + `"}`)
 		inner := presenter.selected

@@ -41,6 +41,9 @@ type editorState struct {
 	Body            bodyState   `json:"body"`
 	// Auth is nil if the editor sent no authentication.
 	Auth *authState `json:"auth"`
+	// WarnBeforeExecute requires confirmation before every sending
+	// (HTTP-026).
+	WarnBeforeExecute bool `json:"warn_before_execute"`
 }
 
 type editorRow struct {
@@ -95,24 +98,22 @@ type requestEditorView struct {
 	Inherited          []inheritedRow `json:"inherited,omitempty"`
 	Body               bodyState      `json:"body"`
 	Auth               authState      `json:"auth"`
+	WarnBeforeExecute  bool           `json:"warn_before_execute,omitempty"`
+	// Chain names the chain the request is shown below; the request is then
+	// read-only (CHN-015).
+	Chain string `json:"chain,omitempty"`
 }
 
-// groupEditorView is a group as loaded into the group editor, see
-// bridge_show_group in bridge.h.
-type groupEditorView struct {
-	ID        string         `json:"id"`
-	Name      string         `json:"name"`
-	Modified  bool           `json:"modified,omitempty"`
-	Headers   []editorRow    `json:"headers"`
-	Inherited []inheritedRow `json:"inherited"`
-	Auth      authState      `json:"auth"`
-}
-
-// groupState holds the values of a group as edited in the group editor.
-type groupState struct {
-	Headers         []editorRow `json:"headers"`
-	SuppressHeaders []string    `json:"suppress_headers"`
-	Auth            *authState  `json:"auth"`
+// chainEditorView is a chain as loaded into the chain editor, see
+// bridge_show_chain in bridge.h.
+type chainEditorView struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Modified bool   `json:"modified,omitempty"`
+	// Requests are the requests of the chain in execution order (CHN-002),
+	// Actions the actions between them (CHN-003).
+	Requests []chainRequestView `json:"requests"`
+	Actions  []actionView       `json:"actions"`
 }
 
 // treeEntries returns the workspace tree with the modification marks of its
@@ -122,23 +123,44 @@ func treeEntries(workspace *model.Workspace) []treeEntry {
 	for _, api := range workspace.APIs {
 		entries = append(entries, treeEntry{
 			ID: string(api.ID), Kind: model.KindAPI, Name: api.Name, Modified: apiModified(api),
-			Children: itemEntries(api.Items),
+			Children: itemEntries(workspace, api.Items),
 		})
 	}
 	return entries
 }
 
-func itemEntries(items []model.Item) []treeEntry {
+// kindReference is the kind of a request below a chain in the workspace
+// tree (CHN-014).
+const kindReference = "reference"
+
+func itemEntries(workspace *model.Workspace, items []model.Item) []treeEntry {
 	entries := make([]treeEntry, 0, len(items))
 	for _, item := range items {
 		entry := treeEntry{ID: string(item.ItemID()), Name: item.ItemName(), Modified: item.Modified(), Kind: model.KindRequest}
-		if group, ok := item.(*model.Group); ok {
-			entry.Kind = model.KindGroup
-			entry.Children = itemEntries(group.Items)
+		if chain, ok := item.(*model.Chain); ok {
+			entry.Kind = model.KindChain
+			entry.Children = []treeEntry{}
+			for _, id := range chain.Requests {
+				request := workspace.Request(id)
+				entry.Children = append(entry.Children, treeEntry{ID: referenceID(chain.ID, id), Kind: kindReference, Name: request.Name, Modified: request.Modified()})
+			}
 		}
 		entries = append(entries, entry)
 	}
 	return entries
+}
+
+// referenceID returns the identifier of the request below the chain in the
+// workspace tree.
+func referenceID(chain, request model.ULID) string {
+	return string(chain) + "/" + string(request)
+}
+
+// splitReference returns the chain and the request of a reference identifier
+// of the workspace tree, or false for the identifier of an element.
+func splitReference(id string) (chain, request model.ULID, ok bool) {
+	chainID, requestID, ok := strings.Cut(id, "/")
+	return model.ULID(chainID), model.ULID(requestID), ok
 }
 
 // editorView returns the working values of request for the editor, with
@@ -162,11 +184,13 @@ func editorView(workspace *model.Workspace, request *model.Request, refs *resolv
 			Parts:  []partRow{},
 			Path:   values.Body.Path,
 		},
+		WarnBeforeExecute: values.WarnBeforeExecute,
 	}
 	if view.Body.Type == "" {
 		view.Body.Type = model.BodyNone
 	}
 	view.Auth = authView(values.Auth, true, refs)
+	view.Auth.Chains = chainChoices(refs.API)
 	applied, from := model.EffectiveAuth(inheritance, values.Auth, request.ID)
 	view.Auth.Applied = auth.Describe(workspace, applied, from, request.ID)
 	for _, part := range values.Body.Parts {
@@ -179,21 +203,15 @@ func editorView(workspace *model.Workspace, request *model.Request, refs *resolv
 	return view
 }
 
-// groupView returns the working values of group for the group editor.
-func groupView(workspace *model.Workspace, group *model.Group, refs *resolve.References) groupEditorView {
-	values := group.Values.Working()
-	inheritance, _ := workspace.InheritedIn(group.ID, refs.Environment.ID)
-	view := groupEditorView{
-		ID:        string(group.ID),
-		Name:      group.Name,
-		Modified:  group.Modified(),
-		Headers:   toRows(values.Headers, refs),
-		Inherited: inheritedRows(workspace, inheritance.Headers, values.SuppressHeaders, refs),
-		Auth:      authView(values.Auth, true, refs),
+// chainView returns the working values of chain for the chain editor.
+func chainView(workspace *model.Workspace, chain *model.Chain) chainEditorView {
+	return chainEditorView{
+		ID:       string(chain.ID),
+		Name:     chain.Name,
+		Modified: chain.Modified(),
+		Requests: chainRequests(workspace, chain),
+		Actions:  chainActions(chain),
 	}
-	applied, from := model.EffectiveAuth(inheritance, values.Auth, group.ID)
-	view.Auth.Applied = auth.Describe(workspace, applied, from, group.ID)
-	return view
 }
 
 // applyEditor stores the editor state in values, converting templates to
@@ -201,6 +219,7 @@ func groupView(workspace *model.Workspace, group *model.Group, refs *resolve.Ref
 // member of the body that belongs to its type is kept.
 func applyEditor(values *model.RequestValues, state editorState, refs *resolve.References) {
 	values.Method = state.Method
+	values.WarnBeforeExecute = state.WarnBeforeExecute
 	values.URL = refs.Store(state.URL, values.URL)
 	values.Query = fromRows(state.Query, values.Query, refs)
 	values.Headers = fromRows(state.Headers, values.Headers, refs)
@@ -240,15 +259,6 @@ func applyEditor(values *model.RequestValues, state editorState, refs *resolve.R
 	values.Body = body
 }
 
-// applyGroup stores the edited state of a group in values.
-func applyGroup(values *model.GroupValues, state groupState, refs *resolve.References) {
-	values.Headers = fromRows(state.Headers, values.Headers, refs)
-	values.SuppressHeaders = applySuppressed(values.SuppressHeaders, state.SuppressHeaders)
-	if state.Auth != nil {
-		values.Auth = applyAuthState(*state.Auth, values.Auth, false, refs)
-	}
-}
-
 // inheritedRows returns the inherited headers with whether they are sent,
 // followed by the suppressed names that are not inherited (HTTP-023).
 func inheritedRows(workspace *model.Workspace, inherited []model.InheritedHeader, suppressed []string, refs *resolve.References) []inheritedRow {
@@ -276,7 +286,7 @@ func inheritedRows(workspace *model.Workspace, inherited []model.InheritedHeader
 	return rows
 }
 
-// sourceLabel names the API, group or environment an inherited header comes
+// sourceLabel names the API, chain or environment an inherited header comes
 // from.
 func sourceLabel(workspace *model.Workspace, id model.ULID) string {
 	if environment, api := workspace.Environment(id); environment != nil {

@@ -81,6 +81,21 @@ func Parse(text string) (*Query, error) {
 	return query, nil
 }
 
+// Singular reports whether the query can select at most one value: it
+// consists of member names and single indexes only, without descendant
+// segments, wildcards, slices or several selectors in one segment (CHN-004).
+func (query *Query) Singular() bool {
+	for _, segment := range query.segments {
+		if segment.descendant || len(segment.selectors) != 1 {
+			return false
+		}
+		if kind := segment.selectors[0].kind; kind != selectName && kind != selectIndex {
+			return false
+		}
+	}
+	return true
+}
+
 // Error implements error.
 func (err *SyntaxError) Error() string {
 	return fmt.Sprintf("position %d: %s", err.Offset+1, err.Message)

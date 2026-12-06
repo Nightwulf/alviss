@@ -26,13 +26,18 @@ type shownBaseURL struct {
 }
 
 type fakeScreen struct {
-	tasks     chan func()
-	snapshots []workspaceSnapshot
-	requests  []requestEditorView
-	apis      []apiEditorView
-	groups    []groupEditorView
-	selectors []environmentSelector
-	marked    map[string]bool
+	tasks          chan func()
+	snapshots      []workspaceSnapshot
+	requests       []requestEditorView
+	apis           []apiEditorView
+	chains         []chainEditorView
+	actionProblems []string
+	runs           []chainRunView
+	pending        []string
+	// highlightLimits are the limits of syntax highlighting set.
+	highlightLimits []int64
+	selectors       []environmentSelector
+	marked          map[string]bool
 	// secretStates and revealed record the secret states and the revealed
 	// secret values shown.
 	secretStates []secretStates
@@ -58,6 +63,10 @@ type fakeScreen struct {
 	newWorkspaces []string
 	results       []*searchResult
 	answer        bool
+	// answers answer the next questions in order before answer applies;
+	// onConfirm is called whenever a question is asked.
+	answers   []bool
+	onConfirm func()
 }
 
 func TestWorkspacePresenter(t *testing.T) {
@@ -230,7 +239,7 @@ func TestWorkspacePresenter(t *testing.T) {
 
 	t.Run("WS-021/an invalid workspace file is refused with location and cause", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "broken.json")
-		if err := os.WriteFile(path, []byte("{\n  \"schema_version\": 1,\n  \"id\": 5\n}\n"), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte("{\n  \"schema_version\": 2,\n  \"id\": 5\n}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		presenter, screen := newTestPresenter(t)
@@ -243,14 +252,14 @@ func TestWorkspacePresenter(t *testing.T) {
 
 	t.Run("WS-020/a newer schema version is refused and the user informed", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "newer.json")
-		newer := `{"schema_version": 2, "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AB", "name": "Future", "apis": [], "colour": "blue"}`
+		newer := `{"schema_version": 3, "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AB", "name": "Future", "apis": [], "colour": "blue"}`
 		if err := os.WriteFile(path, []byte(newer), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		presenter, screen := newTestPresenter(t)
 		presenter.Command(`{"command":"open_workspace","path":"` + path + `"}`)
 		pump(t, screen, func() bool { return len(screen.messages) > 0 })
-		if presenter.workspace != nil || !strings.Contains(screen.messages[0], "schema version 2 is not supported") {
+		if presenter.workspace != nil || !strings.Contains(screen.messages[0], "schema version 3 is not supported") {
 			t.Errorf("workspace open = %v, message = %q", presenter.workspace != nil, screen.messages[0])
 		}
 		if _, err := os.Stat(path + ".lock"); !os.IsNotExist(err) {
@@ -359,10 +368,21 @@ func (screen *fakeScreen) ShowAPI(api string) {
 	json.Unmarshal([]byte(api), &decoded)
 	screen.apis = append(screen.apis, decoded)
 }
-func (screen *fakeScreen) ShowGroup(group string) {
-	var decoded groupEditorView
-	json.Unmarshal([]byte(group), &decoded)
-	screen.groups = append(screen.groups, decoded)
+func (screen *fakeScreen) ShowChain(chain string) {
+	var decoded chainEditorView
+	json.Unmarshal([]byte(chain), &decoded)
+	screen.chains = append(screen.chains, decoded)
+}
+func (screen *fakeScreen) SetChainRun(run string) {
+	var decoded chainRunView
+	json.Unmarshal([]byte(run), &decoded)
+	screen.runs = append(screen.runs, decoded)
+}
+func (screen *fakeScreen) SetActionPending(text string) {
+	screen.pending = append(screen.pending, text)
+}
+func (screen *fakeScreen) SetActionProblem(problem string) {
+	screen.actionProblems = append(screen.actionProblems, problem)
 }
 func (screen *fakeScreen) SetEnvironments(selector string) {
 	var decoded environmentSelector
@@ -399,13 +419,23 @@ func (screen *fakeScreen) ShowSecretValue(environment, secret, value string) {
 func (screen *fakeScreen) SetAppearance(mode string) {
 	screen.appearances = append(screen.appearances, mode)
 }
+func (screen *fakeScreen) SetHighlightLimit(limit int64) {
+	screen.highlightLimits = append(screen.highlightLimits, limit)
+}
 func (screen *fakeScreen) ShowPreferences(settings string) {
 	screen.preferences = append(screen.preferences, settings)
 }
 func (screen *fakeScreen) ShowMessage(text string) { screen.messages = append(screen.messages, text) }
 func (screen *fakeScreen) Confirm(question string, answered func(bool)) {
 	screen.questions = append(screen.questions, question)
-	answered(screen.answer)
+	if screen.onConfirm != nil {
+		screen.onConfirm()
+	}
+	answer := screen.answer
+	if len(screen.answers) > 0 {
+		answer, screen.answers = screen.answers[0], screen.answers[1:]
+	}
+	answered(answer)
 }
 
 func (screen *fakeScreen) lastSnapshot() workspaceSnapshot {

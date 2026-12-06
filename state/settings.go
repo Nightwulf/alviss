@@ -19,6 +19,17 @@ const (
 	SecretStoreSystem = "system"
 	SecretStoreVault  = "vault"
 
+	// DefaultHighlightLimitMiB is the default size in MiB up to which the
+	// response view highlights a body (RSP-003); MaxLimitMiB bounds the sizes
+	// that can be set.
+	DefaultHighlightLimitMiB = 2
+	MaxLimitMiB              = 1024
+
+	// LogLevelInfo logs method, status and duration of each request;
+	// LogLevelDebug also its content, masked (PRIV-003).
+	LogLevelInfo  = "info"
+	LogLevelDebug = "debug"
+
 	// DefaultVaultLockMinutes is the default period of inactivity after which
 	// the vault locks (SEC-009).
 	DefaultVaultLockMinutes = 15
@@ -47,12 +58,20 @@ type Settings struct {
 	// ShowSplash tells whether the splash screen is shown at start
 	// (PLAT-013).
 	ShowSplash bool `json:"show_splash"`
+	// HighlightLimitMiB is the size in MiB up to which the response view
+	// highlights the syntax of a body; larger bodies are shown without
+	// highlighting, so that slower computers stay responsive (RSP-003).
+	HighlightLimitMiB int `json:"highlight_limit_mib"`
+	// LogLevel is LogLevelInfo or LogLevelDebug, which writes request and
+	// response content, masked, to the log file (PRIV-003).
+	LogLevel string `json:"log_level"`
 }
 
 // DefaultSettings returns the settings used where none are stored.
 func DefaultSettings() Settings {
 	return Settings{Appearance: AppearanceDark, VaultLockMinutes: DefaultVaultLockMinutes, SecretStore: SecretStoreSystem,
-		DisplayLimitMiB: DefaultDisplayLimitMiB, ShowSplash: true}
+		DisplayLimitMiB: DefaultDisplayLimitMiB, ShowSplash: true, LogLevel: LogLevelInfo,
+		HighlightLimitMiB: DefaultHighlightLimitMiB}
 }
 
 // Normalized returns the settings with invalid values replaced by their
@@ -74,6 +93,12 @@ func (settings Settings) Normalized() Settings {
 	case SecretStoreSystem, SecretStoreVault:
 	default:
 		settings.SecretStore = defaults.SecretStore
+	}
+	if settings.HighlightLimitMiB <= 0 || settings.HighlightLimitMiB > MaxLimitMiB {
+		settings.HighlightLimitMiB = defaults.HighlightLimitMiB
+	}
+	if settings.LogLevel != LogLevelDebug {
+		settings.LogLevel = LogLevelInfo
 	}
 	return settings
 }

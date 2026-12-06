@@ -12,9 +12,13 @@ import (
 )
 
 // migrations maps a schema version to the function that converts a document
-// of that version into the next version. Version 1 is the first version, so
-// no migration exists yet.
-var migrations = map[int]func(document map[string]any) error{}
+// of that version into the next version.
+var migrations = map[int]func(document map[string]any) error{
+	// Schema version 2 replaces groups by chains. The groups of version 1
+	// are dissolved while the migrated document is read (ORG-016, SPECS
+	// Appendix A.10), so the document itself needs no change.
+	1: func(map[string]any) error { return nil },
+}
 
 // Loaded is a workspace read from its file.
 type Loaded struct {
@@ -92,6 +96,7 @@ func Migrate(data []byte) ([]byte, error) {
 		// not testable: schemaVersion has parsed data as valid JSON already.
 		return nil, err
 	}
+	original := version
 	for ; version < model.SchemaVersion; version++ {
 		migrate, ok := migrations[version]
 		if !ok {
@@ -107,7 +112,9 @@ func Migrate(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	workspace, err := Decode(migrated)
+	// A document of schema version 1 is read with its groups, which are
+	// dissolved (ORG-016).
+	workspace, err := decodeDocument(migrated, original <= 1)
 	if err != nil {
 		return nil, err
 	}

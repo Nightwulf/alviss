@@ -3,8 +3,10 @@ package ui
 import (
 	"encoding/json"
 	"errors"
+	"net/http/cookiejar"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,6 +38,7 @@ type command struct {
 	Target      string          `json:"target"`
 	Value       string          `json:"value"`
 	Line        int             `json:"line"`
+	Action      string          `json:"action"`
 	Column      int             `json:"column"`
 	State       json.RawMessage `json:"state"`
 }
@@ -75,18 +78,30 @@ func (presenter *Presenter) Command(text string) {
 		presenter.closeWorkspace()
 	case "save":
 		presenter.save()
-	case "new_api", "new_group", "new_request":
+	case "new_api", "new_chain", "new_request":
 		presenter.create(received.Command, id, received.Name)
 	case "rename":
-		presenter.structural(func() (model.ULID, error) { return id, presenter.workspace.Rename(id, received.Name) })
+		// A request below a chain is changed only in its API (CHN-015).
+		if _, _, reference := splitReference(received.ID); !reference {
+			presenter.structural(func() (model.ULID, error) { return id, presenter.workspace.Rename(id, received.Name) })
+		}
 	case "duplicate":
-		presenter.structural(func() (model.ULID, error) { return presenter.workspace.Duplicate(id, copyName) })
+		if _, _, reference := splitReference(received.ID); !reference {
+			presenter.structural(func() (model.ULID, error) { return presenter.workspace.Duplicate(id, copyName) })
+		}
 	case "delete":
+		if chain, request, reference := splitReference(received.ID); reference {
+			presenter.structural(func() (model.ULID, error) { return chain, presenter.workspace.RemoveFromChain(chain, request) })
+			return
+		}
 		presenter.delete(id)
 	case "move":
-		presenter.move(id, model.ULID(received.Parent), received.Position)
+		presenter.moveElement(received.ID, model.ULID(received.Parent), received.Position)
 	case "select":
-		presenter.selected = id
+		presenter.selected, presenter.selectedChain = id, ""
+		if chain, request, reference := splitReference(received.ID); reference {
+			presenter.selected, presenter.selectedChain = request, chain
+		}
 		presenter.showSelected()
 	case "new_variable":
 		presenter.createVariable(id, received.Name)
@@ -124,8 +139,22 @@ func (presenter *Presenter) Command(text string) {
 		presenter.leaveBaseURL(id)
 	case "edit_api":
 		presenter.editAPI(id, received.State)
-	case "edit_group":
-		presenter.editGroup(id, received.State)
+	case "set_action":
+		presenter.setAction(id, model.ULID(received.Action), received.State)
+	case "delete_action":
+		presenter.deleteAction(id, model.ULID(received.Action))
+	case "clear_cookies":
+		presenter.clearCookies(id)
+	case "run_chain":
+		presenter.runChain(id)
+	case "restart_chain":
+		presenter.restartChain(id)
+	case "select_run_entry":
+		presenter.selectRunEntry(received.Position)
+	case "action_source":
+		presenter.useAsActionSource(received.Line, received.Column)
+	case "action_target":
+		presenter.useAsActionTarget(received.Value, received.Position)
 	case "save_body":
 		presenter.saveBody(received.Path)
 	case "response_path":
@@ -160,7 +189,8 @@ func (presenter *Presenter) Command(text string) {
 // the selected request. The request is marked as modified without being
 // saved (WS-005).
 func (presenter *Presenter) EditorChanged(editorJSON string) {
-	if presenter.workspace == nil {
+	// A request below a chain is read-only (CHN-015).
+	if presenter.workspace == nil || presenter.selectedChain != "" {
 		return
 	}
 	request := presenter.workspace.Request(presenter.selected)
@@ -178,27 +208,6 @@ func (presenter *Presenter) EditorChanged(editorJSON string) {
 	request.Values.SetWorking(values)
 	presenter.screen.SetComposedURL(resolve.ComposedURL(request, refs, presenter.path))
 	if request.Modified() != wasModified {
-		presenter.showTitle()
-		presenter.showWorkspace()
-	}
-}
-
-// editGroup stores the edited values of a group as working values (WS-005).
-func (presenter *Presenter) editGroup(id model.ULID, encoded json.RawMessage) {
-	if presenter.workspace == nil {
-		return
-	}
-	item, api := presenter.workspace.Item(id)
-	group, ok := item.(*model.Group)
-	var state groupState
-	if !ok || json.Unmarshal(encoded, &state) != nil {
-		return
-	}
-	wasModified := group.Modified()
-	values := group.Values.Working()
-	applyGroup(&values, state, resolve.NewReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets))
-	group.Values.SetWorking(values)
-	if group.Modified() != wasModified {
 		presenter.showTitle()
 		presenter.showWorkspace()
 	}
@@ -323,6 +332,9 @@ func (presenter *Presenter) attach(workspace *model.Workspace, path string, read
 	presenter.openStore()
 	presenter.readOnly = readOnly
 	presenter.selected = ""
+	presenter.runs = map[model.ULID]*chainRun{}
+	presenter.jars = map[jarKey]*cookiejar.Jar{}
+	presenter.picked = nil
 	presenter.showSelected()
 	presenter.showWorkspace()
 }
@@ -407,10 +419,13 @@ func (presenter *Presenter) structural(change func() (model.ULID, error)) {
 	}
 	presenter.write()
 	if selected != "" {
-		presenter.selected = selected
+		presenter.selected, presenter.selectedChain = selected, ""
 	}
 	if presenter.workspace.Kind(presenter.selected) == "" {
 		presenter.selected = ""
+	}
+	if chain, _ := presenter.workspace.Chain(presenter.selectedChain); chain == nil || !slices.Contains(chain.Requests, presenter.selected) {
+		presenter.selectedChain = ""
 	}
 	presenter.showSelected()
 	presenter.showWorkspace()
@@ -432,12 +447,12 @@ func (presenter *Presenter) create(kind string, selection model.ULID, name strin
 		if !ok {
 			return "", errors.New(i18n.Tr("Create an API first."))
 		}
-		if kind == "new_group" {
-			group, err := presenter.workspace.AddGroup(parent, name)
+		if kind == "new_chain" {
+			chain, err := presenter.workspace.AddChain(parent, name)
 			if err != nil {
 				return "", err
 			}
-			return group.ID, nil
+			return chain.ID, nil
 		}
 		request, err := presenter.workspace.AddRequest(parent, name)
 		if err != nil {
@@ -447,15 +462,19 @@ func (presenter *Presenter) create(kind string, selection model.ULID, name strin
 	})
 }
 
-// containerFor returns the API or group in which new elements are created
-// for the selected element: the element itself, or the parent of a request.
-// Without selection, the last API is used.
+// containerFor returns the API in which new requests and chains are created
+// for the selected element, given as identifier of the workspace tree: the
+// API itself or the API of a request or chain, also below a chain
+// (ORG-018). Without selection, the last API is used.
 func (presenter *Presenter) containerFor(selection model.ULID) (model.ULID, bool) {
-	switch presenter.workspace.Kind(selection) {
-	case model.KindAPI, model.KindGroup:
+	if chain, _, reference := splitReference(string(selection)); reference {
+		selection = chain
+	}
+	if presenter.workspace.API(selection) != nil {
 		return selection, true
-	case model.KindRequest:
-		return presenter.workspace.Parent(selection)
+	}
+	if _, api := presenter.workspace.Item(selection); api != nil {
+		return api.ID, true
 	}
 	if count := len(presenter.workspace.APIs); count > 0 {
 		return presenter.workspace.APIs[count-1].ID, true
@@ -498,6 +517,28 @@ func (presenter *Presenter) delete(id model.ULID) {
 
 // move moves an element. Moving into another API reports the inherited
 // settings that change (ORG-008).
+// moveElement moves the element id, or the request below a chain given as
+// reference identifier, to position within parent. A request moved onto a
+// chain is added to it and stays in its API (CHN-014).
+func (presenter *Presenter) moveElement(id string, parent model.ULID, position int) {
+	chain, request, reference := splitReference(id)
+	switch {
+	case reference:
+		presenter.structural(func() (model.ULID, error) {
+			if parent != chain {
+				return "", model.ErrInvalidMove
+			}
+			return "", presenter.workspace.MoveInChain(chain, request, position)
+		})
+	case presenter.workspace != nil && presenter.workspace.Kind(parent) == model.KindChain:
+		presenter.structural(func() (model.ULID, error) {
+			return "", presenter.workspace.AddToChain(parent, model.ULID(id), position)
+		})
+	default:
+		presenter.move(model.ULID(id), parent, position)
+	}
+}
+
 func (presenter *Presenter) move(id, parent model.ULID, position int) {
 	if !presenter.writable() {
 		return
@@ -584,18 +625,29 @@ func (presenter *Presenter) writable() bool {
 // editor, and shows the environments of its API.
 func (presenter *Presenter) showSelected() {
 	defer presenter.showEnvironments()
+	// The run list is shown only while a chain with a run is selected.
+	if presenter.runShown && presenter.runs[presenter.selected] == nil {
+		presenter.runShown = false
+		presenter.screen.SetChainRun("{}")
+	}
 	if presenter.workspace != nil {
 		refs := presenter.selectionReferences()
 		switch item, _ := presenter.workspace.Item(presenter.selected); typed := item.(type) {
 		case *model.Request:
 			view := editorView(presenter.workspace, typed, refs)
+			if chain, _ := presenter.workspace.Chain(presenter.selectedChain); chain != nil {
+				view.Chain = chain.Name
+			}
 			address, complete := resolve.ComposedURL(typed, refs, presenter.path)
 			view.ComposedURL, view.ComposedIncomplete = address, !complete
 			presenter.screen.ShowRequest(encodeJSON(view))
 			presenter.showRetained()
 			return
-		case *model.Group:
-			presenter.screen.ShowGroup(encodeJSON(groupView(presenter.workspace, typed, refs)))
+		case *model.Chain:
+			presenter.screen.ShowChain(encodeJSON(chainView(presenter.workspace, typed)))
+			if run := presenter.runs[typed.ID]; run != nil {
+				presenter.showRun(run)
+			}
 			return
 		}
 		if api := presenter.workspace.API(presenter.selected); api != nil {
@@ -633,6 +685,10 @@ func (presenter *Presenter) showWorkspace() {
 			Expanded:       append(append([]string{}, presenter.expanded...), presenter.ancestors(presenter.selected)...),
 			ResetExpansion: true,
 			Selected:       string(presenter.selected),
+		}
+		if presenter.selectedChain != "" {
+			snapshot.Expanded = append(snapshot.Expanded, string(presenter.selectedChain))
+			snapshot.Selected = referenceID(presenter.selectedChain, presenter.selected)
 		}
 	}
 	encoded, _ := json.Marshal(snapshot)
@@ -706,6 +762,8 @@ func describeError(err error) string {
 		return i18n.Tr("Enter a name.")
 	case errors.Is(err, model.ErrInvalidMove):
 		return i18n.Tr("The element cannot be moved there.")
+	case errors.Is(err, model.ErrInChain):
+		return i18n.Tr("The request is already in the chain.")
 	}
 	return err.Error()
 }

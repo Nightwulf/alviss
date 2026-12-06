@@ -110,7 +110,9 @@ func (build *builder) addAPI(name string) *apiBuilder {
 }
 
 // finish commits the built values, so that they become saved values, and
-// returns the result or the first error.
+// returns the result or the first error. Folders converted into groups are
+// dissolved, so that every API contains its requests directly, with the
+// settings of the folders transferred into them (XCH-030, XCH-034).
 func (build *builder) finish(apis []*apiBuilder) (*Result, error) {
 	if build.err != nil {
 		// not testable: see fail.
@@ -118,19 +120,21 @@ func (build *builder) finish(apis []*apiBuilder) (*Result, error) {
 	}
 	for _, api := range apis {
 		api.finish()
+		api.api.DissolveGroups()
 	}
 	build.scratch.Commit()
 	return build.result, nil
 }
 
-// group returns a new group named name.
+// group returns a new group named name for a folder. Groups are dissolved
+// when the import is finished (XCH-030, XCH-034).
 func (build *builder) group(name string) *model.Group {
-	group, err := model.NewGroup(nameOr(name))
+	id, err := model.NewULID()
 	if err != nil {
 		// not testable: see fail.
 		build.fail(err)
-		group = &model.Group{}
 	}
+	group := &model.Group{ID: id, Name: nameOr(name), Values: model.NewTracked(model.GroupValues{})}
 	return group
 }
 

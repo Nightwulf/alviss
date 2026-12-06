@@ -9,20 +9,16 @@ import (
 )
 
 func TestAuthentication(t *testing.T) {
-	t.Run("AUTH-001/AUTH-002/AUTH-003/the request uses its own configuration or the nearest ancestor's", func(t *testing.T) {
+	t.Run("AUTH-001/AUTH-003/AUTH-026/the request uses its own configuration or the one of its API", func(t *testing.T) {
 		fixture := newSendFixture(t)
 		fixture.api.Values.SetWorking(model.APIValues{Settings: model.DefaultSettings(), Auth: &model.Auth{Type: model.AuthBearer, Token: "api-token"}})
-		group, _ := fixture.workspace.AddGroup(fixture.api.ID, "group")
-		request, _ := fixture.workspace.AddRequest(group.ID, "nested")
-		fixture.request = request
 		prepared := fixture.prepare(t, model.RequestValues{Method: "GET", URL: "http://example.org/"}, nil)
 		if got := headerValue(prepared.Request.Headers, "Authorization"); got != "Bearer api-token" {
 			t.Errorf("inherited from the API: %q", got)
 		}
-		group.Values.SetWorking(model.GroupValues{Auth: &model.Auth{Type: model.AuthBasic, Username: "user", Password: "pass"}})
-		prepared = fixture.prepare(t, model.RequestValues{Method: "GET", URL: "http://example.org/"}, nil)
+		prepared = fixture.prepare(t, model.RequestValues{Method: "GET", URL: "http://example.org/", Auth: &model.Auth{Type: model.AuthBasic, Username: "user", Password: "pass"}}, nil)
 		if got := headerValue(prepared.Request.Headers, "Authorization"); got != "Basic "+base64.StdEncoding.EncodeToString([]byte("user:pass")) {
-			t.Errorf("inherited from the group: %q", got)
+			t.Errorf("own Basic authentication: %q", got)
 		}
 		prepared = fixture.prepare(t, model.RequestValues{Method: "GET", URL: "http://example.org/", Auth: &model.Auth{Type: model.AuthBearer, Token: "own"}}, nil)
 		if got := headerValue(prepared.Request.Headers, "Authorization"); got != "Bearer own" {

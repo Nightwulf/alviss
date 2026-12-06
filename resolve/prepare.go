@@ -37,6 +37,9 @@ type Outgoing struct {
 	Body    func() ([]byte, error)
 	// OAuth is set if the request needs an OAuth 2.0 access token.
 	OAuth *auth.ClientCredentials
+	// Chain is set if the request takes its authentication from a chain;
+	// ApplyChainToken applies the value (AUTH-015).
+	Chain *auth.ChainAuth
 	// Sensitive holds further values to mask in the effective request, such
 	// as API keys (SEC-012).
 	Sensitive []string
@@ -319,6 +322,10 @@ func Prepare(workspace *model.Workspace, request *model.Request, refs *Reference
 		headers = append(headers, transport.Header{Name: "Content-Type", Value: contentType})
 	}
 	prepared := Outgoing{Request: transport.Request{Method: values.Method, URL: address, Headers: headers}, Body: body}
+	prepared.Request.Timeout, prepared.Request.Options, err = work.options(values, inheritance.Settings)
+	if err != nil {
+		return Outgoing{}, err
+	}
 	authentication, _ := model.EffectiveAuth(inheritance, values.Auth, request.ID)
 	applied, err := auth.Apply(authentication, func(stored, what string) (string, error) {
 		return work.text(stored, i18n.Tr(textAuthenticationField, what), template.Verbatim)
@@ -334,7 +341,7 @@ func Prepare(workspace *model.Workspace, request *model.Request, refs *Reference
 	if len(applied.Query) > 0 {
 		prepared.Request.URL = appendQuery(prepared.Request.URL, applied.Query)
 	}
-	prepared.OAuth, prepared.Sensitive, prepared.Replacements = applied.OAuth, applied.Sensitive, applied.Replacements
+	prepared.OAuth, prepared.Chain, prepared.Sensitive, prepared.Replacements = applied.OAuth, applied.Chain, applied.Sensitive, applied.Replacements
 	return prepared, nil
 }
 

@@ -18,6 +18,7 @@ var (
 		model.AuthAPIKey: {"type", "name", "value", "in"},
 		model.AuthOAuth2ClientCredentials: {"type", "token_url", "client_id", "client_secret", "scope",
 			"extra_params", "client_auth", "expiry_margin_s", "retry_on_401"},
+		model.AuthChain: {"type", "chain", "source", "apply", "name"},
 	}
 )
 
@@ -26,8 +27,11 @@ var (
 // so that the many checks need no error plumbing.
 type decoder struct {
 	data []byte
-	// ids maps every identifier to the path where it was defined (ORG-003).
+	// ids maps every identifier to the path where it was defined (ORG-017).
 	ids map[model.ULID]string
+	// legacy is set while a document of schema version 1 is read, whose
+	// items are groups and requests; its groups are dissolved (ORG-016).
+	legacy bool
 }
 
 // fields gives checked access to the members of an object node.
@@ -40,11 +44,17 @@ type fields struct {
 // Decode reads a workspace file. If data does not conform to SPECS Appendix A,
 // it returns a *FormatError locating the first error (WS-021).
 func Decode(data []byte) (workspace *model.Workspace, err error) {
+	return decodeDocument(data, false)
+}
+
+// decodeDocument reads a workspace file of the current schema version, whose
+// content is that of schema version 1 if legacy holds.
+func decodeDocument(data []byte, legacy bool) (workspace *model.Workspace, err error) {
 	root, err := parseDocument(data)
 	if err != nil {
 		return nil, err
 	}
-	decode := &decoder{data: data, ids: map[model.ULID]string{}}
+	decode := &decoder{data: data, ids: map[model.ULID]string{}, legacy: legacy}
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			formatError, ok := recovered.(*FormatError)
@@ -184,6 +194,16 @@ func (object fields) identifier() model.ULID {
 	return id
 }
 
+// ulid reads the member key holding the identifier of another element.
+func (object fields) ulid(key string) model.ULID {
+	value := object.required(key)
+	id, err := model.ParseULID(object.decode.string(value, object.child(key)))
+	if err != nil {
+		object.decode.fail(value, object.child(key), "%v", err)
+	}
+	return id
+}
+
 func (object fields) reference(key string) model.Reference {
 	value := object.required(key)
 	text := object.decode.string(value, object.child(key))
@@ -287,7 +307,47 @@ func (decode *decoder) api(at *node, path string) *model.API {
 		api.Environments = append(api.Environments, environment)
 	}
 	requestNames := map[string]bool{}
-	api.Items = decode.items(object.array("items"), object.child("items"), requestNames)
+	if decode.legacy {
+		api.Items = decode.legacyItems(object.array("items"), object.child("items"), requestNames)
+		api.DissolveGroups()
+		return api
+	}
+	chainNames := map[string]bool{}
+	requests := map[model.ULID]bool{}
+	type decodedChain struct {
+		chain *model.Chain
+		node  *node
+		path  string
+	}
+	var chains []decodedChain
+	for idx, item := range object.array("items") {
+		itemPath := fmt.Sprintf("%s[%d]", object.child("items"), idx)
+		kindObject := decode.object(item, itemPath, "kind", "id", "name", "method", "url", "query", "headers",
+			"suppress_headers", "auth", "body", "timeout_ms", "auto_execute", "warn_before_execute", "extractions", "requests", "actions")
+		if kindObject.oneOf("kind", []string{model.KindChain, model.KindRequest}) == model.KindRequest {
+			request := decode.namedRequest(item, itemPath, requestNames)
+			requests[request.ID] = true
+			api.Items = append(api.Items, request)
+			continue
+		}
+		chain := decode.chain(item, itemPath)
+		if chainNames[chain.Name] {
+			decode.fail(item, itemPath, "chain name %q is used more than once in the API", chain.Name)
+		}
+		chainNames[chain.Name] = true
+		chains = append(chains, decodedChain{chain: chain, node: item, path: itemPath})
+		api.Items = append(api.Items, chain)
+	}
+	// A chain refers to requests of its API, each at most once (ORG-018).
+	for _, decoded := range chains {
+		referred := map[model.ULID]bool{}
+		for _, id := range decoded.chain.Requests {
+			if !requests[id] || referred[id] {
+				decode.fail(decoded.node, decoded.path+".requests", "request %s is no request of the API or is referred to more than once", id)
+			}
+			referred[id] = true
+		}
+	}
 	return api
 }
 
@@ -369,55 +429,104 @@ func (decode *decoder) tls(at *node, path string) *model.TLS {
 	return result
 }
 
-func (decode *decoder) items(items []*node, path string, requestNames map[string]bool) []model.Item {
+// legacyItems reads the groups and requests of schema version 1, in which
+// groups contain groups and requests (SPECS Appendix A.10). The groups are
+// read as groups, which the caller dissolves.
+func (decode *decoder) legacyItems(items []*node, path string, requestNames map[string]bool) []model.Item {
 	var result []model.Item
 	for idx, item := range items {
 		itemPath := fmt.Sprintf("%s[%d]", path, idx)
 		kindObject := decode.object(item, itemPath, "kind", "id", "name", "method", "url", "query", "headers",
 			"suppress_headers", "auth", "body", "timeout_ms", "auto_execute", "extractions", "items")
-		switch kindObject.oneOf("kind", []string{"group", "request"}) {
-		case "group":
-			result = append(result, decode.group(item, itemPath, requestNames))
-		default:
-			request := decode.request(item, itemPath)
-			if requestNames[request.Name] {
-				decode.fail(item, itemPath, "request name %q is used more than once in the API", request.Name)
-			}
-			requestNames[request.Name] = true
-			result = append(result, request)
+		if kindObject.oneOf("kind", []string{"group", model.KindRequest}) == model.KindRequest {
+			result = append(result, decode.namedRequest(item, itemPath, requestNames))
+			continue
 		}
+		object := decode.object(item, itemPath, "kind", "id", "name", "auth", "headers", "suppress_headers", "items")
+		values := model.GroupValues{
+			Headers:         decode.headers(object.optionalArray("headers"), object.child("headers")),
+			SuppressHeaders: decode.strings(object.optionalArray("suppress_headers"), object.child("suppress_headers")),
+		}
+		if auth := object.get("auth"); auth != nil {
+			values.Auth = decode.auth(auth, object.child("auth"))
+		}
+		group := &model.Group{ID: object.identifier(), Name: object.string("name"), Values: model.NewTracked(values)}
+		group.Items = decode.legacyItems(object.array("items"), object.child("items"), requestNames)
+		result = append(result, group)
 	}
 	return result
 }
 
-func (decode *decoder) group(at *node, path string, requestNames map[string]bool) *model.Group {
-	object := decode.object(at, path, "kind", "id", "name", "auth", "headers", "suppress_headers", "items")
-	group := &model.Group{ID: object.identifier(), Name: object.string("name")}
-	values := model.GroupValues{
-		Headers:         decode.headers(object.optionalArray("headers"), object.child("headers")),
-		SuppressHeaders: decode.strings(object.optionalArray("suppress_headers"), object.child("suppress_headers")),
+// chain reads a chain: the identifiers of the requests it refers to and its
+// actions (SPECS Appendix A.6). The caller checks the requests.
+func (decode *decoder) chain(at *node, path string) *model.Chain {
+	object := decode.object(at, path, "kind", "id", "name", "requests", "actions")
+	chain := &model.Chain{ID: object.identifier(), Name: object.string("name")}
+	for idx, item := range object.array("requests") {
+		itemPath := fmt.Sprintf("%s[%d]", object.child("requests"), idx)
+		id, err := model.ParseULID(decode.string(item, itemPath))
+		if err != nil {
+			decode.fail(item, itemPath, "%v", err)
+		}
+		chain.Requests = append(chain.Requests, id)
 	}
-	if auth := object.get("auth"); auth != nil {
-		values.Auth = decode.auth(auth, object.child("auth"))
+	values := model.ChainValues{}
+	for idx, item := range object.optionalArray("actions") {
+		values.Actions = append(values.Actions, decode.action(item, fmt.Sprintf("%s[%d]", object.child("actions"), idx)))
 	}
-	group.Values = model.NewTracked(values)
-	group.Items = decode.items(object.array("items"), object.child("items"), requestNames)
-	return group
+	chain.Values = model.NewTracked(values)
+	return chain
+}
+
+// action reads an action of a chain (CHN-016). Whether its source precedes
+// its target is checked when the chain is shown and run (CHN-018).
+func (decode *decoder) action(at *node, path string) model.Action {
+	object := decode.object(at, path, "id", "from", "to", "source", "source_expression", "target", "target_expression", "template")
+	action := model.Action{
+		ID:               object.identifier(),
+		From:             object.ulid("from"),
+		To:               object.ulid("to"),
+		Source:           object.oneOf("source", []string{model.SourceBody, model.SourceHeader, model.SourceStatus}),
+		SourceExpression: object.optionalString("source_expression"),
+		Target:           object.oneOf("target", []string{model.TargetBody, model.TargetQuery, model.TargetHeader}),
+		TargetExpression: object.string("target_expression"),
+		Template:         object.optionalString("template"),
+	}
+	if action.Source != model.SourceStatus && action.SourceExpression == "" {
+		decode.fail(at, object.child("source_expression"), "the source expression is missing")
+	}
+	return action
+}
+
+// namedRequest reads a request and checks that its name is unique in the API
+// (ORG-006).
+func (decode *decoder) namedRequest(at *node, path string, requestNames map[string]bool) *model.Request {
+	request := decode.request(at, path)
+	if requestNames[request.Name] {
+		decode.fail(at, path, "request name %q is used more than once in the API", request.Name)
+	}
+	requestNames[request.Name] = true
+	return request
 }
 
 func (decode *decoder) request(at *node, path string) *model.Request {
-	object := decode.object(at, path, "kind", "id", "name", "method", "url", "query", "headers",
-		"suppress_headers", "auth", "body", "timeout_ms", "auto_execute", "extractions")
+	keys := []string{"kind", "id", "name", "method", "url", "query", "headers",
+		"suppress_headers", "auth", "body", "timeout_ms", "auto_execute", "extractions"}
+	if !decode.legacy {
+		keys = append(keys, "warn_before_execute")
+	}
+	object := decode.object(at, path, keys...)
 	request := &model.Request{ID: object.identifier(), Name: object.string("name")}
 	values := model.RequestValues{
-		Method:          object.string("method"),
-		URL:             object.template("url"),
-		Query:           decode.headers(object.optionalArray("query"), object.child("query")),
-		Headers:         decode.headers(object.optionalArray("headers"), object.child("headers")),
-		SuppressHeaders: decode.strings(object.optionalArray("suppress_headers"), object.child("suppress_headers")),
-		Body:            model.Body{Type: model.BodyNone},
-		TimeoutMS:       object.optionalInteger("timeout_ms", 0),
-		AutoExecute:     object.optionalBool("auto_execute", false),
+		Method:            object.string("method"),
+		URL:               object.template("url"),
+		Query:             decode.headers(object.optionalArray("query"), object.child("query")),
+		Headers:           decode.headers(object.optionalArray("headers"), object.child("headers")),
+		SuppressHeaders:   decode.strings(object.optionalArray("suppress_headers"), object.child("suppress_headers")),
+		Body:              model.Body{Type: model.BodyNone},
+		TimeoutMS:         object.optionalInteger("timeout_ms", 0),
+		AutoExecute:       object.optionalBool("auto_execute", false),
+		WarnBeforeExecute: object.optionalBool("warn_before_execute", false),
 	}
 	if values.Method == "" {
 		decode.fail(object.required("method"), object.child("method"), "the method is empty")
@@ -519,7 +628,7 @@ func (decode *decoder) auth(at *node, path string) *model.Auth {
 		decode.fail(at, path, "expected an object")
 	}
 	typeObject := fields{decode: decode, node: at, path: path}
-	authType := typeObject.oneOf("type", []string{model.AuthNone, model.AuthBasic, model.AuthBearer, model.AuthAPIKey, model.AuthOAuth2ClientCredentials})
+	authType := typeObject.oneOf("type", []string{model.AuthNone, model.AuthBasic, model.AuthBearer, model.AuthAPIKey, model.AuthOAuth2ClientCredentials, model.AuthChain})
 	object := decode.object(at, path, authKeys[authType]...)
 	auth := &model.Auth{Type: authType}
 	switch authType {
@@ -539,6 +648,16 @@ func (decode *decoder) auth(at *node, path string) *model.Auth {
 		auth.ClientAuth = object.oneOf("client_auth", []string{"basic", "post"})
 		auth.ExpiryMarginS = object.optionalInteger("expiry_margin_s", model.DefaultExpiryMarginS)
 		auth.RetryOn401 = object.optionalBool("retry_on_401", false)
+	case model.AuthChain:
+		auth.Chain = object.ulid("chain")
+		auth.Source = model.DefaultChainSource
+		if object.has("source") {
+			auth.Source = object.string("source")
+		}
+		auth.Apply = object.oneOf("apply", []string{model.ApplyBearer, model.ApplyHeader, model.ApplyQuery})
+		if auth.Apply != model.ApplyBearer {
+			auth.Name = object.template("name")
+		}
 	}
 	return auth
 }

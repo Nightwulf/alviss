@@ -22,6 +22,7 @@
 #include <QHelpEvent>
 #include <QInputDialog>
 #include <QInputMethodEvent>
+#include <QIntValidator>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -31,7 +32,9 @@
 #include <QListWidget>
 #include <QLocale>
 #include <QMainWindow>
+#include <QContextMenuEvent>
 #include <QMenu>
+#include <QStatusBar>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMetaObject>
@@ -49,6 +52,7 @@
 #include <QSpinBox>
 #include <QPointer>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStandardItemModel>
@@ -320,6 +324,145 @@ bool fieldMarked(const QWidget *widget) {
 // FocusOutFilter calls entered when its widget gains the focus and left when
 // the user leaves it. Opening a completion popup or switching to another
 // window does not leave it.
+// ElidedLabel shows a text in at most maxLines lines of its width, shortened
+// with "…" at the end if it is longer. Its width never depends on the text,
+// so the columns of the main window keep their widths (PLAT-016). While
+// clickable, a click shows the complete text in a popup from which it can be
+// selected and copied (RSP-029, RSP-030).
+class ElidedLabel : public QWidget {
+public:
+    explicit ElidedLabel(int maxLines, QWidget *parent = nullptr) : QWidget(parent), maxLines(maxLines) {
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    }
+
+    QString text() const {
+        return fullText;
+    }
+
+    // setText shows text; clickable makes a click open the popup.
+    void setText(const QString &text, bool clickable = false) {
+        fullText = text;
+        this->clickable = clickable && !text.isEmpty();
+        setCursor(this->clickable ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        setToolTip(this->clickable ? QCoreApplication::translate("ResponseView", "Click to see the complete message") : QString());
+        updateGeometry();
+        update();
+    }
+
+    void clear() {
+        setText(QString());
+    }
+
+    QSize sizeHint() const override {
+        return QSize(0, lineCount() * fontMetrics().lineSpacing());
+    }
+
+    QSize minimumSizeHint() const override {
+        return sizeHint();
+    }
+
+    // shownLines returns the lines as painted in the current width.
+    QStringList shownLines() const {
+        return layoutLines(contentsRect().width());
+    }
+
+    // messagePopup returns the popup opened by a click, if any.
+    QDialog *messagePopup() const {
+        return popup;
+    }
+
+    // clickText opens the popup with the complete text, as a click does. It
+    // returns the popup, or nullptr if the label is not clickable.
+    QDialog *clickText() {
+        if (!clickable) {
+            return nullptr;
+        }
+        if (popup == nullptr) {
+            popup = new QDialog(window());
+            popup->setWindowTitle(QCoreApplication::translate("ResponseView", "Message"));
+            auto *layout = new QVBoxLayout(popup);
+            popupText = new QPlainTextEdit();
+            popupText->setReadOnly(true);
+            layout->addWidget(popupText);
+            auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+            QObject::connect(buttons, &QDialogButtonBox::rejected, popup, &QDialog::close);
+            layout->addWidget(buttons);
+            popup->resize(600, 300);
+        }
+        popupText->setPlainText(fullText);
+        popup->show();
+        popup->raise();
+        return popup;
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.setPen(palette().color(QPalette::WindowText));
+        const QRect area = contentsRect();
+        int top = area.top();
+        for (const QString &line : shownLines()) {
+            painter.drawText(QRect(area.left(), top, area.width(), fontMetrics().lineSpacing()), Qt::AlignLeft | Qt::AlignVCenter, line);
+            top += fontMetrics().lineSpacing();
+        }
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        if (event->button() == Qt::LeftButton) {
+            clickText();
+        }
+        QWidget::mouseReleaseEvent(event);
+    }
+
+    void resizeEvent(QResizeEvent *event) override {
+        QWidget::resizeEvent(event);
+        updateGeometry();
+    }
+
+private:
+    // lineCount returns the number of lines the text takes, at most maxLines
+    // and at least one.
+    int lineCount() const {
+        return qBound(1, static_cast<int>(layoutLines(contentsRect().width()).size()), maxLines);
+    }
+
+    // layoutLines breaks the text into at most maxLines lines of width and
+    // shortens the last one with "…" if text remains.
+    QStringList layoutLines(int width) const {
+        QStringList lines;
+        QString text = fullText;
+        text.replace(QLatin1Char('\n'), QLatin1Char(' '));
+        if (text.isEmpty() || width <= 0) {
+            return lines;
+        }
+        QTextLayout layout(text, font());
+        QTextOption option;
+        option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        for (;;) {
+            QTextLine line = layout.createLine();
+            if (!line.isValid()) {
+                break;
+            }
+            line.setLineWidth(width);
+            if (static_cast<int>(lines.size()) == maxLines - 1) {
+                lines.append(fontMetrics().elidedText(text.mid(line.textStart()), Qt::ElideRight, width));
+                break;
+            }
+            lines.append(text.mid(line.textStart(), line.textLength()).trimmed());
+        }
+        layout.endLayout();
+        return lines;
+    }
+
+    int maxLines;
+    QString fullText;
+    bool clickable = false;
+    QDialog *popup = nullptr;
+    QPlainTextEdit *popupText = nullptr;
+};
+
 class FocusOutFilter : public QObject {
 public:
     FocusOutFilter(QWidget *watched, std::function<void()> entered, std::function<void()> left)
@@ -429,8 +572,25 @@ public:
     // returnPressed is called when the user presses Return in a single-line
     // edit.
     std::function<void()> returnPressed;
+    // extendMenu adds entries to the context menu for a click at a position.
+    std::function<void(QMenu *, const QPoint &)> extendMenu;
+
+    // contextMenu returns the context menu for a click at position.
+    QMenu *contextMenu(const QPoint &position) {
+        QMenu *menu = createStandardContextMenu(position);
+        if (extendMenu) {
+            extendMenu(menu, position);
+        }
+        return menu;
+    }
 
 protected:
+    void contextMenuEvent(QContextMenuEvent *event) override {
+        QMenu *menu = contextMenu(event->pos());
+        menu->exec(event->globalPos());
+        delete menu;
+    }
+
     void keyPressEvent(QKeyEvent *event) override {
         if (completer->popup()->isVisible()) {
             switch (event->key()) {
@@ -665,7 +825,8 @@ constexpr qint64 initialChunkSize = 64 * 1024;
 constexpr qint64 minimumChunkSize = 4 * 1024;
 constexpr qint64 maximumChunkSize = 1024 * 1024;
 constexpr qint64 loadBudget = 40;
-constexpr qint64 highlightLimit = 2 * 1024 * 1024;
+// highlightLimit is set in the preferences (RSP-003).
+qint64 highlightLimit = 2 * 1024 * 1024;
 
 class ResponseView;
 
@@ -919,11 +1080,27 @@ public:
 
     // lineAt returns the line shown at the vertical position y of the
     // viewport.
+    // highlighted reports whether the syntax of the text is highlighted
+    // (RSP-003).
+    bool highlighted() const {
+        return highlighter->document() != nullptr;
+    }
+
     int lineAt(int y) const {
         return cursorForPosition(QPoint(0, y)).blockNumber();
     }
 
+    // contextMenu returns the context menu for a click at position: Copy and
+    // Select all, and for JSON bodies Use as action source (CHN-012).
+    QMenu *contextMenu(const QPoint &position);
+
 protected:
+    void contextMenuEvent(QContextMenuEvent *event) override {
+        QMenu *menu = contextMenu(event->pos());
+        menu->exec(event->globalPos());
+        delete menu;
+    }
+
     // paintEvent paints the text and then the matches of the search on the
     // visible lines over it, so that only those are asked for.
     void paintEvent(QPaintEvent *event) override {
@@ -1197,7 +1374,8 @@ struct Actions {
     QAction *importBruno = nullptr;
     QAction *quit = nullptr;
     QAction *newAPI = nullptr;
-    QAction *newGroup = nullptr;
+    QAction *newChain = nullptr;
+    QAction *runChain = nullptr;
     QAction *newRequest = nullptr;
     QAction *rename = nullptr;
     QAction *duplicate = nullptr;
@@ -1225,14 +1403,14 @@ struct Views {
     QComboBox *environmentSelector = nullptr;
     QHBoxLayout *environmentRow = nullptr;
     QString environmentAPI;
-    QLabel *editorTitle = nullptr;
+    ElidedLabel *editorTitle = nullptr;
     QStackedWidget *editors = nullptr;
     QWidget *editor = nullptr;
-    // loadingRequest, loadingAPI and loadingGroup suppress change
+    // loadingRequest, loadingAPI and loadingChain suppress change
     // notifications while the bridge fills the editors.
     bool loadingRequest = false;
     bool loadingAPI = false;
-    bool loadingGroup = false;
+    bool loadingChain = false;
     bool requestLoaded = false;
     bool sending = false;
     QComboBox *method = nullptr;
@@ -1248,7 +1426,6 @@ struct Views {
     QTableWidget *requestInherited = nullptr;
     AuthEditor *requestAuth = nullptr;
     AuthEditor *apiAuth = nullptr;
-    AuthEditor *groupAuth = nullptr;
     QComboBox *bodyType = nullptr;
     QStackedWidget *bodyPages = nullptr;
     TemplateEdit *requestBody = nullptr;
@@ -1277,6 +1454,23 @@ struct Views {
     // apiSecrets holds the declared secrets, secretStates whether they have
     // values per environment, revealedSecret the secret shown unmasked.
     QJsonArray apiSecrets;
+    // The settings of the API (HTTP-010, HTTP-011, HTTP-015, HTTP-017).
+    QSpinBox *apiTimeout = nullptr;
+    QCheckBox *apiFollowRedirects = nullptr;
+    QSpinBox *apiMaxRedirects = nullptr;
+    QCheckBox *apiCookies = nullptr;
+    QLineEdit *apiProxy = nullptr;
+    QPushButton *clearCookies = nullptr;
+    // The TLS settings of the environment (HTTP-012 to HTTP-014).
+    QCheckBox *tlsVerify = nullptr;
+    QPlainTextEdit *tlsCAFiles = nullptr;
+    QLineEdit *tlsCertFile = nullptr;
+    QLineEdit *tlsKeyFile = nullptr;
+    QComboBox *tlsKeySecret = nullptr;
+    QLabel *tlsInherited = nullptr;
+    // insecureIndicator shows that TLS verification is disabled in the
+    // active environment (HTTP-013).
+    QLabel *insecureIndicator = nullptr;
     QJsonObject secretStates;
     bool secretsAvailable = false;
     QString revealedSecret;
@@ -1287,10 +1481,40 @@ struct Views {
     QListWidget *secretList = nullptr;
     QListWidget *variableList = nullptr;
     QTableWidget *apiHeaders = nullptr;
-    QString groupID;
-    QTableWidget *groupHeaders = nullptr;
-    QTableWidget *groupInherited = nullptr;
-    QLabel *status = nullptr;
+    QString chainID;
+    // chainSteps shows the requests of the chain as cards with the actions
+    // between them (CHN-001, CHN-003); chainRequests and chainActions hold
+    // them as received from Go.
+    QListWidget *chainSteps = nullptr;
+    QJsonArray chainRequests;
+    QJsonArray chainActions;
+    QPushButton *runChainButton = nullptr;
+    // runPanel lists the requests of the last run of the selected chain
+    // above the response view (CHN-009); runChain is that chain.
+    QWidget *runPanel = nullptr;
+    QTreeWidget *runList = nullptr;
+    QLabel *runReason = nullptr;
+    QPushButton *restartRun = nullptr;
+    QString runChain;
+    bool loadingRun = false;
+    QPushButton *addAction = nullptr;
+    QPushButton *editAction = nullptr;
+    QPushButton *deleteAction = nullptr;
+    // actionDialog edits one action; actionProblem states why it cannot be
+    // saved (CHN-004).
+    QPointer<QDialog> actionDialog;
+    QLabel *actionProblem = nullptr;
+    // warnBeforeExecute marks the request as requiring confirmation before
+    // every sending (HTTP-026).
+    QCheckBox *warnBeforeExecute = nullptr;
+    // requestTabs holds query, headers, body and authentication of the
+    // request; requestReadOnly is set while a request below a chain is shown
+    // (CHN-015).
+    QTabWidget *requestTabs = nullptr;
+    bool requestReadOnly = false;
+    // status shows the status or the error message of the response in at
+    // most two lines (RSP-029).
+    ElidedLabel *status = nullptr;
     QLabel *duration = nullptr;
     // received shows when the response was received (MET-012).
     QLabel *received = nullptr;
@@ -1332,7 +1556,7 @@ struct Views {
 
 constexpr int requestPage = 0;
 constexpr int apiPage = 1;
-constexpr int groupPage = 2;
+constexpr int chainPage = 2;
 
 constexpr int idRole = Qt::UserRole;
 constexpr int kindRole = Qt::UserRole + 1;
@@ -1417,14 +1641,19 @@ void updateActions() {
     actions.import->setEnabled(writable || !views.workspaceOpen);
     actions.importBruno->setEnabled(writable);
     actions.newAPI->setEnabled(writable);
-    actions.newGroup->setEnabled(writable && hasAPI);
+    actions.newChain->setEnabled(writable && hasAPI);
     actions.newRequest->setEnabled(writable && hasAPI);
-    actions.rename->setEnabled(writable && selected);
-    actions.duplicate->setEnabled(writable && selected);
+    // A request below a chain is changed only in its API (CHN-015).
+    const bool reference = selectedKind() == QLatin1String("reference");
+    actions.rename->setEnabled(writable && selected && !reference);
+    actions.duplicate->setEnabled(writable && selected && !reference);
     actions.remove->setEnabled(writable && selected);
     actions.newVariable->setEnabled(writable && !views.environmentAPI.isEmpty());
     actions.newEnvironment->setEnabled(writable && !views.environmentAPI.isEmpty());
     actions.send->setEnabled(views.requestLoaded && !views.sending);
+    actions.runChain->setEnabled(selectedKind() == QLatin1String("chain") && !views.sending);
+    views.runChainButton->setEnabled(!views.sending);
+    views.restartRun->setEnabled(!views.sending);
     actions.cancel->setEnabled(views.sending);
     actions.saveBody->setEnabled(views.hasBody);
 }
@@ -1760,6 +1989,7 @@ public:
         type->addItem(QCoreApplication::translate("AuthEditor", "Bearer token"), QStringLiteral("bearer"));
         type->addItem(QCoreApplication::translate("AuthEditor", "API key"), QStringLiteral("api_key"));
         type->addItem(QCoreApplication::translate("AuthEditor", "OAuth 2.0 Client Credentials"), QStringLiteral("oauth2_client_credentials"));
+        type->addItem(QCoreApplication::translate("AuthEditor", "Chain"), QStringLiteral("chain"));
         typeLine->addWidget(type, 1);
         layout->addLayout(typeLine);
         applied = new QLabel();
@@ -1823,16 +2053,40 @@ public:
         discardLine->addStretch();
         oauthLayout->addLayout(discardLine);
         pages->addWidget(oauth);
+        // The value of a chain authentication comes from the response of the
+        // last request of a chain of the API (AUTH-015).
+        auto *chainPage = new QWidget();
+        auto *chainForm = new QFormLayout(chainPage);
+        chainForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        chain = new QComboBox();
+        chainForm->addRow(QCoreApplication::translate("AuthEditor", "Chain:"), chain);
+        chainSource = new QLineEdit();
+        chainSource->setPlaceholderText(QStringLiteral("$.access_token"));
+        chainSource->setToolTip(QCoreApplication::translate("AuthEditor", "JSONPath of the value in the response of the last request of the chain"));
+        chainForm->addRow(QCoreApplication::translate("AuthEditor", "Value:"), chainSource);
+        chainApply = new QComboBox();
+        chainApply->addItem(QCoreApplication::translate("AuthEditor", "Bearer token"), QStringLiteral("bearer"));
+        chainApply->addItem(QCoreApplication::translate("AuthEditor", "Header"), QStringLiteral("header"));
+        chainApply->addItem(QCoreApplication::translate("AuthEditor", "Query parameter"), QStringLiteral("query"));
+        chainForm->addRow(QCoreApplication::translate("AuthEditor", "Send as:"), chainApply);
+        chainName = addField(chainForm, QCoreApplication::translate("AuthEditor", "Name:"));
+        pages->addWidget(chainPage);
         layout->addWidget(pages, 1);
 
         QObject::connect(type, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
             pages->setCurrentIndex(page());
             notify();
         });
-        for (TemplateEdit *edit : {username, password, token, keyName, keyValue, tokenURL, clientID, clientSecret, scope}) {
+        for (TemplateEdit *edit : {username, password, token, keyName, keyValue, tokenURL, clientID, clientSecret, scope, chainName}) {
             QObject::connect(edit, &QPlainTextEdit::textChanged, this, [this]() { notify(); });
         }
         QObject::connect(keyIn, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { notify(); });
+        QObject::connect(chain, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { notify(); });
+        QObject::connect(chainApply, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+            chainName->setEnabled(chainApply->currentData().toString() != QLatin1String("bearer"));
+            notify();
+        });
+        QObject::connect(chainSource, &QLineEdit::textChanged, this, [this]() { notify(); });
         QObject::connect(clientAuth, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { notify(); });
         QObject::connect(margin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { notify(); });
         QObject::connect(retry, &QCheckBox::toggled, this, [this]() { notify(); });
@@ -1862,6 +2116,15 @@ public:
         margin->setValue(auth.contains(QStringLiteral("expiry_margin_s")) ? auth[QStringLiteral("expiry_margin_s")].toInt() : 30);
         retry->setChecked(auth[QStringLiteral("retry_on_401")].toBool());
         setEditorRows(extraParams, auth[QStringLiteral("extra_params")].toArray());
+        chain->clear();
+        for (const QJsonValue &value : auth[QStringLiteral("chains")].toArray()) {
+            chain->addItem(value.toObject()[QStringLiteral("name")].toString(), value.toObject()[QStringLiteral("id")].toString());
+        }
+        chain->setCurrentIndex(qMax(0, chain->findData(auth[QStringLiteral("chain")].toString())));
+        chainSource->setText(auth[QStringLiteral("source")].toString());
+        chainApply->setCurrentIndex(qMax(0, chainApply->findData(auth[QStringLiteral("apply")].toString())));
+        chainName->setText(auth[QStringLiteral("name")].toString());
+        chainName->setEnabled(chainApply->currentData().toString() != QLatin1String("bearer"));
         loading = false;
     }
 
@@ -1882,6 +2145,12 @@ public:
         auth[QStringLiteral("expiry_margin_s")] = margin->value();
         auth[QStringLiteral("retry_on_401")] = retry->isChecked();
         auth[QStringLiteral("extra_params")] = rowsToJson(extraParams);
+        auth[QStringLiteral("chain")] = chain->currentData().toString();
+        auth[QStringLiteral("source")] = chainSource->text().trimmed();
+        auth[QStringLiteral("apply")] = chainApply->currentData().toString();
+        if (auth[QStringLiteral("type")].toString() == QLatin1String("chain")) {
+            auth[QStringLiteral("name")] = chainName->text();
+        }
         return auth;
     }
 
@@ -1908,6 +2177,9 @@ private:
         }
         if (current == QLatin1String("oauth2_client_credentials")) {
             return 4;
+        }
+        if (current == QLatin1String("chain")) {
+            return 5;
         }
         return 0;
     }
@@ -1936,6 +2208,10 @@ private:
     QSpinBox *margin = nullptr;
     QCheckBox *retry = nullptr;
     QTableWidget *extraParams = nullptr;
+    QComboBox *chain = nullptr;
+    QLineEdit *chainSource = nullptr;
+    QComboBox *chainApply = nullptr;
+    TemplateEdit *chainName = nullptr;
 };
 
 QByteArray editorState() {
@@ -1953,6 +2229,7 @@ QByteArray editorState() {
     body[QStringLiteral("path")] = views.binaryPath->text().trimmed();
     state[QStringLiteral("body")] = body;
     state[QStringLiteral("auth")] = views.requestAuth->state();
+    state[QStringLiteral("warn_before_execute")] = views.warnBeforeExecute->isChecked();
     return QJsonDocument(state).toJson(QJsonDocument::Compact);
 }
 
@@ -2074,6 +2351,16 @@ QWidget *createBodyEditor() {
     views.bodyPages->addWidget(none);
     views.requestBody = new TemplateEdit(false);
     views.requestBody->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    // A value of a JSON body becomes the target of an action (CHN-012).
+    views.requestBody->extendMenu = [](QMenu *menu, const QPoint &position) {
+        menu->addSeparator();
+        QAction *target = menu->addAction(QCoreApplication::translate("RequestEditor", "Use as action target"));
+        target->setEnabled(views.bodyType->currentData().toString() == QLatin1String("json"));
+        const int offset = views.requestBody->cursorForPosition(position).position();
+        QObject::connect(target, &QAction::triggered, menu, [offset]() {
+            sendCommand({{"command", "action_target"}, {"value", views.requestBody->text()}, {"position", offset}});
+        });
+    };
     views.bodyPages->addWidget(views.requestBody);
     views.formFields = createRowTable();
     views.bodyPages->addWidget(createRowEditor(views.formFields));
@@ -2147,9 +2434,13 @@ QWidget *createRequestEditor() {
     auto *pathLine = new QHBoxLayout();
     pathLine->addWidget(new QLabel(QCoreApplication::translate("RequestEditor", "Path:")));
     pathLine->addWidget(views.url, 1);
+    views.warnBeforeExecute = new QCheckBox(QCoreApplication::translate("RequestEditor", "Warn before execute"));
+    views.warnBeforeExecute->setToolTip(QCoreApplication::translate("RequestEditor", "Ask for confirmation before every sending of this request, also within a chain run."));
+    pathLine->addWidget(views.warnBeforeExecute);
     layout->addLayout(pathLine);
 
     auto *tabs = new QTabWidget();
+    views.requestTabs = tabs;
     views.query = createRowTable();
     views.headers = createRowTable();
     views.requestInherited = createInheritedTable();
@@ -2165,6 +2456,7 @@ QWidget *createRequestEditor() {
     QObject::connect(views.send, &QPushButton::clicked, editor, requestSend);
     QObject::connect(views.cancel, &QPushButton::clicked, editor, []() { bridgeCancelRequested(); });
     QObject::connect(views.method, &QComboBox::currentTextChanged, editor, editorChanged);
+    QObject::connect(views.warnBeforeExecute, &QCheckBox::toggled, editor, editorChanged);
     QObject::connect(views.url, &QPlainTextEdit::textChanged, editor, editorChanged);
     watchTable(views.query, editorChanged);
     watchTable(views.headers, editorChanged);
@@ -2297,6 +2589,22 @@ void loadEnvironment(int row) {
     views.environmentProtected->setEnabled(!base && !environment.isEmpty());
     views.environmentBaseURL->setText(environment[QStringLiteral("base_url")].toString());
     views.environmentBaseURL->setEnabled(!environment.isEmpty());
+    const QJsonObject tls = environment[QStringLiteral("tls")].toObject();
+    views.tlsVerify->setChecked(tls.isEmpty() || tls[QStringLiteral("verify")].toBool());
+    QStringList caFiles;
+    for (const QJsonValue &value : tls[QStringLiteral("ca_files")].toArray()) {
+        caFiles.append(value.toString());
+    }
+    views.tlsCAFiles->setPlainText(caFiles.join(QLatin1Char('\n')));
+    views.tlsCertFile->setText(tls[QStringLiteral("cert_file")].toString());
+    views.tlsKeyFile->setText(tls[QStringLiteral("key_file")].toString());
+    views.tlsKeySecret->clear();
+    views.tlsKeySecret->addItem(QCoreApplication::translate("APIEditor", "None"), QString());
+    for (const QJsonValue &value : views.apiSecrets) {
+        views.tlsKeySecret->addItem(value.toObject()[QStringLiteral("name")].toString(), value.toObject()[QStringLiteral("id")].toString());
+    }
+    views.tlsKeySecret->setCurrentIndex(qMax(0, views.tlsKeySecret->findData(tls[QStringLiteral("key_password_secret")].toString())));
+    views.tlsInherited->setHidden(base || tls[QStringLiteral("own")].toBool());
     showBaseURLProblem(environment[QStringLiteral("base_url_problem")].toString());
     // The base environment can be renamed but not deleted (ENV-013, ENV-014).
     views.renameEnvironment->setEnabled(!environment.isEmpty());
@@ -2332,6 +2640,21 @@ void environmentChanged() {
     state[QStringLiteral("base_url")] = views.environmentBaseURL->text().trimmed();
     state[QStringLiteral("values")] = environmentValueRows();
     state[QStringLiteral("headers")] = rowsToJson(views.environmentHeaders);
+    QJsonObject tls;
+    tls[QStringLiteral("verify")] = views.tlsVerify->isChecked();
+    QJsonArray caFiles;
+    for (const QString &line : views.tlsCAFiles->toPlainText().split(QLatin1Char('\n'))) {
+        if (!line.trimmed().isEmpty()) {
+            caFiles.append(line.trimmed());
+        }
+    }
+    tls[QStringLiteral("ca_files")] = caFiles;
+    tls[QStringLiteral("cert_file")] = views.tlsCertFile->text().trimmed();
+    tls[QStringLiteral("key_file")] = views.tlsKeyFile->text().trimmed();
+    tls[QStringLiteral("key_password_secret")] = views.tlsKeySecret->currentData().toString();
+    state[QStringLiteral("tls")] = tls;
+    tls[QStringLiteral("own")] = true;
+    environment[QStringLiteral("tls")] = tls;
     environment[QStringLiteral("headers")] = state[QStringLiteral("headers")];
     environment[QStringLiteral("protected")] = state[QStringLiteral("protected")];
     environment[QStringLiteral("base_url")] = state[QStringLiteral("base_url")];
@@ -2347,18 +2670,14 @@ void apiChanged() {
     QJsonObject state;
     state[QStringLiteral("headers")] = rowsToJson(views.apiHeaders);
     state[QStringLiteral("auth")] = views.apiAuth->state();
+    QJsonObject settings;
+    settings[QStringLiteral("timeout_ms")] = views.apiTimeout->value();
+    settings[QStringLiteral("follow_redirects")] = views.apiFollowRedirects->isChecked();
+    settings[QStringLiteral("max_redirects")] = views.apiMaxRedirects->value();
+    settings[QStringLiteral("cookies")] = views.apiCookies->isChecked();
+    settings[QStringLiteral("proxy")] = views.apiProxy->text().trimmed();
+    state[QStringLiteral("settings")] = settings;
     sendCommand({{"command", "edit_api"}, {"id", views.apiID}, {"state", state}});
-}
-
-void groupChanged() {
-    if (views.loadingGroup || views.groupID.isEmpty()) {
-        return;
-    }
-    QJsonObject state;
-    state[QStringLiteral("headers")] = rowsToJson(views.groupHeaders);
-    state[QStringLiteral("suppress_headers")] = suppressedNames(views.groupInherited);
-    state[QStringLiteral("auth")] = views.groupAuth->state();
-    sendCommand({{"command", "edit_group"}, {"id", views.groupID}, {"state", state}});
 }
 
 QString currentID(QListWidget *list) {
@@ -2457,6 +2776,25 @@ QWidget *createAPIEditor() {
     form->addWidget(new QLabel(QCoreApplication::translate("APIEditor", "Headers of the environment:")));
     views.environmentHeaders = createRowTable();
     form->addWidget(createRowEditor(views.environmentHeaders));
+    auto *tlsBox = new QGroupBox(QCoreApplication::translate("APIEditor", "TLS"));
+    auto *tlsForm = new QFormLayout(tlsBox);
+    tlsForm->setRowWrapPolicy(QFormLayout::WrapAllRows);
+    views.tlsInherited = new QLabel(QCoreApplication::translate("APIEditor", "The TLS settings of the base environment apply until they are changed here."));
+    views.tlsInherited->setWordWrap(true);
+    tlsForm->addRow(views.tlsInherited);
+    views.tlsVerify = new QCheckBox(QCoreApplication::translate("APIEditor", "Verify server certificates"));
+    tlsForm->addRow(views.tlsVerify);
+    views.tlsCAFiles = new QPlainTextEdit();
+    views.tlsCAFiles->setPlaceholderText(QCoreApplication::translate("APIEditor", "Additional CA files, one path per line"));
+    views.tlsCAFiles->setFixedHeight(views.tlsCAFiles->fontMetrics().lineSpacing() * 3 + 12);
+    tlsForm->addRow(QCoreApplication::translate("APIEditor", "CA files:"), views.tlsCAFiles);
+    views.tlsCertFile = new QLineEdit();
+    tlsForm->addRow(QCoreApplication::translate("APIEditor", "Client certificate:"), views.tlsCertFile);
+    views.tlsKeyFile = new QLineEdit();
+    tlsForm->addRow(QCoreApplication::translate("APIEditor", "Client key:"), views.tlsKeyFile);
+    views.tlsKeySecret = new QComboBox();
+    tlsForm->addRow(QCoreApplication::translate("APIEditor", "Key password secret:"), views.tlsKeySecret);
+    form->addWidget(tlsBox);
     environmentsLayout->addLayout(form, 2);
     tabs->addTab(environments, QCoreApplication::translate("APIEditor", "Environments"));
 
@@ -2518,7 +2856,40 @@ QWidget *createAPIEditor() {
     views.apiAuth = new AuthEditor(false);
     views.apiAuth->changed = apiChanged;
     tabs->addTab(views.apiAuth, QCoreApplication::translate("APIEditor", "Auth"));
+    auto *settings = new QWidget();
+    auto *settingsForm = new QFormLayout(settings);
+    settingsForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    views.apiTimeout = new QSpinBox();
+    views.apiTimeout->setRange(0, 3600000);
+    views.apiTimeout->setSuffix(QCoreApplication::translate("APIEditor", " ms"));
+    settingsForm->addRow(QCoreApplication::translate("APIEditor", "Timeout:"), views.apiTimeout);
+    views.apiFollowRedirects = new QCheckBox(QCoreApplication::translate("APIEditor", "Follow redirects"));
+    settingsForm->addRow(views.apiFollowRedirects);
+    views.apiMaxRedirects = new QSpinBox();
+    views.apiMaxRedirects->setRange(0, 100);
+    settingsForm->addRow(QCoreApplication::translate("APIEditor", "At most:"), views.apiMaxRedirects);
+    views.apiCookies = new QCheckBox(QCoreApplication::translate("APIEditor", "Store and send cookies"));
+    auto *clearCookies = new QPushButton(QCoreApplication::translate("APIEditor", "Clear cookies"));
+    clearCookies->setToolTip(QCoreApplication::translate("APIEditor", "Discards the cookies of the active environment."));
+    views.clearCookies = clearCookies;
+    settingsForm->addRow(views.apiCookies);
+    settingsForm->addRow(QString(), clearCookies);
+    views.apiProxy = new QLineEdit();
+    views.apiProxy->setPlaceholderText(QCoreApplication::translate("APIEditor", "From HTTP_PROXY, HTTPS_PROXY and NO_PROXY"));
+    settingsForm->addRow(QCoreApplication::translate("APIEditor", "Proxy:"), views.apiProxy);
+    tabs->addTab(settings, QCoreApplication::translate("APIEditor", "Settings"));
     layout->addWidget(tabs);
+    QObject::connect(views.apiTimeout, QOverload<int>::of(&QSpinBox::valueChanged), editor, apiChanged);
+    QObject::connect(views.apiMaxRedirects, QOverload<int>::of(&QSpinBox::valueChanged), editor, apiChanged);
+    QObject::connect(views.apiFollowRedirects, &QCheckBox::toggled, editor, apiChanged);
+    QObject::connect(views.apiCookies, &QCheckBox::toggled, editor, apiChanged);
+    QObject::connect(views.apiProxy, &QLineEdit::textEdited, editor, apiChanged);
+    QObject::connect(clearCookies, &QPushButton::clicked, editor, []() { sendCommand({{"command", "clear_cookies"}, {"id", views.apiID}}); });
+    QObject::connect(views.tlsVerify, &QCheckBox::toggled, editor, environmentChanged);
+    QObject::connect(views.tlsCAFiles, &QPlainTextEdit::textChanged, editor, environmentChanged);
+    QObject::connect(views.tlsCertFile, &QLineEdit::textEdited, editor, environmentChanged);
+    QObject::connect(views.tlsKeyFile, &QLineEdit::textEdited, editor, environmentChanged);
+    QObject::connect(views.tlsKeySecret, QOverload<int>::of(&QComboBox::activated), editor, environmentChanged);
 
     QObject::connect(views.environmentList, &QListWidget::currentRowChanged, editor, loadEnvironment);
     QObject::connect(views.environmentProtected, &QCheckBox::toggled, editor, environmentChanged);
@@ -2584,29 +2955,228 @@ QWidget *createAPIEditor() {
     return editor;
 }
 
-QWidget *createGroupEditor() {
+// requestName returns the name of the request id of the chain shown.
+QString requestName(const QString &id) {
+    for (const QJsonValue &value : views.chainRequests) {
+        if (value.toObject()[QStringLiteral("id")].toString() == id) {
+            return value.toObject()[QStringLiteral("name")].toString();
+        }
+    }
+    return QCoreApplication::translate("ChainEditor", "(removed)");
+}
+
+// actionText returns the text of an action below the card of its source
+// request, naming its target request.
+QString actionText(const QJsonObject &action) {
+    const QString text = QCoreApplication::translate("ChainEditor", "    ↓ to %1: %2").arg(requestName(action[QStringLiteral("to")].toString()), action[QStringLiteral("label")].toString());
+    return action[QStringLiteral("invalid")].toBool() ? QCoreApplication::translate("ChainEditor", "%1   (invalid: the source no longer comes before the target)").arg(text) : text;
+}
+
+// showChainSteps shows the requests of the chain as cards and below each card
+// the actions from its response into later requests (CHN-002, CHN-016,
+// CHN-018).
+void showChainSteps() {
+    const QString selected = currentID(views.chainSteps);
+    views.chainSteps->clear();
+    QFont bold = views.chainSteps->font();
+    bold.setBold(true);
+    QJsonArray remaining = views.chainActions;
+    for (const QJsonValue &value : views.chainRequests) {
+        const QJsonObject request = value.toObject();
+        const QString id = request[QStringLiteral("id")].toString();
+        QString text = QStringLiteral("%1  %2").arg(request[QStringLiteral("method")].toString(), request[QStringLiteral("name")].toString());
+        if (request[QStringLiteral("warn")].toBool()) {
+            text = QCoreApplication::translate("ChainEditor", "%1   (warn before execute)").arg(text);
+        }
+        auto *card = new QListWidgetItem(text, views.chainSteps);
+        card->setFont(bold);
+        card->setBackground(views.chainSteps->palette().color(QPalette::AlternateBase));
+        card->setData(Qt::UserRole, QString());
+        card->setData(Qt::UserRole + 1, id);
+        for (qsizetype idx = 0; idx < remaining.size();) {
+            const QJsonObject action = remaining.at(idx).toObject();
+            if (action[QStringLiteral("from")].toString() != id) {
+                ++idx;
+                continue;
+            }
+            auto *row = new QListWidgetItem(actionText(action), views.chainSteps);
+            row->setData(Qt::UserRole, action[QStringLiteral("id")].toString());
+            if (action[QStringLiteral("invalid")].toBool()) {
+                row->setForeground(errorColor());
+            }
+            remaining.removeAt(idx);
+        }
+    }
+    // Actions whose source request is no longer in the chain follow at the end.
+    for (const QJsonValue &value : remaining) {
+        const QJsonObject action = value.toObject();
+        auto *row = new QListWidgetItem(actionText(action), views.chainSteps);
+        row->setData(Qt::UserRole, action[QStringLiteral("id")].toString());
+        row->setForeground(errorColor());
+    }
+    for (int row = 0; row < views.chainSteps->count(); ++row) {
+        if (!selected.isEmpty() && views.chainSteps->item(row)->data(Qt::UserRole).toString() == selected) {
+            views.chainSteps->setCurrentRow(row);
+        }
+    }
+}
+
+// selectedAction returns the action selected in the chain editor, or an
+// empty object.
+QJsonObject selectedAction() {
+    const QString id = currentID(views.chainSteps);
+    for (const QJsonValue &value : views.chainActions) {
+        if (value.toObject()[QStringLiteral("id")].toString() == id && !id.isEmpty()) {
+            return value.toObject();
+        }
+    }
+    return {};
+}
+
+// showActionDialog opens the dialog editing action, or a new action from the
+// request selected in the chain editor if action is empty (CHN-003).
+void showActionDialog(const QJsonObject &action) {
+    if (views.chainRequests.size() < 2) {
+        const QByteArray text = QCoreApplication::translate("ChainEditor", "An action needs two requests in the chain.").toUtf8();
+        bridge_show_message(text.constData(), static_cast<size_t>(text.size()));
+        return;
+    }
+    delete views.actionDialog;
+    auto *dialog = new QDialog(mainWindow);
+    views.actionDialog = dialog;
+    dialog->setWindowTitle(action.isEmpty() ? QCoreApplication::translate("ChainEditor", "New action") : QCoreApplication::translate("ChainEditor", "Edit action"));
+    auto *form = new QFormLayout(dialog);
+    auto *from = new QComboBox();
+    from->setObjectName(QStringLiteral("from"));
+    auto *to = new QComboBox();
+    to->setObjectName(QStringLiteral("to"));
+    for (qsizetype idx = 0; idx + 1 < views.chainRequests.size(); ++idx) {
+        const QJsonObject request = views.chainRequests.at(idx).toObject();
+        from->addItem(request[QStringLiteral("name")].toString(), request[QStringLiteral("id")].toString());
+    }
+    // The target is a later request of the chain (CHN-016).
+    const auto updateTargets = [from, to](const QString &selected) {
+        to->clear();
+        for (qsizetype idx = from->currentIndex() + 1; idx < views.chainRequests.size(); ++idx) {
+            const QJsonObject request = views.chainRequests.at(idx).toObject();
+            to->addItem(request[QStringLiteral("name")].toString(), request[QStringLiteral("id")].toString());
+        }
+        to->setCurrentIndex(qMax(0, to->findData(selected)));
+    };
+    QString fromID = action[QStringLiteral("from")].toString();
+    if (fromID.isEmpty()) {
+        const QListWidgetItem *card = views.chainSteps->currentItem();
+        fromID = card != nullptr ? card->data(Qt::UserRole + 1).toString() : QString();
+    }
+    from->setCurrentIndex(qMax(0, from->findData(fromID)));
+    updateTargets(action[QStringLiteral("to")].toString());
+    QObject::connect(from, QOverload<int>::of(&QComboBox::currentIndexChanged), dialog, [updateTargets, to]() { updateTargets(to->currentData().toString()); });
+    auto *source = new QComboBox();
+    source->setObjectName(QStringLiteral("source"));
+    source->addItem(QCoreApplication::translate("ChainEditor", "Body (JSONPath)"), QStringLiteral("body"));
+    source->addItem(QCoreApplication::translate("ChainEditor", "Header"), QStringLiteral("header"));
+    source->addItem(QCoreApplication::translate("ChainEditor", "Status"), QStringLiteral("status"));
+    source->setCurrentIndex(qMax(0, source->findData(action[QStringLiteral("source")].toString())));
+    auto *sourceExpression = new QLineEdit(action[QStringLiteral("source_expression")].toString());
+    sourceExpression->setObjectName(QStringLiteral("source_expression"));
+    sourceExpression->setPlaceholderText(QCoreApplication::translate("ChainEditor", "$.items[0].id or a header name"));
+    auto *target = new QComboBox();
+    target->setObjectName(QStringLiteral("target"));
+    target->addItem(QCoreApplication::translate("ChainEditor", "Body (JSONPath)"), QStringLiteral("body"));
+    target->addItem(QCoreApplication::translate("ChainEditor", "Query parameter"), QStringLiteral("query"));
+    target->addItem(QCoreApplication::translate("ChainEditor", "Header"), QStringLiteral("header"));
+    target->setCurrentIndex(qMax(0, target->findData(action[QStringLiteral("target")].toString())));
+    auto *targetExpression = new QLineEdit(action[QStringLiteral("target_expression")].toString());
+    targetExpression->setObjectName(QStringLiteral("target_expression"));
+    targetExpression->setPlaceholderText(QCoreApplication::translate("ChainEditor", "$.id or a name"));
+    auto *valueTemplate = new QLineEdit(action[QStringLiteral("template")].toString());
+    valueTemplate->setObjectName(QStringLiteral("template"));
+    valueTemplate->setPlaceholderText(QCoreApplication::translate("ChainEditor", "Optional, for example Bearer {{value}}"));
+    const auto updateSource = [source, sourceExpression]() { sourceExpression->setEnabled(source->currentData().toString() != QLatin1String("status")); };
+    QObject::connect(source, QOverload<int>::of(&QComboBox::currentIndexChanged), dialog, updateSource);
+    updateSource();
+    form->addRow(QCoreApplication::translate("ChainEditor", "From:"), from);
+    form->addRow(QCoreApplication::translate("ChainEditor", "To:"), to);
+    form->addRow(QCoreApplication::translate("ChainEditor", "Source:"), source);
+    form->addRow(QString(), sourceExpression);
+    form->addRow(QCoreApplication::translate("ChainEditor", "Target:"), target);
+    form->addRow(QString(), targetExpression);
+    form->addRow(QCoreApplication::translate("ChainEditor", "Value template:"), valueTemplate);
+    views.actionProblem = new QLabel();
+    views.actionProblem->setWordWrap(true);
+    QPalette palette;
+    palette.setColor(QPalette::WindowText, errorColor());
+    views.actionProblem->setPalette(palette);
+    views.actionProblem->hide();
+    form->addRow(views.actionProblem);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    const QString actionID = action[QStringLiteral("id")].toString();
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, [=]() {
+        QJsonObject state;
+        state[QStringLiteral("from")] = from->currentData().toString();
+        state[QStringLiteral("to")] = to->currentData().toString();
+        state[QStringLiteral("source")] = source->currentData().toString();
+        state[QStringLiteral("source_expression")] = sourceExpression->text().trimmed();
+        state[QStringLiteral("target")] = target->currentData().toString();
+        state[QStringLiteral("target_expression")] = targetExpression->text().trimmed();
+        state[QStringLiteral("template")] = valueTemplate->text();
+        sendCommand({{"command", "set_action"}, {"id", views.chainID}, {"action", actionID}, {"state", state}});
+    });
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    QObject::connect(dialog, &QDialog::finished, dialog, &QObject::deleteLater);
+    dialog->show();
+}
+
+QWidget *createChainEditor() {
     auto *editor = new QWidget();
     auto *layout = new QVBoxLayout(editor);
     layout->setContentsMargins(0, 0, 0, 0);
-    auto *tabs = new QTabWidget();
-    views.groupHeaders = createRowTable();
-    views.groupInherited = createInheritedTable();
-    tabs->addTab(createHeaderEditor(views.groupHeaders, views.groupInherited), QCoreApplication::translate("GroupEditor", "Headers"));
-    views.groupAuth = new AuthEditor(true);
-    views.groupAuth->changed = groupChanged;
-    tabs->addTab(views.groupAuth, QCoreApplication::translate("GroupEditor", "Auth"));
-    layout->addWidget(tabs);
-    watchTable(views.groupHeaders, groupChanged);
-    watchTable(views.groupInherited, groupChanged);
+    views.chainSteps = new QListWidget();
+    views.chainSteps->setSpacing(2);
+    layout->addWidget(views.chainSteps, 1);
+    views.runChainButton = new QPushButton(QCoreApplication::translate("ChainEditor", "Run chain"));
+    QObject::connect(views.runChainButton, &QPushButton::clicked, editor, []() { sendCommand({{"command", "run_chain"}, {"id", views.chainID}}); });
+    auto *runLine = new QHBoxLayout();
+    runLine->addWidget(views.runChainButton);
+    runLine->addStretch();
+    layout->insertLayout(0, runLine);
+    auto *buttons = new QHBoxLayout();
+    views.addAction = new QPushButton(QCoreApplication::translate("ChainEditor", "Add action…"));
+    views.editAction = new QPushButton(QCoreApplication::translate("ChainEditor", "Edit action…"));
+    views.deleteAction = new QPushButton(QCoreApplication::translate("ChainEditor", "Delete action"));
+    buttons->addWidget(views.addAction);
+    buttons->addWidget(views.editAction);
+    buttons->addWidget(views.deleteAction);
+    buttons->addStretch();
+    layout->addLayout(buttons);
+    const auto updateButtons = []() {
+        const bool action = !selectedAction().isEmpty();
+        views.editAction->setEnabled(action);
+        views.deleteAction->setEnabled(action);
+    };
+    QObject::connect(views.chainSteps, &QListWidget::currentRowChanged, editor, updateButtons);
+    QObject::connect(views.addAction, &QPushButton::clicked, editor, []() { showActionDialog({}); });
+    QObject::connect(views.editAction, &QPushButton::clicked, editor, []() { showActionDialog(selectedAction()); });
+    QObject::connect(views.chainSteps, &QListWidget::itemDoubleClicked, editor, []() {
+        if (const QJsonObject action = selectedAction(); !action.isEmpty()) {
+            showActionDialog(action);
+        }
+    });
+    QObject::connect(views.deleteAction, &QPushButton::clicked, editor, []() {
+        if (const QJsonObject action = selectedAction(); !action.isEmpty()) {
+            sendCommand({{"command", "delete_action"}, {"id", views.chainID}, {"action", action[QStringLiteral("id")].toString()}});
+        }
+    });
     return editor;
 }
 
 // createEditorColumn creates the middle column, which shows the editor of
-// the selected request, API or group below its title.
+// the selected request, API or chain below its title.
 QWidget *createEditorColumn() {
     auto *column = new QWidget();
     auto *layout = new QVBoxLayout(column);
-    views.editorTitle = new QLabel();
+    views.editorTitle = new ElidedLabel(1);
     QFont titleFont = views.editorTitle->font();
     titleFont.setBold(true);
     views.editorTitle->setFont(titleFont);
@@ -2614,7 +3184,7 @@ QWidget *createEditorColumn() {
     views.editors = new QStackedWidget();
     views.editors->addWidget(createRequestEditor());
     views.editors->addWidget(createAPIEditor());
-    views.editors->addWidget(createGroupEditor());
+    views.editors->addWidget(createChainEditor());
     layout->addWidget(views.editors);
     return column;
 }
@@ -2892,8 +3462,7 @@ QWidget *createResponseView() {
     auto *view = new QWidget();
     auto *layout = new QVBoxLayout(view);
     auto *summary = new QHBoxLayout();
-    views.status = new QLabel();
-    views.status->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    views.status = new ElidedLabel(2);
     views.duration = new QLabel();
     views.size = new QLabel();
     views.received = new QLabel();
@@ -3017,6 +3586,25 @@ QList<QStringList> metricRows(const QJsonObject &metrics) {
     };
 }
 
+// allMetricRows returns the metric rows of the response followed by those
+// of every redirect followed before it (MET-006).
+QList<QStringList> allMetricRows(const QJsonObject &metrics) {
+    QList<QStringList> rows = metricRows(metrics);
+    const QJsonArray hops = metrics[QStringLiteral("hops")].toArray();
+    for (qsizetype idx = 0; idx < hops.size(); ++idx) {
+        const QJsonObject hop = hops.at(idx).toObject();
+        rows.append({QCoreApplication::translate("ResponseView", "Redirect %1").arg(idx + 1),
+                     QCoreApplication::translate("ResponseView", "%1 %2 from %3")
+                         .arg(hop[QStringLiteral("status")].toInt())
+                         .arg(hop[QStringLiteral("reason")].toString(), hop[QStringLiteral("url")].toString())});
+        for (QStringList row : metricRows(hop[QStringLiteral("metrics")].toObject())) {
+            row[0] = QStringLiteral("    ") + row[0];
+            rows.append(row);
+        }
+    }
+    return rows;
+}
+
 constexpr int nameRole = Qt::UserRole + 2;
 
 QIcon iconFor(const QString &kind) {
@@ -3024,8 +3612,11 @@ QIcon iconFor(const QString &kind) {
     if (kind == QLatin1String("api")) {
         return style->standardIcon(QStyle::SP_DriveNetIcon);
     }
-    if (kind == QLatin1String("group")) {
-        return style->standardIcon(QStyle::SP_DirIcon);
+    if (kind == QLatin1String("chain")) {
+        return style->standardIcon(QStyle::SP_DirLinkIcon);
+    }
+    if (kind == QLatin1String("reference")) {
+        return style->standardIcon(QStyle::SP_FileLinkIcon);
     }
     return style->standardIcon(QStyle::SP_FileIcon);
 }
@@ -3042,7 +3633,9 @@ void addNodes(QStandardItem *parent, const QJsonArray &nodes) {
         item->setData(name, nameRole);
         item->setEditable(false);
         item->setDragEnabled(true);
-        item->setDropEnabled(kind != QLatin1String("request"));
+        // Requests are dropped onto chains to add them, into APIs to move
+        // them (CHN-014).
+        item->setDropEnabled(kind == QLatin1String("api") || kind == QLatin1String("chain"));
         if (modified) {
             QFont font = item->font();
             font.setItalic(true);
@@ -3114,8 +3707,11 @@ QWidget *createWorkspaceTree() {
         }
         QMenu menu;
         menu.addAction(actions.newAPI);
-        menu.addAction(actions.newGroup);
+        menu.addAction(actions.newChain);
         menu.addAction(actions.newRequest);
+        if (selectedKind() == QLatin1String("chain")) {
+            menu.addAction(actions.runChain);
+        }
         if (!selectedID().isEmpty()) {
             menu.addSeparator();
             menu.addAction(actions.rename);
@@ -3137,9 +3733,20 @@ QWidget *createWorkspaceColumn() {
     views.environmentRow = selector;
     selector->addWidget(new QLabel(QCoreApplication::translate("Workspace", "Environment:")));
     views.environmentSelector = new QComboBox();
+    // Long environment names never widen the column (PLAT-016).
+    views.environmentSelector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    views.environmentSelector->setMinimumContentsLength(8);
     views.environmentSelector->setEnabled(false);
     selector->addWidget(views.environmentSelector, 1);
     layout->addLayout(selector);
+    views.insecureIndicator = new QLabel(QCoreApplication::translate("MainWindow", "TLS verification disabled"));
+    views.insecureIndicator->setToolTip(QCoreApplication::translate("MainWindow", "The active environment accepts any server certificate."));
+    QPalette insecurePalette;
+    insecurePalette.setColor(QPalette::WindowText, errorColor());
+    views.insecureIndicator->setPalette(insecurePalette);
+    views.insecureIndicator->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    views.insecureIndicator->hide();
+    layout->addWidget(views.insecureIndicator);
     layout->addWidget(createWorkspaceTree());
     QObject::connect(views.environmentSelector, QOverload<int>::of(&QComboBox::activated), column, [](int index) {
         sendCommand({{"command", "activate_environment"}, {"id", views.environmentAPI},
@@ -3292,8 +3899,8 @@ void createMenus(QMainWindow *window) {
     actions.newAPI = addAction(workspace, QCoreApplication::translate("Menu", "New &API…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A)}, []() {
         createElement("new_api", QCoreApplication::translate("Menu", "New API"), QCoreApplication::translate("Workspace", "New API"));
     });
-    actions.newGroup = addAction(workspace, QCoreApplication::translate("Menu", "New &group…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_G)}, []() {
-        createElement("new_group", QCoreApplication::translate("Menu", "New group"), QCoreApplication::translate("Workspace", "New group"));
+    actions.newChain = addAction(workspace, QCoreApplication::translate("Menu", "New &chain…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_G)}, []() {
+        createElement("new_chain", QCoreApplication::translate("Menu", "New chain"), QCoreApplication::translate("Workspace", "New chain"));
     });
     actions.newRequest = addAction(workspace, QCoreApplication::translate("Menu", "New &request…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R)}, []() {
         createElement("new_request", QCoreApplication::translate("Menu", "New request"), QCoreApplication::translate("Workspace", "New request"));
@@ -3339,6 +3946,8 @@ void createMenus(QMainWindow *window) {
     actions.send = addAction(request, QCoreApplication::translate("Menu", "&Send"), {QKeySequence(Qt::CTRL | Qt::Key_Return)}, requestSend);
     actions.cancel = addAction(request, QCoreApplication::translate("Menu", "&Cancel"), {QKeySequence(Qt::Key_Escape)},
                                []() { bridgeCancelRequested(); });
+    actions.runChain = addAction(request, QCoreApplication::translate("Menu", "&Run chain"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Return)},
+                                 []() { sendCommand({{"command", "run_chain"}, {"id", selectedID()}}); });
     request->addSeparator();
     actions.saveBody = addAction(request, QCoreApplication::translate("Menu", "Save response &body…"), QKeySequence::keyBindings(QKeySequence::SaveAs),
                                  saveResponseBody);
@@ -3377,6 +3986,44 @@ void alignEnvironmentSelector(QMainWindow *window) {
     views.environmentRow->setContentsMargins(qMax(0, indent), 0, 0, 0);
 }
 
+// createResponseColumn creates the right column: the list of the last run of
+// the selected chain (CHN-009), shown only for a chain, above the response
+// view.
+QWidget *createResponseColumn() {
+    auto *column = new QWidget();
+    auto *layout = new QVBoxLayout(column);
+    layout->setContentsMargins(0, 0, 0, 0);
+    views.runPanel = new QWidget();
+    auto *panel = new QVBoxLayout(views.runPanel);
+    views.runList = new QTreeWidget();
+    views.runList->setHeaderLabels({QCoreApplication::translate("ChainRun", "Request"), QCoreApplication::translate("ChainRun", "State"),
+                                    QCoreApplication::translate("ChainRun", "Status"), QCoreApplication::translate("ChainRun", "Duration")});
+    views.runList->setRootIsDecorated(false);
+    views.runList->setMaximumHeight(views.runList->fontMetrics().height() * 9);
+    views.runList->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    panel->addWidget(views.runList);
+    auto *line = new QHBoxLayout();
+    views.runReason = new QLabel();
+    views.runReason->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    QPalette palette;
+    palette.setColor(QPalette::WindowText, errorColor());
+    views.runReason->setPalette(palette);
+    views.restartRun = new QPushButton();
+    line->addWidget(views.runReason, 1);
+    line->addWidget(views.restartRun);
+    panel->addLayout(line);
+    views.runPanel->hide();
+    layout->addWidget(views.runPanel);
+    layout->addWidget(createResponseView(), 1);
+    QObject::connect(views.runList, &QTreeWidget::currentItemChanged, column, [](QTreeWidgetItem *current) {
+        if (!views.loadingRun && current != nullptr) {
+            sendCommand({{"command", "select_run_entry"}, {"position", views.runList->indexOfTopLevelItem(current)}});
+        }
+    });
+    QObject::connect(views.restartRun, &QPushButton::clicked, column, []() { sendCommand({{"command", "restart_chain"}, {"id", views.runChain}}); });
+    return column;
+}
+
 QMainWindow *createMainWindow(int width, int height) {
     auto *window = new MainWindow();
     window->setWindowTitle(QCoreApplication::translate("MainWindow", "Alviss"));
@@ -3384,7 +4031,7 @@ QMainWindow *createMainWindow(int width, int height) {
     views.columns = splitter;
     splitter->addWidget(new Column(createWorkspaceColumn()));
     splitter->addWidget(new Column(createEditorColumn()));
-    splitter->addWidget(new Column(createResponseView()));
+    splitter->addWidget(new Column(createResponseColumn()));
     // The workspace tree takes a quarter of the width, request and response
     // share the rest equally.
     splitter->setStretchFactor(0, 2);
@@ -3419,14 +4066,14 @@ void bridge_set_appearance(const char *mode, size_t length) {
     applyAppearance();
 }
 
-// addImportedItems adds the groups and requests of an import below parent.
+// addImportedItems adds the chains and requests of an import below parent.
 void addImportedItems(QTreeWidgetItem *parent, const QJsonArray &items) {
     for (const QJsonValue &value : items) {
         const QJsonObject item = value.toObject();
         auto *entry = new QTreeWidgetItem(parent);
         entry->setText(0, item[QStringLiteral("name")].toString());
-        if (item[QStringLiteral("kind")].toString() == QLatin1String("group")) {
-            entry->setText(1, QCoreApplication::translate("Import", "Group"));
+        if (item[QStringLiteral("kind")].toString() == QLatin1String("chain")) {
+            entry->setText(1, QCoreApplication::translate("Import", "Chain"));
             addImportedItems(entry, item[QStringLiteral("items")].toArray());
         } else {
             entry->setText(1, QCoreApplication::translate("Import", "Request %1").arg(item[QStringLiteral("method")].toString()));
@@ -3570,9 +4217,41 @@ void bridge_show_preferences(const char *data, size_t length) {
     limit->setValue(settings[QStringLiteral("display_limit_mib")].toInt());
     limit->setToolTip(QCoreApplication::translate("Preferences", "Longer bodies are shown shortened unless View all is enabled."));
     form->addRow(QCoreApplication::translate("Preferences", "Shorten bodies above:"), limit);
+    // A plain input field for whole MiB from 1 to 1024 (RSP-003).
+    auto *highlight = new QLineEdit(QString::number(settings[QStringLiteral("highlight_limit_mib")].toInt()));
+    highlight->setObjectName(QStringLiteral("highlight_limit"));
+    highlight->setValidator(new QIntValidator(1, 1024, highlight));
+    highlight->setMaximumWidth(highlight->fontMetrics().averageCharWidth() * 8);
+    highlight->setToolTip(QCoreApplication::translate("Preferences", "Larger bodies are shown without colors, so that slower computers stay responsive. 1 to 1024 MiB."));
+    auto *highlightLine = new QHBoxLayout();
+    highlightLine->addWidget(highlight);
+    highlightLine->addWidget(new QLabel(QCoreApplication::translate("Preferences", "MiB")));
+    highlightLine->addStretch();
+    form->addRow(QCoreApplication::translate("Preferences", "Highlight bodies up to:"), highlightLine);
     auto *splashScreen = new QCheckBox(QCoreApplication::translate("Preferences", "Show the splash screen at start"));
     splashScreen->setChecked(settings[QStringLiteral("show_splash")].toBool());
     form->addRow(QString(), splashScreen);
+    // The log level decides what the log file alviss.log in the state
+    // directory records of each request (PRIV-003).
+    const QString infoText = QCoreApplication::translate("Preferences", "Logs API, request and chain, no content.");
+    const QString debugText = QCoreApplication::translate("Preferences", "Logs API, request, response and chain including content, secrets masked.");
+    auto *logLevel = new QComboBox();
+    logLevel->setObjectName(QStringLiteral("log_level"));
+    logLevel->addItem(QCoreApplication::translate("Preferences", "Info"), QStringLiteral("info"));
+    logLevel->setItemData(0, infoText, Qt::ToolTipRole);
+    logLevel->addItem(QCoreApplication::translate("Preferences", "Debug"), QStringLiteral("debug"));
+    logLevel->setItemData(1, debugText, Qt::ToolTipRole);
+    logLevel->setCurrentIndex(qMax(0, logLevel->findData(settings[QStringLiteral("log_level")].toString())));
+    auto *logDescription = new QLabel();
+    logDescription->setObjectName(QStringLiteral("log_level_description"));
+    const auto describeLevel = [logLevel, logDescription]() {
+        logDescription->setText(logLevel->currentData(Qt::ToolTipRole).toString());
+        logLevel->setToolTip(logDescription->text());
+    };
+    describeLevel();
+    QObject::connect(logLevel, QOverload<int>::of(&QComboBox::currentIndexChanged), dialog, describeLevel);
+    form->addRow(QCoreApplication::translate("Preferences", "Log level:"), logLevel);
+    form->addRow(QString(), logDescription);
     auto *lock = new QSpinBox();
     lock->setRange(1, 24 * 60);
     lock->setSuffix(QCoreApplication::translate("Preferences", " min"));
@@ -3581,18 +4260,29 @@ void bridge_show_preferences(const char *data, size_t length) {
     layout->addLayout(form);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     layout->addWidget(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, [dialog, appearance, store, lock, limit, splashScreen]() {
+    dialog->setMinimumWidth(dialog->fontMetrics().averageCharWidth() * 80);
+    // OK is enabled only for a valid size.
+    QObject::connect(highlight, &QLineEdit::textChanged, dialog, [buttons, highlight]() {
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(highlight->hasAcceptableInput());
+    });
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, [dialog, appearance, store, lock, limit, splashScreen, logLevel, highlight]() {
         QJsonObject state;
         state[QStringLiteral("appearance")] = appearance->currentData().toString();
         state[QStringLiteral("secret_store")] = store->currentData().toString();
         state[QStringLiteral("vault_lock_minutes")] = lock->value();
         state[QStringLiteral("display_limit_mib")] = limit->value();
         state[QStringLiteral("show_splash")] = splashScreen->isChecked();
+        state[QStringLiteral("log_level")] = logLevel->currentData().toString();
+        state[QStringLiteral("highlight_limit_mib")] = highlight->text().toInt();
         sendCommand({{"command", "preferences"}, {"state", state}});
         dialog->accept();
     });
     QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     dialog->open();
+}
+
+void bridge_set_highlight_limit(int64_t limit) {
+    highlightLimit = limit;
 }
 
 void bridge_set_window_icon(const char *data, size_t length) {
@@ -3739,6 +4429,239 @@ int bridge_base_url_field(char *text, size_t size, char *problem, size_t problem
     return fieldMarked(views.environmentBaseURL);
 }
 
+// copyText copies value into target, at most capacity bytes including the
+// terminating NUL.
+static void copyText(const QString &value, char *target, size_t capacity) {
+    const QByteArray data = value.toUtf8();
+    const size_t length = qMin(capacity - 1, static_cast<size_t>(data.size()));
+    std::memcpy(target, data.constData(), length);
+    target[length] = '\0';
+}
+
+int bridge_status_lines(char *text, size_t size) {
+    const QStringList lines = views.status->shownLines();
+    copyText(lines.join(QLatin1Char('\n')), text, size);
+    return static_cast<int>(lines.size());
+}
+
+int bridge_click_status(char *text, size_t size) {
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(1, 1), views.status->mapToGlobal(QPointF(1, 1)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(1, 1), views.status->mapToGlobal(QPointF(1, 1)), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(views.status, &press);
+    QCoreApplication::sendEvent(views.status, &release);
+    QDialog *popup = views.status->messagePopup();
+    if (popup == nullptr || !popup->isVisible()) {
+        copyText(QString(), text, size);
+        return 0;
+    }
+    auto *edit = popup->findChild<QPlainTextEdit *>();
+    copyText(edit->toPlainText(), text, size);
+    const bool selectable = edit->isReadOnly() && (edit->textInteractionFlags() & Qt::TextSelectableByMouse);
+    popup->close();
+    return selectable ? 1 : 2;
+}
+
+int bridge_chain_steps(char *text, size_t size) {
+    QStringList steps;
+    for (int row = 0; row < views.chainSteps->count(); ++row) {
+        steps.append(views.chainSteps->item(row)->text());
+    }
+    copyText(steps.join(QLatin1Char('\n')), text, size);
+    return views.chainSteps->count();
+}
+
+void bridge_select_chain_step(int row) {
+    views.chainSteps->setCurrentRow(row);
+}
+
+int bridge_click_chain_button(int button) {
+    QPushButton *buttons[] = {views.addAction, views.editAction, views.deleteAction};
+    if (!buttons[button]->isEnabled()) {
+        return 0;
+    }
+    buttons[button]->click();
+    return 1;
+}
+
+void bridge_fill_action_dialog(const char *data, size_t length) {
+    const QJsonObject state = QJsonDocument::fromJson(QByteArray(data, static_cast<qsizetype>(length))).object();
+    for (const QString &key : state.keys()) {
+        if (auto *combo = views.actionDialog->findChild<QComboBox *>(key)) {
+            const int index = combo->findData(state[key].toString());
+            combo->setCurrentIndex(index >= 0 ? index : state[key].toInt());
+        } else if (auto *edit = views.actionDialog->findChild<QLineEdit *>(key)) {
+            edit->setText(state[key].toString());
+        }
+    }
+}
+
+int bridge_action_dialog(char *problem, size_t size, int accept) {
+    if (views.actionDialog == nullptr || !views.actionDialog->isVisible()) {
+        copyText(QString(), problem, size);
+        return 0;
+    }
+    if (accept) {
+        views.actionDialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        if (views.actionDialog == nullptr || !views.actionDialog->isVisible()) {
+            copyText(QString(), problem, size);
+            return 0;
+        }
+    }
+    copyText(views.actionProblem->isHidden() ? QString() : views.actionProblem->text(), problem, size);
+    return 1;
+}
+
+int bridge_chain_run_state(char *text, size_t size) {
+    QStringList lines;
+    for (int row = 0; row < views.runList->topLevelItemCount(); ++row) {
+        const QTreeWidgetItem *item = views.runList->topLevelItem(row);
+        QStringList columns;
+        for (int column = 0; column < 4; ++column) {
+            columns.append(item->text(column));
+        }
+        lines.append(columns.join(QStringLiteral(" | ")) + (item == views.runList->currentItem() ? QStringLiteral(" *") : QString()));
+    }
+    lines.append(QStringLiteral("reason: ") + views.runReason->text());
+    lines.append(QStringLiteral("restart: ") + (views.restartRun->isHidden() ? QString() : views.restartRun->text()));
+    copyText(lines.join(QLatin1Char('\n')), text, size);
+    return !views.runPanel->isHidden();
+}
+
+void bridge_click_run(int target) {
+    switch (target) {
+    case 0:
+        views.runChainButton->click();
+        break;
+    case 1:
+        views.restartRun->click();
+        break;
+    default:
+        actions.runChain->trigger();
+    }
+}
+
+void bridge_select_run_row(int row) {
+    views.runList->setCurrentItem(views.runList->topLevelItem(row));
+}
+
+int bridge_run_chain_enabled(void) {
+    return actions.runChain->isEnabled();
+}
+
+// menuEntry builds menu, returns whether its last entry is enabled and
+// triggers that entry if trigger is set.
+static int menuEntry(QMenu *menu, int trigger) {
+    QAction *entry = menu->actions().last();
+    const bool enabled = entry->isEnabled();
+    if (trigger && enabled) {
+        entry->trigger();
+    }
+    delete menu;
+    return enabled;
+}
+
+int bridge_response_menu(int line, int column, int trigger) {
+    QTextCursor cursor(views.responseView->document()->findBlockByNumber(line));
+    cursor.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, column);
+    return menuEntry(views.responseView->contextMenu(views.responseView->cursorRect(cursor).center()), trigger);
+}
+
+int bridge_body_menu(int position, int trigger) {
+    QTextCursor cursor(views.requestBody->document());
+    cursor.setPosition(position);
+    return menuEntry(views.requestBody->contextMenu(views.requestBody->cursorRect(cursor).center()), trigger);
+}
+
+void bridge_status_message(char *text, size_t size) {
+    copyText(mainWindow->statusBar()->currentMessage(), text, size);
+}
+
+int bridge_request_editable(char *title, size_t size) {
+    copyText(views.editorTitle->text(), title, size);
+    int state = 0;
+    state |= views.method->isEnabled() ? 1 : 0;
+    state |= views.url->isReadOnly() ? 0 : 2;
+    state |= views.requestBody->isReadOnly() ? 0 : 4;
+    state |= views.requestTabs->widget(0)->isEnabled() ? 8 : 0;
+    state |= views.send->isEnabled() ? 16 : 0;
+    return state;
+}
+
+int bridge_workspace_actions(void) {
+    return (actions.rename->isEnabled() ? 1 : 0) | (actions.duplicate->isEnabled() ? 2 : 0) | (actions.remove->isEnabled() ? 4 : 0);
+}
+
+void bridge_emit_editor_states(void) {
+    apiChanged();
+    environmentChanged();
+}
+
+void bridge_click_clear_cookies(void) {
+    views.clearCookies->click();
+}
+
+int bridge_insecure_shown(void) {
+    return !views.insecureIndicator->isHidden();
+}
+
+int bridge_preferences_log_level(int index, char *description, size_t size, int accept) {
+    for (QDialog *dialog : mainWindow->findChildren<QDialog *>()) {
+        auto *level = dialog->findChild<QComboBox *>(QStringLiteral("log_level"));
+        if (level == nullptr || !dialog->isVisible()) {
+            continue;
+        }
+        const int current = level->currentIndex();
+        if (index >= 0) {
+            level->setCurrentIndex(index);
+        }
+        copyText(dialog->findChild<QLabel *>(QStringLiteral("log_level_description"))->text(), description, size);
+        if (accept) {
+            dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        }
+        return current;
+    }
+    copyText(QString(), description, size);
+    return -1;
+}
+
+int bridge_enter_highlight_limit(const char *text, size_t length) {
+    for (QDialog *dialog : mainWindow->findChildren<QDialog *>()) {
+        auto *field = dialog->findChild<QLineEdit *>(QStringLiteral("highlight_limit"));
+        if (field != nullptr && dialog->isVisible()) {
+            field->setText(QString::fromUtf8(text, static_cast<qsizetype>(length)));
+            return dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->isEnabled();
+        }
+    }
+    return 0;
+}
+
+int bridge_response_highlighted(void) {
+    return views.responseView->highlighted();
+}
+
+void bridge_click_warn_before_execute(void) {
+    views.warnBeforeExecute->click();
+}
+
+void bridge_close_action_dialog(void) {
+    if (views.actionDialog != nullptr) {
+        views.actionDialog->reject();
+    }
+}
+
+void bridge_column_widths(int width, int height, int *sizes, int count) {
+    if (mainWindow->size() != QSize(width, height)) {
+        mainWindow->resize(width, height);
+    }
+    for (int pass = 0; pass < 3; ++pass) {
+        QCoreApplication::processEvents();
+    }
+    const QList<int> current = views.columns->sizes();
+    for (int idx = 0; idx < count; ++idx) {
+        sizes[idx] = idx < current.size() ? current[idx] : 0;
+    }
+}
+
 int bridge_environment_list_height(void) {
     QCoreApplication::processEvents();
     views.environmentList->window()->layout()->activate();
@@ -3787,8 +4710,7 @@ void bridge_show_response(const char *view, size_t view_length, uintptr_t source
     } else if (state == QLatin1String("cancelled")) {
         views.status->setText(QCoreApplication::translate("ResponseView", "Request cancelled"));
     } else {
-        views.status->setText(QCoreApplication::translate("ResponseView", "Error: %1")
-                                  .arg(response[QStringLiteral("error")].toString()));
+        views.status->setText(QCoreApplication::translate("ResponseView", "Error: %1").arg(response[QStringLiteral("error")].toString()), true);
     }
 
     const QString notice = response[QStringLiteral("notice")].toString();
@@ -3823,7 +4745,7 @@ void bridge_show_response(const char *view, size_t view_length, uintptr_t source
         headerRows.append({entry[QStringLiteral("name")].toString(), entry[QStringLiteral("value")].toString()});
     }
     setRows(views.responseHeaders, headerRows);
-    setRows(views.metrics, state == QLatin1String("ok") ? metricRows(metrics) : QList<QStringList>());
+    setRows(views.metrics, state == QLatin1String("ok") ? allMetricRows(metrics) : QList<QStringList>());
     views.effectiveRequest->setPlainText(response[QStringLiteral("effective_request")].toString());
 }
 
@@ -3861,6 +4783,8 @@ void bridge_set_workspace(const char *data, size_t length) {
     updateActions();
 }
 
+void setRequestReadOnly(bool readOnly);
+
 void bridge_show_request(const char *data, size_t length) {
     const QJsonObject request = QJsonDocument::fromJson(QByteArray(data, static_cast<qsizetype>(length))).object();
     const QJsonObject body = request[QStringLiteral("body")].toObject();
@@ -3869,6 +4793,7 @@ void bridge_show_request(const char *data, size_t length) {
     views.editors->setCurrentIndex(requestPage);
     views.editor->setEnabled(views.requestLoaded);
     views.method->setEditText(request[QStringLiteral("method")].toString());
+    views.warnBeforeExecute->setChecked(request[QStringLiteral("warn_before_execute")].toBool());
     views.url->setText(request[QStringLiteral("url")].toString());
     showComposedURL(request[QStringLiteral("composed_url")].toString(), request[QStringLiteral("composed_incomplete")].toBool());
     setEditorRows(views.query, request[QStringLiteral("query")].toArray());
@@ -3888,9 +4813,35 @@ void bridge_show_request(const char *data, size_t length) {
     views.binaryPath->setText(body[QStringLiteral("path")].toString());
     views.requestAuth->setState(request[QStringLiteral("auth")].toObject());
     views.loadingRequest = false;
-    const QByteArray name = request[QStringLiteral("name")].toString().toUtf8();
+    const QString chain = request[QStringLiteral("chain")].toString();
+    setRequestReadOnly(!chain.isEmpty());
+    QString title = request[QStringLiteral("name")].toString();
+    if (!chain.isEmpty()) {
+        title = QCoreApplication::translate("RequestEditor", "%1 in %2 (read-only)").arg(title, chain);
+    }
+    const QByteArray name = title.toUtf8();
     bridge_set_editor_title(name.constData(), static_cast<size_t>(name.size()), request[QStringLiteral("modified")].toBool());
     updateActions();
+}
+
+// setRequestReadOnly makes the request editor read-only for a request shown
+// below a chain, which is changed only in its API, while it can still be
+// sent (CHN-015). The body stays selectable for Use as action target.
+void setRequestReadOnly(bool readOnly) {
+    views.requestReadOnly = readOnly;
+    views.method->setEnabled(!readOnly);
+    views.url->setReadOnly(readOnly);
+    views.warnBeforeExecute->setEnabled(!readOnly);
+    for (int idx = 0; idx < views.requestTabs->count(); ++idx) {
+        QWidget *page = views.requestTabs->widget(idx);
+        page->setEnabled(!readOnly || page->isAncestorOf(views.requestBody));
+    }
+    views.bodyType->setEnabled(!readOnly);
+    for (int idx = 0; idx < views.bodyPages->count(); ++idx) {
+        QWidget *page = views.bodyPages->widget(idx);
+        page->setEnabled(!readOnly || page == views.requestBody);
+    }
+    views.requestBody->setReadOnly(readOnly);
 }
 
 void bridge_set_composed_url(const char *address, size_t length, int complete) {
@@ -3929,6 +4880,12 @@ void bridge_show_api(const char *data, size_t length) {
     }
     setEditorRows(views.apiHeaders, api[QStringLiteral("headers")].toArray());
     views.apiAuth->setState(api[QStringLiteral("auth")].toObject());
+    const QJsonObject settings = api[QStringLiteral("settings")].toObject();
+    views.apiTimeout->setValue(settings[QStringLiteral("timeout_ms")].toInt());
+    views.apiFollowRedirects->setChecked(settings[QStringLiteral("follow_redirects")].toBool());
+    views.apiMaxRedirects->setValue(settings[QStringLiteral("max_redirects")].toInt());
+    views.apiCookies->setChecked(settings[QStringLiteral("cookies")].toBool());
+    views.apiProxy->setText(settings[QStringLiteral("proxy")].toString());
     views.loadingAPI = false;
     views.environmentList->setCurrentRow(current);
     loadEnvironment(current);
@@ -3938,19 +4895,96 @@ void bridge_show_api(const char *data, size_t length) {
     updateActions();
 }
 
-void bridge_show_group(const char *data, size_t length) {
+void bridge_show_chain(const char *data, size_t length) {
     const QJsonObject group = QJsonDocument::fromJson(QByteArray(data, static_cast<qsizetype>(length))).object();
-    views.loadingGroup = true;
+    views.loadingChain = true;
     views.requestLoaded = false;
-    views.groupID = group[QStringLiteral("id")].toString();
-    setEditorRows(views.groupHeaders, group[QStringLiteral("headers")].toArray());
-    setInheritedRows(views.groupInherited, group[QStringLiteral("inherited")].toArray());
-    views.groupAuth->setState(group[QStringLiteral("auth")].toObject());
-    views.loadingGroup = false;
-    views.editors->setCurrentIndex(groupPage);
+    views.chainID = group[QStringLiteral("id")].toString();
+    views.chainRequests = group[QStringLiteral("requests")].toArray();
+    views.chainActions = group[QStringLiteral("actions")].toArray();
+    showChainSteps();
+    views.editAction->setEnabled(!selectedAction().isEmpty());
+    views.deleteAction->setEnabled(!selectedAction().isEmpty());
+    views.loadingChain = false;
+    views.editors->setCurrentIndex(chainPage);
     const QByteArray name = group[QStringLiteral("name")].toString().toUtf8();
     bridge_set_editor_title(name.constData(), static_cast<size_t>(name.size()), group[QStringLiteral("modified")].toBool());
     updateActions();
+}
+
+void bridge_set_chain_run(const char *data, size_t length) {
+    const QJsonObject run = QJsonDocument::fromJson(QByteArray(data, static_cast<qsizetype>(length))).object();
+    const QJsonArray entries = run[QStringLiteral("entries")].toArray();
+    views.runPanel->setVisible(!entries.isEmpty());
+    views.runChain = run[QStringLiteral("chain")].toString();
+    views.loadingRun = true;
+    views.runList->clear();
+    QString reason;
+    for (const QJsonValue &value : entries) {
+        const QJsonObject entry = value.toObject();
+        const QString state = entry[QStringLiteral("state")].toString();
+        QString stateText = QCoreApplication::translate("ChainRun", "Waiting");
+        if (state == QLatin1String("running")) {
+            stateText = QCoreApplication::translate("ChainRun", "Running…");
+        } else if (state == QLatin1String("done")) {
+            stateText = QCoreApplication::translate("ChainRun", "Done");
+        } else if (state == QLatin1String("failed")) {
+            stateText = QCoreApplication::translate("ChainRun", "Failed");
+            reason = entry[QStringLiteral("reason")].toString();
+        }
+        const int status = entry[QStringLiteral("status")].toInt();
+        const qint64 duration = entry[QStringLiteral("duration_us")].toInteger();
+        auto *item = new QTreeWidgetItem(views.runList, {entry[QStringLiteral("name")].toString(), stateText,
+                                                         status > 0 ? QString::number(status) : QString(), duration > 0 ? formatDuration(duration) : QString()});
+        if (state == QLatin1String("failed")) {
+            item->setForeground(1, errorColor());
+        }
+    }
+    if (QTreeWidgetItem *selected = views.runList->topLevelItem(run[QStringLiteral("selected")].toInt())) {
+        views.runList->setCurrentItem(selected);
+    }
+    views.loadingRun = false;
+    views.runReason->setText(reason);
+    views.runReason->setToolTip(reason);
+    const QString restart = run[QStringLiteral("restart")].toString();
+    views.restartRun->setText(QCoreApplication::translate("ChainRun", "Restart from %1").arg(restart));
+    views.restartRun->setVisible(!restart.isEmpty());
+}
+
+QMenu *ResponseView::contextMenu(const QPoint &position) {
+    QMenu *menu = createStandardContextMenu(position);
+    menu->addSeparator();
+    QAction *source = menu->addAction(QCoreApplication::translate("ResponseView", "Use as action source"));
+    source->setEnabled(views.paths);
+    const QTextCursor cursor = cursorForPosition(position);
+    const int line = cursor.blockNumber();
+    const int column = cursor.positionInBlock();
+    QObject::connect(source, &QAction::triggered, menu, [line, column]() {
+        sendCommand({{"command", "action_source"}, {"line", line}, {"column", column}});
+    });
+    return menu;
+}
+
+void bridge_set_action_pending(const char *text, size_t length) {
+    const QString message = QString::fromUtf8(text, static_cast<qsizetype>(length));
+    if (message.isEmpty()) {
+        mainWindow->statusBar()->clearMessage();
+    } else {
+        mainWindow->statusBar()->showMessage(message);
+    }
+}
+
+void bridge_set_action_problem(const char *problem, size_t length) {
+    if (views.actionDialog == nullptr) {
+        return;
+    }
+    const QString text = QString::fromUtf8(problem, static_cast<qsizetype>(length));
+    if (text.isEmpty()) {
+        views.actionDialog->accept();
+        return;
+    }
+    views.actionProblem->setText(text);
+    views.actionProblem->show();
 }
 
 void bridge_set_environments(const char *data, size_t length) {
@@ -3965,6 +4999,7 @@ void bridge_set_environments(const char *data, size_t length) {
         }
         views.environmentSelector->setCurrentIndex(views.environmentSelector->findData(selector[QStringLiteral("active")].toString()));
         views.environmentSelector->setEnabled(!views.environmentAPI.isEmpty());
+        views.insecureIndicator->setVisible(selector[QStringLiteral("insecure")].toBool());
     }
     // Whether references have a value depends on the active environment.
     TemplateEdit::rehighlightAll();

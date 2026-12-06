@@ -14,7 +14,7 @@ func TestSettings(t *testing.T) {
 		if loaded, err := LoadSettings(); err != nil || loaded != DefaultSettings() {
 			t.Fatalf("LoadSettings() without file = %+v, %v", loaded, err)
 		}
-		saved := Settings{Appearance: AppearanceSystem, VaultLockMinutes: 5, SecretStore: SecretStoreVault, DisplayLimitMiB: 20, ShowSplash: false}
+		saved := Settings{Appearance: AppearanceSystem, VaultLockMinutes: 5, SecretStore: SecretStoreVault, DisplayLimitMiB: 20, ShowSplash: false, LogLevel: LogLevelDebug, HighlightLimitMiB: 5}
 		if err := SaveSettings(saved); err != nil {
 			t.Fatal(err)
 		}
@@ -37,6 +37,14 @@ func TestSettings(t *testing.T) {
 		normalized := Settings{Appearance: "purple", VaultLockMinutes: -1, SecretStore: "cloud", DisplayLimitMiB: -3, ShowSplash: true}.Normalized()
 		if normalized != DefaultSettings() {
 			t.Errorf("Normalized() = %+v", normalized)
+		}
+	})
+
+	t.Run("RSP-003/the size limit of highlighting lies between 1 and 1024 MiB", func(t *testing.T) {
+		for limit, want := range map[int]int{1: 1, 1024: 1024, 0: 2, -1: 2, 1025: 2} {
+			if got := (Settings{HighlightLimitMiB: limit}).Normalized().HighlightLimitMiB; got != want {
+				t.Errorf("Normalized(%d) = %d, want %d", limit, got, want)
+			}
 		}
 	})
 }

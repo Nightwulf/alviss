@@ -74,7 +74,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	runStarted = time.Now()
-	os.Exit(Run(Handlers{Started: started}, WindowState{Geometry: []byte("invalid"), SplitterState: []byte("invalid"), Appearance: "dark",
+	os.Exit(Run(Handlers{Started: started}, WindowState{Geometry: []byte("invalid"), SplitterState: []byte("invalid"), Appearance: "dark", HighlightLimit: 2 << 20,
 		Splash: image, ShowSplash: true, AboutImage: image, Version: "v9.9.9"}, image))
 }
 
@@ -793,7 +793,7 @@ func TestWrappers(t *testing.T) {
 			SetComposedURL("https://example.org/", true)
 			SetComposedURL("", false)
 			ShowAPI(`{"id":"a","name":"API","variables":[],"secrets":[],"environments":[]}`)
-			ShowGroup(`{"id":"g","name":"group"}`)
+			ShowChain(`{"id":"g","name":"group"}`)
 			SetEnvironments(`{"api":"","active":"","environments":[]}`)
 			SetSecretStates(`{"api":"a","states":{}}`)
 			ShowSecretValue("e", "s", "value")
@@ -1016,5 +1016,622 @@ func TestBaseURLField(t *testing.T) {
 		if !marked() {
 			t.Error("an incomplete URL is not marked")
 		}
+	})
+}
+
+func TestStableColumns(t *testing.T) {
+	long := strings.Repeat("dial tcp 127.0.0.1:9: connect: connection refused while sending the request ", 12)
+	widths := func() [3]int {
+		var result [3]int
+		runOnUIThread(func() { result = columnWidths(1280, 800) })
+		return result
+	}
+	runOnUIThread(func() {
+		showMainWindow()
+		ShowResponse(`{"state":"none"}`, nil)
+		ShowRequest(`{"id":"r","name":"request","method":"GET","url":"/","body":{"type":"none"}}`)
+		SetEditorTitle("request", false)
+		SetEnvironments(`{"api":"a","active":"e","environments":[{"id":"e","label":"staging"}]}`)
+	})
+	before := widths()
+
+	t.Run("PLAT-016/a long error message, request name, URL and environment name leave the column widths unchanged", func(t *testing.T) {
+		runOnUIThread(func() {
+			ShowResponse(`{"state":"error","error":"`+long+`"}`, nil)
+			SetEditorTitle(strings.Repeat("a very long request name ", 20), true)
+			SetComposedURL("https://example.org/"+strings.Repeat("segment/", 60), true)
+			SetEnvironments(`{"api":"a","active":"e","environments":[{"id":"e","label":"` + strings.Repeat("environment ", 20) + `"}]}`)
+		})
+		if after := widths(); after != before {
+			t.Errorf("columns = %v, before %v", after, before)
+		}
+	})
+
+	t.Run("RSP-029/a long error message takes at most two lines and ends with an ellipsis", func(t *testing.T) {
+		var lines []string
+		runOnUIThread(func() { lines = statusLines() })
+		if len(lines) != 2 || !strings.HasPrefix(lines[0], "Error: dial tcp") || !strings.HasSuffix(lines[1], "…") {
+			t.Errorf("lines = %q", lines)
+		}
+	})
+
+	t.Run("RSP-030/a click on the error message shows the complete message selectable in a popup", func(t *testing.T) {
+		var text string
+		var opened, selectable bool
+		runOnUIThread(func() { text, opened, selectable = clickStatus() })
+		if !opened || !selectable || text != "Error: "+long {
+			t.Errorf("popup opened %v, selectable %v, text %q", opened, selectable, text)
+		}
+	})
+
+	t.Run("RSP-029/a short message takes one line, and a status is not clickable", func(t *testing.T) {
+		var lines []string
+		var opened bool
+		runOnUIThread(func() {
+			ShowResponse(`{"state":"error","error":"refused"}`, nil)
+			lines = statusLines()
+		})
+		if len(lines) != 1 || lines[0] != "Error: refused" {
+			t.Errorf("lines = %q", lines)
+		}
+		runOnUIThread(func() {
+			ShowResponse(`{"state":"cancelled"}`, nil)
+			_, opened, _ = clickStatus()
+		})
+		if opened {
+			t.Error("a click on a status that is no error opened a popup")
+		}
+		runOnUIThread(func() {
+			ShowResponse(`{"state":"none"}`, nil)
+			lines = statusLines()
+		})
+		if lines != nil {
+			t.Errorf("lines without response = %q", lines)
+		}
+	})
+}
+
+func TestChainEditor(t *testing.T) {
+	var commands, states []string
+	runOnUIThread(func() {
+		handlers.Command = func(command string) { commands = append(commands, command) }
+		handlers.EditorChanged = func(state string) { states = append(states, state) }
+	})
+	t.Cleanup(func() {
+		runOnUIThread(func() {
+			handlers.Command = nil
+			handlers.EditorChanged = nil
+		})
+	})
+	const chain = `{"id":"c","name":"Booking","headers":[],"inherited":[],"auth":{"type":"inherit"},
+		"requests":[{"id":"r1","name":"region search","method":"GET"},{"id":"r2","name":"hotel search","method":"POST","warn":true},
+			{"id":"r3","name":"offer search","method":"GET"}],
+		"actions":[{"id":"a1","from":"r1","to":"r2","source":"body","source_expression":"$.id","target":"header","target_expression":"X-Id","template":"R-{{value}}","label":"$.id → header X-Id as R-{{value}}"},
+			{"id":"a2","from":"r2","to":"r1","source":"status","target":"query","target_expression":"s","label":"status → query s","invalid":true},
+			{"id":"a3","from":"gone","to":"r3","source":"status","target":"query","target_expression":"s","label":"orphan","invalid":true}]}`
+	steps := func() []string {
+		var result []string
+		runOnUIThread(func() { result = chainSteps() })
+		return result
+	}
+	dialog := func(accept bool) (bool, string) {
+		var open bool
+		var problem string
+		runOnUIThread(func() { open, problem = actionDialog(accept) })
+		return open, problem
+	}
+	runOnUIThread(func() {
+		showMainWindow()
+		ShowChain(chain)
+	})
+
+	t.Run("CHN-002/CHN-016/CHN-018/the requests are shown as cards with the actions into later requests below them", func(t *testing.T) {
+		want := []string{"GET  region search", "    ↓ to hotel search: $.id → header X-Id as R-{{value}}", "POST  hotel search   (warn before execute)",
+			"    ↓ to region search: status → query s   (invalid: the source no longer comes before the target)", "GET  offer search",
+			"    ↓ to offer search: orphan   (invalid: the source no longer comes before the target)"}
+		if got := steps(); !reflect.DeepEqual(got, want) {
+			t.Errorf("steps = %q", got)
+		}
+	})
+
+	t.Run("CHN-003/a new action starts from the selected card and is sent to Go", func(t *testing.T) {
+		var edit bool
+		runOnUIThread(func() {
+			selectChainStep(2)
+			edit = clickChainButton(1)
+			commands = nil
+			clickChainButton(0)
+			fillActionDialog(`{"source":"status","target":"query","target_expression":"hotel","template":""}`)
+		})
+		if edit {
+			t.Error("Edit action is enabled on a card")
+		}
+		if open, problem := dialog(true); !open || problem != "" {
+			t.Errorf("dialog open %v, problem %q", open, problem)
+		}
+		var command struct {
+			Command, ID, Action string
+			State               map[string]string
+		}
+		if len(commands) != 1 || json.Unmarshal([]byte(commands[0]), &command) != nil || command.Command != "set_action" || command.ID != "c" ||
+			command.Action != "" || command.State["from"] != "r2" || command.State["to"] != "r3" || command.State["source"] != "status" ||
+			command.State["target"] != "query" || command.State["target_expression"] != "hotel" {
+			t.Fatalf("commands = %q", commands)
+		}
+	})
+
+	t.Run("CHN-004/the dialog stays open with the reason until Go accepts the action", func(t *testing.T) {
+		runOnUIThread(func() { SetActionProblem("The path must select exactly one value.") })
+		if open, problem := dialog(false); !open || problem != "The path must select exactly one value." {
+			t.Errorf("dialog open %v, problem %q", open, problem)
+		}
+		runOnUIThread(func() { SetActionProblem("") })
+		if open, _ := dialog(false); open {
+			t.Error("the dialog is still open")
+		}
+		runOnUIThread(func() { SetActionProblem("no dialog") })
+	})
+
+	t.Run("CHN-003/an action is edited with its values and deleted", func(t *testing.T) {
+		var command struct {
+			Command, ID, Action string
+			State               map[string]string
+		}
+		runOnUIThread(func() {
+			selectChainStep(1)
+			commands = nil
+			clickChainButton(1)
+		})
+		if open, _ := dialog(true); !open || len(commands) != 1 || json.Unmarshal([]byte(commands[0]), &command) != nil {
+			t.Fatalf("commands = %q", commands)
+		}
+		if command.Action != "a1" || command.State["from"] != "r1" || command.State["source"] != "body" || command.State["source_expression"] != "$.id" ||
+			command.State["target"] != "header" || command.State["target_expression"] != "X-Id" || command.State["template"] != "R-{{value}}" {
+			t.Errorf("command = %+v", command)
+		}
+		runOnUIThread(func() {
+			closeActionDialog()
+			commands = nil
+			clickChainButton(2)
+		})
+		if len(commands) != 1 || commands[0] != `{"action":"a1","command":"delete_action","id":"c"}` {
+			t.Errorf("commands = %q", commands)
+		}
+	})
+
+	t.Run("CHN-003/the selection is kept when the chain is shown again, and an action opens on double click", func(t *testing.T) {
+		var open bool
+		runOnUIThread(func() {
+			selectChainStep(3)
+			ShowChain(chain)
+			open = clickChainButton(2)
+		})
+		if !open {
+			t.Error("the selected action is no longer selected")
+		}
+	})
+
+	t.Run("CHN-002/an empty chain shows no cards", func(t *testing.T) {
+		var shown []string
+		runOnUIThread(func() {
+			ShowChain(`{"id":"c","name":"Empty","headers":[],"inherited":[],"auth":{"type":"inherit"},"requests":[],"actions":[]}`)
+			shown = chainSteps()
+		})
+		if shown != nil {
+			t.Errorf("steps = %q", shown)
+		}
+	})
+
+	t.Run("CHN-003/an action needs two requests", func(t *testing.T) {
+		runOnUIThread(func() {
+			ShowChain(`{"id":"c","name":"Short","headers":[],"inherited":[],"auth":{"type":"inherit"},"requests":[{"id":"r1","name":"only","method":"GET"}],"actions":[]}`)
+			clickChainButton(0)
+		})
+		if open, _ := dialog(false); open {
+			t.Error("the action dialog opened")
+		}
+		runOnUIThread(func() { closeActionDialog() })
+	})
+
+	t.Run("HTTP-026/the request editor shows and sends the marking warn before execute", func(t *testing.T) {
+		runOnUIThread(func() {
+			ShowRequest(`{"id":"r","name":"request","method":"GET","url":"/","body":{"type":"none"},"warn_before_execute":true}`)
+			states = nil
+			clickWarnBeforeExecute()
+			clickWarnBeforeExecute()
+		})
+		if len(states) != 2 || !strings.Contains(states[0], `"warn_before_execute":false`) || !strings.Contains(states[1], `"warn_before_execute":true`) {
+			t.Errorf("states = %q", states)
+		}
+	})
+}
+
+func TestChainRunList(t *testing.T) {
+	var commands []string
+	runOnUIThread(func() {
+		handlers.Command = func(command string) { commands = append(commands, command) }
+	})
+	t.Cleanup(func() { runOnUIThread(func() { handlers.Command = nil }) })
+	state := func() ([]string, bool) {
+		var lines []string
+		var shown bool
+		runOnUIThread(func() { lines, shown = chainRunState() })
+		// The decimal separator of durations follows the locale.
+		for idx := range lines {
+			lines[idx] = strings.ReplaceAll(lines[idx], ",0 ms", ".0 ms")
+		}
+		return lines, shown
+	}
+	runOnUIThread(func() {
+		showMainWindow()
+		ShowChain(`{"id":"c","name":"Booking","headers":[],"inherited":[],"auth":{"type":"inherit"},"requests":[],"actions":[]}`)
+		SetChainRun(`{"chain":"c","selected":1,"restart":"hotel search","entries":[
+			{"request":"r1","name":"region search","state":"done","status":200,"duration_us":120000},
+			{"request":"r2","name":"hotel search","state":"failed","status":404,"duration_us":80000,"reason":"The request returned the status 404."},
+			{"request":"r3","name":"offer search","state":"pending"}]}`)
+	})
+
+	t.Run("CHN-009/CHN-007/the run list shows state, status and duration, the reason and the restart", func(t *testing.T) {
+		lines, shown := state()
+		want := []string{"region search | Done | 200 | 120.0 ms", "hotel search | Failed | 404 | 80.0 ms *", "offer search | Waiting |  | ",
+			"reason: The request returned the status 404.", "restart: Restart from hotel search"}
+		if !shown || !reflect.DeepEqual(lines, want) {
+			t.Errorf("shown %v, lines = %q", shown, lines)
+		}
+	})
+
+	t.Run("CHN-009/CHN-007/selecting a row and restarting are sent to Go", func(t *testing.T) {
+		runOnUIThread(func() {
+			commands = nil
+			selectRunRow(0)
+			clickRun(1)
+			clickRun(0)
+		})
+		want := []string{`{"command":"select_run_entry","position":0}`, `{"command":"restart_chain","id":"c"}`, `{"command":"run_chain","id":"c"}`}
+		if !reflect.DeepEqual(commands, want) {
+			t.Errorf("commands = %q", commands)
+		}
+	})
+
+	t.Run("CHN-009/a running run shows the running request, without restart", func(t *testing.T) {
+		runOnUIThread(func() {
+			commands = nil
+			SetChainRun(`{"chain":"c","selected":0,"running":true,"entries":[{"request":"r1","name":"region search","state":"running"}]}`)
+		})
+		if lines, _ := state(); lines[0] != "region search | Running… |  |  *" || lines[2] != "restart: " || len(commands) != 0 {
+			t.Errorf("lines = %q, commands = %q", lines, commands)
+		}
+		runOnUIThread(func() { SetChainRun(`{}`) })
+		if _, shown := state(); shown {
+			t.Error("the empty run is shown")
+		}
+	})
+
+	t.Run("CHN-005/Run chain of the menu runs the selected chain", func(t *testing.T) {
+		var enabled [2]bool
+		runOnUIThread(func() {
+			SetWorkspace(`{"open":true,"nodes":[{"id":"a","kind":"api","name":"API","children":[{"id":"c","kind":"chain","name":"Booking"},{"id":"r","kind":"request","name":"r"}]}],"selected":"r"}`)
+			enabled[0] = runChainEnabled()
+			SetWorkspace(`{"open":true,"nodes":[{"id":"a","kind":"api","name":"API","children":[{"id":"c","kind":"chain","name":"Booking"},{"id":"r","kind":"request","name":"r"}]}],"selected":"c"}`)
+			enabled[1] = runChainEnabled()
+			commands = nil
+			clickRun(2)
+		})
+		if enabled[0] || !enabled[1] || len(commands) != 1 || commands[0] != `{"command":"run_chain","id":"c"}` {
+			t.Errorf("enabled = %v, commands = %q", enabled, commands)
+		}
+		runOnUIThread(func() { SetWorkspace(`{"open":false}`) })
+	})
+}
+
+func TestActionMenus(t *testing.T) {
+	var commands []string
+	runOnUIThread(func() {
+		handlers.Command = func(command string) { commands = append(commands, command) }
+	})
+	t.Cleanup(func() { runOnUIThread(func() { handlers.Command = nil }) })
+	text := "{\n  \"regions\": [\n    {\n      \"id\": \"R-17\"\n    }\n  ]\n}"
+
+	t.Run("CHN-012/Use as action source sends the position clicked in a JSON response", func(t *testing.T) {
+		runOnUIThread(func() {
+			showMainWindow()
+			ShowResponse(`{"state":"ok","language":"json","paths":true}`, &textSource{text: text, limit: len(text)})
+		})
+		for loading := true; loading; {
+			runOnUIThread(func() { loading = responseLoading() })
+		}
+		var enabled bool
+		runOnUIThread(func() {
+			commands = nil
+			enabled = responseMenu(3, 13, true)
+		})
+		if !enabled || len(commands) != 1 || commands[0] != `{"column":13,"command":"action_source","line":3}` {
+			t.Errorf("enabled %v, commands = %q", enabled, commands)
+		}
+		runOnUIThread(func() {
+			ShowResponse(`{"state":"ok","language":"text"}`, &textSource{text: "plain", limit: 5})
+			enabled = responseMenu(0, 0, false)
+		})
+		if enabled {
+			t.Error("Use as action source is enabled for a text response")
+		}
+	})
+
+	t.Run("CHN-012/Use as action target sends the body and the position clicked in a JSON body", func(t *testing.T) {
+		var enabled [2]bool
+		runOnUIThread(func() {
+			ShowRequest(`{"id":"r","name":"hotel search","method":"POST","url":"/","body":{"type":"json","text":"{\"regionId\": null}"}}`)
+			commands = nil
+			enabled[0] = bodyMenu(13, true)
+			ShowRequest(`{"id":"r","name":"hotel search","method":"POST","url":"/","body":{"type":"text","text":"plain"}}`)
+			enabled[1] = bodyMenu(0, false)
+		})
+		if !enabled[0] || enabled[1] || len(commands) != 1 || commands[0] != `{"command":"action_target","position":13,"value":"{\"regionId\": null}"}` {
+			t.Errorf("enabled %v, commands = %q", enabled, commands)
+		}
+	})
+
+	t.Run("CHN-012/the pending action is shown in the status bar", func(t *testing.T) {
+		var shown [2]string
+		runOnUIThread(func() {
+			SetActionPending("Action source $.regions[0].id of region search.")
+			shown[0] = statusMessage()
+			SetActionPending("")
+			shown[1] = statusMessage()
+		})
+		if shown[0] != "Action source $.regions[0].id of region search." || shown[1] != "" {
+			t.Errorf("status = %q", shown)
+		}
+	})
+}
+
+func TestChainReferences(t *testing.T) {
+	var commands []string
+	runOnUIThread(func() {
+		handlers.Command = func(command string) { commands = append(commands, command) }
+	})
+	t.Cleanup(func() { runOnUIThread(func() { handlers.Command = nil }) })
+	const request = `{"id":"r","name":"login","method":"POST","url":"/token","body":{"type":"json","text":"{}"}`
+	editable := func() (string, int) {
+		var title string
+		var state int
+		runOnUIThread(func() { title, state = requestEditable() })
+		return title, state
+	}
+
+	t.Run("CHN-015/a request below a chain is read-only and can be sent", func(t *testing.T) {
+		runOnUIThread(func() {
+			showMainWindow()
+			ShowRequest(request + `,"chain":"Booking"}`)
+		})
+		if title, state := editable(); title != "login in Booking (read-only)" || state != 16 {
+			t.Errorf("title %q, editable %b", title, state)
+		}
+		runOnUIThread(func() { ShowRequest(request + `}`) })
+		if title, state := editable(); title != "login" || state != 31 {
+			t.Errorf("title %q, editable %b", title, state)
+		}
+	})
+
+	t.Run("CHN-014/CHN-015/a request below a chain is not renamed or duplicated, but removed", func(t *testing.T) {
+		tree := `{"open":true,"nodes":[{"id":"a","kind":"api","name":"API","children":[{"id":"r","kind":"request","name":"login"},` +
+			`{"id":"c","kind":"chain","name":"Booking","children":[{"id":"c/r","kind":"reference","name":"login"}]}]}],"selected":"%s"}`
+		var states [2]int
+		runOnUIThread(func() {
+			SetWorkspace(fmt.Sprintf(tree, "c/r"))
+			states[0] = workspaceActions()
+			SetWorkspace(fmt.Sprintf(tree, "r"))
+			states[1] = workspaceActions()
+			SetWorkspace(`{"open":false}`)
+		})
+		if states[0] != 4 || states[1] != 7 {
+			t.Errorf("actions = %b", states)
+		}
+	})
+
+	t.Run("CHN-016/an action goes from a request to any later request", func(t *testing.T) {
+		runOnUIThread(func() {
+			ShowChain(`{"id":"c","name":"Booking","requests":[{"id":"r1","name":"login","method":"POST"},{"id":"r2","name":"list","method":"GET"},
+				{"id":"r3","name":"cancel","method":"DELETE"}],"actions":[]}`)
+			selectChainStep(0)
+			clickChainButton(0)
+			fillActionDialog(`{"to":"r3","source":"body","source_expression":"$.access_token","target":"header","target_expression":"Authorization"}`)
+			commands = nil
+			actionDialog(true)
+			fillActionDialog(`{"from":"r2"}`)
+			actionDialog(true)
+			closeActionDialog()
+		})
+		var first, second struct{ State map[string]string }
+		if len(commands) != 2 || json.Unmarshal([]byte(commands[0]), &first) != nil || json.Unmarshal([]byte(commands[1]), &second) != nil {
+			t.Fatalf("commands = %q", commands)
+		}
+		if first.State["from"] != "r1" || first.State["to"] != "r3" || second.State["from"] != "r2" || second.State["to"] != "r3" {
+			t.Errorf("commands = %q", commands)
+		}
+	})
+}
+
+func TestChainAuthEditor(t *testing.T) {
+	var states []string
+	runOnUIThread(func() {
+		handlers.EditorChanged = func(state string) { states = append(states, state) }
+	})
+	t.Cleanup(func() { runOnUIThread(func() { handlers.EditorChanged = nil }) })
+	auth := func(t *testing.T) map[string]any {
+		t.Helper()
+		var state struct{ Auth map[string]any }
+		if len(states) == 0 || json.Unmarshal([]byte(states[len(states)-1]), &state) != nil {
+			t.Fatalf("states = %q", states)
+		}
+		return state.Auth
+	}
+
+	t.Run("AUTH-015/the chain, the path, the application and the name are shown and sent", func(t *testing.T) {
+		runOnUIThread(func() {
+			showMainWindow()
+			ShowRequest(`{"id":"r","name":"orders","method":"GET","url":"/","body":{"type":"none"},"auth":{"type":"chain","chain":"c2",` +
+				`"source":"$.data.token","apply":"header","name":"X-Token","chains":[{"id":"c1","name":"Other"},{"id":"c2","name":"Login"}]}}`)
+			states = nil
+			clickWarnBeforeExecute()
+		})
+		got := auth(t)
+		if got["type"] != "chain" || got["chain"] != "c2" || got["source"] != "$.data.token" || got["apply"] != "header" || got["name"] != "X-Token" {
+			t.Errorf("auth = %v", got)
+		}
+	})
+
+	t.Run("AUTH-015/another type keeps the name of the API key", func(t *testing.T) {
+		runOnUIThread(func() {
+			ShowRequest(`{"id":"r","name":"orders","method":"GET","url":"/","body":{"type":"none"},"auth":{"type":"api_key","name":"X-Key","value":"v","in":"header"}}`)
+			states = nil
+			clickWarnBeforeExecute()
+		})
+		if got := auth(t); got["type"] != "api_key" || got["name"] != "X-Key" || got["apply"] != "bearer" {
+			t.Errorf("auth = %v", got)
+		}
+	})
+}
+
+func TestConnectionEditors(t *testing.T) {
+	var commands []string
+	runOnUIThread(func() {
+		handlers.Command = func(command string) { commands = append(commands, command) }
+	})
+	t.Cleanup(func() { runOnUIThread(func() { handlers.Command = nil }) })
+	const api = `{"id":"a","name":"API","variables":[],"secrets":[{"id":"s1","name":"key password"}],"headers":[],"auth":{"type":"none"},
+		"settings":{"timeout_ms":5000,"follow_redirects":true,"max_redirects":4,"cookies":true,"proxy":"http://proxy:3128"},
+		"environments":[{"id":"e1","name":"staging","label":"staging","values":[],"headers":[],
+			"tls":{"own":true,"verify":false,"ca_files":["ca.pem","other.pem"],"cert_file":"client.pem","key_file":"client.key","key_password_secret":"s1"}}]}`
+	command := func(t *testing.T, name string) map[string]any {
+		t.Helper()
+		for _, text := range commands {
+			var decoded struct {
+				Command string
+				State   map[string]any
+			}
+			if json.Unmarshal([]byte(text), &decoded) == nil && decoded.Command == name {
+				return decoded.State
+			}
+		}
+		t.Fatalf("no command %s in %q", name, commands)
+		return nil
+	}
+
+	t.Run("HTTP-010/HTTP-011/HTTP-015/HTTP-017/the settings of the API are shown and sent", func(t *testing.T) {
+		runOnUIThread(func() {
+			showMainWindow()
+			ShowAPI(api)
+			commands = nil
+			emitEditorStates()
+		})
+		settings, _ := json.Marshal(command(t, "edit_api")["settings"])
+		if string(settings) != `{"cookies":true,"follow_redirects":true,"max_redirects":4,"proxy":"http://proxy:3128","timeout_ms":5000}` {
+			t.Errorf("settings = %s", settings)
+		}
+	})
+
+	t.Run("HTTP-012/HTTP-013/HTTP-014/the TLS settings of the environment are shown and sent", func(t *testing.T) {
+		tls, _ := json.Marshal(command(t, "edit_environment")["tls"])
+		if string(tls) != `{"ca_files":["ca.pem","other.pem"],"cert_file":"client.pem","key_file":"client.key","key_password_secret":"s1","verify":false}` {
+			t.Errorf("tls = %s", tls)
+		}
+	})
+
+	t.Run("HTTP-018/Clear cookies is sent for the API", func(t *testing.T) {
+		runOnUIThread(func() {
+			commands = nil
+			clickClearCookies()
+		})
+		if len(commands) != 1 || commands[0] != `{"command":"clear_cookies","id":"a"}` {
+			t.Errorf("commands = %q", commands)
+		}
+	})
+
+	t.Run("HTTP-013/the disabled verification of the active environment is indicated", func(t *testing.T) {
+		var shown [2]bool
+		runOnUIThread(func() {
+			SetEnvironments(`{"api":"a","active":"e1","environments":[{"id":"e1","label":"staging"}],"insecure":true}`)
+			shown[0] = insecureShown()
+			SetEnvironments(`{"api":"a","active":"e1","environments":[{"id":"e1","label":"staging"}]}`)
+			shown[1] = insecureShown()
+		})
+		if !shown[0] || shown[1] {
+			t.Errorf("shown = %v", shown)
+		}
+	})
+}
+
+func TestPreferencesLogLevel(t *testing.T) {
+	var commands []string
+	runOnUIThread(func() {
+		handlers.Command = func(command string) { commands = append(commands, command) }
+	})
+	t.Cleanup(func() { runOnUIThread(func() { handlers.Command = nil }) })
+
+	t.Run("PRIV-003/the log level is chosen from Info and Debug with a description", func(t *testing.T) {
+		var before, after, none int
+		var info, debug string
+		runOnUIThread(func() {
+			showMainWindow()
+			ShowPreferences(`{"appearance":"dark","secret_store":"system","vault_lock_minutes":15,"display_limit_mib":10,"log_level":"debug"}`)
+			before, debug = preferencesLogLevel(-1, false)
+			_, info = preferencesLogLevel(0, false)
+			after, _ = preferencesLogLevel(1, true)
+			none, _ = preferencesLogLevel(-1, false)
+		})
+		if before != 1 || after != 0 || none != -1 || info != "Logs API, request and chain, no content." || debug != "Logs API, request, response and chain including content, secrets masked." {
+			t.Errorf("before %d, after %d, none %d, info %q, debug %q", before, after, none, info, debug)
+		}
+		if len(commands) != 1 || !strings.Contains(commands[0], `"log_level":"debug"`) {
+			t.Errorf("commands = %q", commands)
+		}
+	})
+}
+
+func TestPreferencesHighlightLimit(t *testing.T) {
+	var commands []string
+	runOnUIThread(func() {
+		handlers.Command = func(command string) { commands = append(commands, command) }
+	})
+	t.Cleanup(func() { runOnUIThread(func() { handlers.Command = nil }) })
+
+	t.Run("RSP-003/the size limit of highlighting is entered as whole MiB from 1 to 1024", func(t *testing.T) {
+		var accepted map[string]bool
+		runOnUIThread(func() {
+			showMainWindow()
+			ShowPreferences(`{"appearance":"dark","secret_store":"system","vault_lock_minutes":15,"display_limit_mib":10,"log_level":"info","highlight_limit_mib":2}`)
+			accepted = map[string]bool{}
+			for _, text := range []string{"0", "1025", "abc", "", "1024", "5"} {
+				accepted[text] = enterHighlightLimit(text)
+			}
+			preferencesLogLevel(-1, true)
+		})
+		want := map[string]bool{"0": false, "1025": false, "abc": false, "": false, "1024": true, "5": true}
+		if !reflect.DeepEqual(accepted, want) {
+			t.Errorf("accepted = %v", accepted)
+		}
+		if len(commands) != 1 || !strings.Contains(commands[0], `"highlight_limit_mib":5`) {
+			t.Errorf("commands = %q", commands)
+		}
+	})
+
+	t.Run("RSP-003/a body above the limit is shown without highlighting", func(t *testing.T) {
+		text := `{"a": 1}`
+		var highlighted [2]bool
+		for idx, limit := range []int64{1 << 20, 4} {
+			runOnUIThread(func() {
+				SetHighlightLimit(limit)
+				ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text)})
+			})
+			for loading := true; loading; {
+				runOnUIThread(func() { loading = responseLoading() })
+			}
+			runOnUIThread(func() { highlighted[idx] = responseHighlighted() })
+		}
+		if !highlighted[0] || highlighted[1] {
+			t.Errorf("highlighted = %v", highlighted)
+		}
+		runOnUIThread(func() { SetHighlightLimit(2 << 20) })
 	})
 }

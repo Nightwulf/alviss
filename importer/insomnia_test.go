@@ -203,16 +203,19 @@ func TestInsomnia(t *testing.T) {
 		}
 	})
 
-	t.Run("XCH-021/deeper folders become groups in their order, with their authentication", func(t *testing.T) {
+	t.Run("XCH-030/requests of deeper folders lie directly in the API in their order, with the authentication of their folder", func(t *testing.T) {
 		var top []string
 		for _, item := range orders.Items {
+			if _, ok := item.(*model.Request); !ok {
+				t.Errorf("%s is no request", item.ItemName())
+			}
 			top = append(top, item.ItemName())
 		}
-		if !reflect.DeepEqual(top, []string{"create order", "list orders", "search orders", "Archive"}) {
+		if !reflect.DeepEqual(top, []string{"create order", "list orders", "search orders", "old orders"}) {
 			t.Errorf("orders = %v", top)
 		}
-		if archive := orders.Items[3].(*model.Group).Values.Saved().Auth; archive == nil || archive.Type != model.AuthNone {
-			t.Errorf("archive auth = %+v", archive)
+		if archive := find(orders, "old orders").Values.Saved().Auth; archive == nil || archive.Type != model.AuthNone {
+			t.Errorf("auth of old orders = %+v", archive)
 		}
 		var items []string
 		for _, item := range shop.Items {

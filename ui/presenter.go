@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http/cookiejar"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"nightwulf.org/alviss/auth"
@@ -31,7 +34,10 @@ type screen interface {
 	ShowRequest(request string)
 	SetComposedURL(address string, complete bool)
 	ShowAPI(api string)
-	ShowGroup(group string)
+	ShowChain(chain string)
+	SetActionProblem(problem string)
+	SetChainRun(run string)
+	SetActionPending(text string)
 	SetEnvironments(selector string)
 	SetEditorTitle(name string, modified bool)
 	SetEnvironmentModified(id string, modified bool)
@@ -42,6 +48,7 @@ type screen interface {
 	ShowMessage(text string)
 	Confirm(question string, answered func(accepted bool))
 	SetAppearance(mode string)
+	SetHighlightLimit(limit int64)
 	ShowPreferences(settings string)
 	ShowImportPreview(preview string)
 	AskNewWorkspace(proposed string)
@@ -56,8 +63,26 @@ type bridgeScreen struct{}
 type Presenter struct {
 	screen screen
 	client *transport.Client
-	// cancel is set while a request is running.
+	// cancel is set while a request or a chain run is running.
 	cancel context.CancelFunc
+	// runs holds the last run of every chain in this session; runShown
+	// reports whether the bridge shows a run (CHN-009).
+	runs     map[model.ULID]*chainRun
+	runShown bool
+	// picked is the source chosen with use as action source, or nil
+	// (CHN-017).
+	picked *pickedSource
+	// selectedChain is the chain below which the selected request is
+	// selected, or empty (CHN-015).
+	selectedChain model.ULID
+	// log is the log file (PRIV-003).
+	log *requestLog
+	// jars holds the cookie jars per API and environment of this session
+	// (HTTP-016).
+	jars map[jarKey]*cookiejar.Jar
+	// now returns the current time, against which the expiry of the value
+	// of a chain authentication is checked (AUTH-019).
+	now func() time.Time
 	// stores provides the secret store of a workspace; store is the one of
 	// the open workspace, or nil if none is available.
 	stores SecretStores
@@ -107,6 +132,10 @@ func NewPresenter(client *transport.Client, saved state.State, settings state.Se
 	}
 	presenter.settings = settings.Normalized()
 	presenter.stores = presenter.settingsStore
+	if directory, err := state.StateDir(); err == nil {
+		presenter.log.path = filepath.Join(directory, logFileName)
+	}
+	presenter.log.setDebug(presenter.settings.LogLevel == state.LogLevelDebug)
 	return presenter
 }
 
@@ -114,7 +143,8 @@ func newPresenter(view screen, client *transport.Client, saved state.State, stor
 	if saved.ExpandedNodes == nil {
 		saved.ExpandedNodes = map[string][]string{}
 	}
-	return &Presenter{screen: view, client: client, saves: newSaver(), state: saved, stores: stores, settings: state.DefaultSettings(), tokens: auth.NewTokenCache()}
+	return &Presenter{screen: view, client: client, saves: newSaver(), state: saved, stores: stores, settings: state.DefaultSettings(), tokens: auth.NewTokenCache(),
+		runs: map[model.ULID]*chainRun{}, now: time.Now, jars: map[jarKey]*cookiejar.Jar{}, log: &requestLog{}}
 }
 
 // Handlers returns the handlers that connect the bridge to the presenter.
@@ -135,7 +165,7 @@ func (presenter *Presenter) Handlers() bridge.Handlers {
 // WindowState returns the initial state of the main window.
 func (presenter *Presenter) WindowState() bridge.WindowState {
 	return bridge.WindowState{Geometry: presenter.state.WindowGeometry, SplitterState: presenter.state.SplitterState, Appearance: presenter.settings.Appearance,
-		ShowSplash: presenter.settings.ShowSplash}
+		ShowSplash: presenter.settings.ShowSplash, HighlightLimit: int64(presenter.settings.HighlightLimitMiB) << 20}
 }
 
 // Started reopens the workspace that was open when the client was last
@@ -163,9 +193,9 @@ func (presenter *Presenter) Shutdown() state.State {
 
 // Send starts sending the selected request with the editor state, given as
 // JSON. It returns immediately and shows the response when it arrives. The
-// current, unsaved values are sent (WS-009). Requests with other methods than
-// GET, HEAD and OPTIONS require confirmation in a protected environment
-// (ENV-009).
+// current, unsaved values are sent (WS-009). Requests marked warn before
+// execute and requests with other methods than GET, HEAD and OPTIONS in a
+// protected environment require confirmation (HTTP-026, ENV-009).
 func (presenter *Presenter) Send(editorJSON string) {
 	if presenter.cancel != nil || presenter.workspace == nil {
 		return
@@ -176,19 +206,38 @@ func (presenter *Presenter) Send(editorJSON string) {
 	if request == nil || api == nil {
 		return
 	}
-	environment := presenter.activeEnvironment(api)
-	method := request.Values.Working().Method
-	if environment == api.BaseEnvironment || !environment.Values.Working().Protected || resolve.SafeMethod(method) {
+	question := presenter.confirmation(request, api)
+	if question == "" {
 		presenter.start(request, api)
 		return
 	}
 	workspace := presenter.workspace
-	presenter.screen.Confirm(i18n.Tr("The environment %1 is protected. Send the %2 request %3 anyway?", environment.Name, method, request.Name),
+	presenter.screen.Confirm(question,
 		func(accepted bool) {
 			if accepted && workspace == presenter.workspace && presenter.cancel == nil {
 				presenter.start(request, api)
 			}
 		})
+}
+
+// confirmation returns the question to confirm before sending request, or ""
+// if it can be sent without: a request marked warn before execute (HTTP-026)
+// and a request with another method than GET, HEAD and OPTIONS in a protected
+// environment (ENV-009) require confirmation, both in one question.
+func (presenter *Presenter) confirmation(request *model.Request, api *model.API) string {
+	values := request.Values.Working()
+	var reasons []string
+	if values.WarnBeforeExecute {
+		reasons = append(reasons, i18n.Tr("The request %1 is marked warn before execute.", request.Name))
+	}
+	environment := presenter.activeEnvironment(api)
+	if environment != api.BaseEnvironment && environment.Values.Working().Protected && !resolve.SafeMethod(values.Method) {
+		reasons = append(reasons, i18n.Tr("The environment %1 is protected.", environment.Name))
+	}
+	if len(reasons) == 0 {
+		return ""
+	}
+	return strings.Join(append(reasons, i18n.Tr("Send the %1 request %2 anyway?", values.Method, request.Name)), " ")
 }
 
 // Cancel aborts the running request, if any.
@@ -201,34 +250,87 @@ func (presenter *Presenter) Cancel() {
 // start reads the secret values the request needs in a goroutine, because
 // the secret store may block, and then sends the request.
 func (presenter *Presenter) start(request *model.Request, api *model.API) {
-	addresses := presenter.secretAddresses(request, api)
 	ctx, cancel := context.WithCancel(context.Background())
 	presenter.cancel = cancel
 	presenter.screen.SetSending(true)
+	presenter.chainToken(ctx, request, api, func(value string, err error) {
+		if err != nil {
+			view := responseView{State: stateError, Error: i18n.Tr("The request cannot be sent: %1", err)}
+			if ctx.Err() != nil || errors.Is(err, errNotConfirmed) {
+				view = responseView{State: stateCancelled}
+			}
+			presenter.finish(request.ID, view, encodeView(view))
+			return
+		}
+		presenter.startJob(sendJob{request: request, api: api, ctx: ctx, adjust: tokenAdjust(value, nil)})
+	})
+}
+
+// sendJob is one sending of a request, on its own or as a step of a chain
+// run.
+type sendJob struct {
+	request *model.Request
+	api     *model.API
+	ctx     context.Context
+	// adjust changes the prepared request before it is sent, such as by the
+	// actions of a chain (CHN-005); nil changes nothing.
+	adjust func(prepared *resolve.Outgoing) error
+	// chain names the chain the request is sent in, for the log.
+	chain string
+	// done receives the result on the UI thread; nil finishes a send
+	// operation of the request on its own. response is nil if the request
+	// failed.
+	done func(view responseView, encoded string, response *transport.Response)
+}
+
+// startJob reads the secret values job needs in a goroutine and then sends
+// it.
+func (presenter *Presenter) startJob(job sendJob) {
+	addresses := presenter.secretAddresses(job.request, job.api)
 	store := presenter.store
 	workspace := presenter.workspace
 	go func() {
-		fetched := fetchSecrets(ctx, store, workspace.ID, addresses)
-		presenter.screen.Dispatch(func() { presenter.send(ctx, workspace, request, api, fetched) })
+		fetched := fetchSecrets(job.ctx, store, workspace.ID, addresses)
+		presenter.screen.Dispatch(func() { presenter.send(workspace, job, fetched) })
 	}()
+}
+
+// complete passes the result of job to its done function, or finishes the
+// send operation of a request on its own.
+func (presenter *Presenter) complete(job sendJob, view responseView, encoded string, response *transport.Response) {
+	if job.done != nil {
+		job.done(view, encoded, response)
+		return
+	}
+	presenter.finish(job.request.ID, view, encoded)
 }
 
 // send evaluates the request with the secret values read and sends it in a
 // goroutine. Secret values are masked in the effective request (SEC-012).
-func (presenter *Presenter) send(ctx context.Context, workspace *model.Workspace, request *model.Request, api *model.API, fetched *fetchedSecrets) {
+func (presenter *Presenter) send(workspace *model.Workspace, job sendJob, fetched *fetchedSecrets) {
+	ctx, request, api := job.ctx, job.request, job.api
 	if ctx.Err() != nil || workspace != presenter.workspace {
 		view := responseView{State: stateCancelled}
-		presenter.finish(request.ID, view, encodeView(view))
+		presenter.complete(job, view, encodeView(view), nil)
 		return
 	}
 	refs := resolve.NewReferences(presenter.workspace, api, presenter.activeEnvironment(api), fetched.source)
 	prepared, err := resolve.Prepare(presenter.workspace, request, refs, presenter.path)
+	if err == nil && job.adjust != nil {
+		if err = job.adjust(&prepared); err != nil {
+			err = errors.New(i18n.Tr("An action cannot be applied: %1", err))
+		}
+	}
 	if err != nil {
 		view := responseView{State: stateError, Error: i18n.Tr("The request cannot be sent: %1", err)}
-		presenter.finish(request.ID, view, encodeView(view))
+		presenter.complete(job, view, encodeView(view), nil)
 		return
 	}
+	if jar := presenter.cookieJar(api, refs.Environment); jar != nil {
+		prepared.Request.Options.Jar = jar
+	}
 	limit := presenter.settings.DisplayLimitMiB << 20
+	debug := presenter.log.debug()
 	masked := append(fetched.used, prepared.Sensitive...)
 	key := auth.TokenKey{API: api.ID, Environment: refs.Environment.ID}
 	go func() {
@@ -250,10 +352,26 @@ func (presenter *Presenter) send(ctx context.Context, workspace *model.Workspace
 			received := time.Now()
 			view.ReceivedAt = received.Format(time.RFC3339)
 			retained = newRetainedResponse(view, response, received)
+		} else {
+			response = nil
 		}
 		encoded := encodeView(view)
+		entry := logEntry{api: api.Name, request: request.Name, environment: environmentName(api, refs.Environment), chain: job.chain,
+			method: prepared.Request.Method, state: view.State, status: view.Status}
+		if view.Metrics != nil {
+			entry.durationUS = view.Metrics.TotalMicros
+		}
+		if debug {
+			// Content is logged only with debug logging, masked (PRIV-003).
+			entry.effective = view.EffectiveRequest
+			for _, header := range view.Headers {
+				entry.headers = append(entry.headers, viewHeader{Name: header.Name, Value: maskSecrets(header.Value, masked, prepared.Replacements)})
+			}
+			entry.body = maskSecrets(view.Body, masked, prepared.Replacements)
+		}
 		presenter.screen.Dispatch(func() {
-			presenter.finish(request.ID, view, encoded)
+			presenter.log.write(entry)
+			presenter.complete(job, view, encoded, response)
 			if retained != nil {
 				presenter.retain(workspace.ID, request.ID, retained, response.Body)
 			}
@@ -352,7 +470,10 @@ func (bridgeScreen) SetComposedURL(address string, complete bool) {
 	bridge.SetComposedURL(address, complete)
 }
 func (bridgeScreen) ShowAPI(api string)              { bridge.ShowAPI(api) }
-func (bridgeScreen) ShowGroup(group string)          { bridge.ShowGroup(group) }
+func (bridgeScreen) ShowChain(chain string)          { bridge.ShowChain(chain) }
+func (bridgeScreen) SetActionProblem(problem string) { bridge.SetActionProblem(problem) }
+func (bridgeScreen) SetChainRun(run string)          { bridge.SetChainRun(run) }
+func (bridgeScreen) SetActionPending(text string)    { bridge.SetActionPending(text) }
 func (bridgeScreen) SetEnvironments(selector string) { bridge.SetEnvironments(selector) }
 func (bridgeScreen) SetEditorTitle(name string, modified bool) {
 	bridge.SetEditorTitle(name, modified)
@@ -372,6 +493,7 @@ func (bridgeScreen) ShowSecretValue(environment, secret, value string) {
 }
 func (bridgeScreen) ShowMessage(text string)          { bridge.ShowMessage(text) }
 func (bridgeScreen) SetAppearance(mode string)        { bridge.SetAppearance(mode) }
+func (bridgeScreen) SetHighlightLimit(limit int64)    { bridge.SetHighlightLimit(limit) }
 func (bridgeScreen) ShowPreferences(settings string)  { bridge.ShowPreferences(settings) }
 func (bridgeScreen) ShowImportPreview(preview string) { bridge.ShowImportPreview(preview) }
 func (bridgeScreen) AskNewWorkspace(proposed string)  { bridge.AskNewWorkspace(proposed) }

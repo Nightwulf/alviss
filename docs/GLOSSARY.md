@@ -6,19 +6,19 @@ Terms used in `SPECS.md` and the documents under `docs/`.
 
 - **Workspace** – The top-level unit of work, stored in exactly one workspace file. Contains APIs.
 - **Workspace file** – The JSON file holding a workspace, as defined in SPECS Appendix A.
-- **Workspace tree** – The navigation view showing the APIs, chains and requests of a workspace.
+- **Workspace tree** – The navigation view showing the APIs, their requests and chains, and below each chain the requests it refers to.
 - **State file** – A per-user file outside the workspace that holds UI state such as active environments, expanded nodes of the workspace tree and window geometry.
 - **API** – A collection of chains and requests that represents one remote service and shares variable and secret declarations, environments, authentication, headers and settings.
 - **Group** – No longer used; the container of schema version 1 of the workspace file, dissolved by the migration to version 2. Appears only in withdrawn requirements and in SPECS Appendix A.10.
-- **Chain** – A named sequence of requests within an API, sent in order by *run chain*, with actions that carry values from the response of one request into the next. A chain can define authentication and headers that its requests inherit.
-- **Action** – A rule of a chain that takes one value from the response of a request and puts it into the following request, optionally through a value template.
+- **Chain** – A named sequence of references to requests of an API, sent in order by *run chain*, with actions that carry values from the response of a request into a later one. A chain contains no requests and defines no authentication or headers; a request in a chain is shown read-only and changed only in its API.
+- **Action** – A rule of a chain that takes one value from the response of a request and puts it into a later request of the chain, optionally through a value template. For the header `Authorization`, an action replaces only the credentials after the authentication scheme.
 - **Step mode** – No longer used. Appears only in withdrawn requirements.
 - **Warn before execute** – A marking of a request that requires confirmation before every sending of it.
 - **Request** – The definition of a single HTTP request.
 - **Element** – Any API, chain, request, action, environment, variable, secret or extraction.
 - **Identifier** – An immutable ULID that uniquely identifies an element within a workspace. Processing relies on identifiers only.
 - **Name** – A human-readable label of an element. In stored references it serves readability only.
-- **Inheritance** – The rule that a request uses the setting of the nearest level that defines it, in the order request, enclosing chain, API.
+- **Inheritance** – The rule that a request uses the setting of the nearest level that defines it, in the order request, API.
 
 ## Environments and secrets
 

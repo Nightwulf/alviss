@@ -27,6 +27,22 @@ func TestApply(t *testing.T) {
 	values := evaluator{"user": "alice", "pass": "wonder land", testSecret: "hunter2", "token": "t0ken", "X-Key": "X-Key",
 		"key": "k3y", "https://auth/token": "https://auth/token", "id": "client id", "scope": "read", "shop": "shop", "": ""}
 
+	t.Run("AUTH-015/a chain authentication is evaluated with the name of its header or query parameter", func(t *testing.T) {
+		applied, err := Apply(&model.Auth{Type: model.AuthChain, Chain: "c", Source: "$.token", Apply: model.ApplyHeader, Name: "X-Key"}, values.evaluate, testMask)
+		if err != nil || applied.Chain == nil || *applied.Chain != (ChainAuth{Chain: "c", Source: "$.token", Apply: model.ApplyHeader, Name: "X-Key"}) || applied.Headers != nil {
+			t.Errorf("Apply() = %+v, %v", applied, err)
+		}
+		applied, err = Apply(&model.Auth{Type: model.AuthChain, Chain: "c", Source: "$.token", Apply: model.ApplyBearer, Name: "unknown"}, values.evaluate, testMask)
+		if err != nil || applied.Chain.Name != "" {
+			t.Errorf("Apply() with bearer = %+v, %v", applied, err)
+		}
+		for _, name := range []string{"", "unknown"} {
+			if _, err := Apply(&model.Auth{Type: model.AuthChain, Apply: model.ApplyQuery, Name: name}, values.evaluate, testMask); err == nil {
+				t.Errorf("Apply() with name %q succeeded", name)
+			}
+		}
+	})
+
 	t.Run("AUTH-001/no authentication adds nothing", func(t *testing.T) {
 		applied, err := Apply(nil, values.evaluate, testMask)
 		if err != nil || applied.Headers != nil || applied.Query != nil || applied.OAuth != nil || len(applied.Replacements) != 0 {
@@ -133,8 +149,8 @@ func TestDescribe(t *testing.T) {
 		t.Fatal(err)
 	}
 	api, _ := workspace.AddAPI("Shop")
-	group, _ := workspace.AddGroup(api.ID, "Orders")
-	request, _ := workspace.AddRequest(group.ID, "list")
+	request, _ := workspace.AddRequest(api.ID, "list")
+	login, _ := workspace.AddChain(api.ID, "Login")
 
 	t.Run("AUTH-014/the applied authentication and its origin are described", func(t *testing.T) {
 		cases := []struct {
@@ -145,8 +161,9 @@ func TestDescribe(t *testing.T) {
 			{nil, "", "Applied: No authentication"},
 			{&model.Auth{Type: model.AuthBasic}, request.ID, "Applied: Basic authentication, defined here"},
 			{&model.Auth{Type: model.AuthBearer}, api.ID, "Applied: Bearer token, inherited from the API Shop"},
-			{&model.Auth{Type: model.AuthAPIKey}, group.ID, "Applied: API key, inherited from the group Orders"},
+			{&model.Auth{Type: model.AuthAPIKey}, api.ID, "Applied: API key, inherited from the API Shop"},
 			{&model.Auth{Type: model.AuthOAuth2ClientCredentials}, "", "Applied: OAuth 2.0 Client Credentials"},
+			{&model.Auth{Type: model.AuthChain, Chain: login.ID}, request.ID, "Applied: Value from the chain Login, defined here"},
 		}
 		for _, entry := range cases {
 			if got := Describe(workspace, entry.authentication, entry.from, request.ID); got != entry.want {
