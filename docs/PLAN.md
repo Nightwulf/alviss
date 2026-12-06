@@ -231,7 +231,7 @@ Order of work: T-12, T-13, T-14, T-16, T-17, T-52, T-18.
 
 - **Milestone:** M2.5 – Usable baseline
 - **Labels:** `area/ws`, `type/feature`
-- **Requirements:** WS-001, WS-002, WS-003, WS-018, WS-021
+- **Requirements:** WS-001, WS-002, WS-003, WS-018, WS-021, WS-022, WS-023 (WS-022 and WS-023 added during implementation)
 - **Depends on:** T-12
 - **Description:** Read and write the workspace file according to SPECS Appendix A, including the serialization rules of A.2. Report the location and cause of the first error for invalid files.
 - **Acceptance criteria:**
@@ -332,7 +332,7 @@ Order of work: T-12, T-13, T-14, T-16, T-17, T-52, T-18.
 
 - **Milestone:** M4 – Environments & templates
 - **Labels:** `area/env`, `type/feature`
-- **Requirements:** ENV-001, ENV-002, ENV-003, ENV-004, ENV-005, ENV-006, ENV-007, ENV-008, ENV-009, ORG-012, HTTP-002
+- **Requirements:** ENV-001, ENV-002, ENV-003, ENV-004, ENV-005, ENV-006, ENV-007, ENV-008, ENV-009, ENV-010, ENV-011, ORG-012, HTTP-002 (ENV-010 and ENV-011 added during implementation)
 - **Depends on:** T-16, T-18
 - **Description:** Implement variable declarations per API, the base environment, named environments with values and base URL, switching and display of the active environment, its persistence in the state file, and protected environments. Compose request URLs from base URL and path.
 - **Acceptance criteria:**

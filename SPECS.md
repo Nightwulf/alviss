@@ -506,7 +506,7 @@ To satisfy WS-003, the client serializes as follows:
 | `auth` | Auth | Optional, *inherit*. |
 | `body` | Body | Optional, default type `none`. |
 | `timeout_ms` | integer | Optional. Overrides the API default. |
-| `auto_execute` | boolean | Optional, default `false` (EXT-013). |
+| `auto_execute` | boolean | Optional, default `false`. Reserved for the deferred automatic chaining (withdrawn EXT-013, see `TODO.md`); currently without effect. |
 | `warn_before_execute` | boolean | Optional, default `false` (HTTP-026). |
 | `extractions` | array of Extraction | Optional. |
 
@@ -549,7 +549,7 @@ To satisfy WS-003, the client serializes as follows:
 | `expression` | string | For `body`: JSONPath (Appendix D). For `header`: the header name. Omitted for `status`. |
 | `sensitive` | boolean | Optional, default `false`. |
 | `lifetime` | Lifetime | Optional. Absent means no expiry. |
-| `retry_on_401` | boolean | Optional, default `false` (EXT-019). |
+| `retry_on_401` | boolean | Optional, default `false`. Reserved for the deferred automatic chaining (withdrawn EXT-019, see `TODO.md`); currently without effect. |
 
 **Lifetime**: exactly one of the following keys.
 
