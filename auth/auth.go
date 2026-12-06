@@ -1,12 +1,13 @@
 // Package auth applies the authentication types to requests: none, Basic,
-// Bearer token, API key and OAuth 2.0 Client Credentials with its token
-// cache.
+// Bearer token, API key, OAuth 2.0 Client Credentials with its token cache,
+// and the value of a chain with its expiry.
 package auth
 
 import (
 	"encoding/base64"
 	"errors"
 	"net/url"
+	"strings"
 
 	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/model"
@@ -27,6 +28,9 @@ type Applied struct {
 	Query []transport.Header
 	// OAuth is set if the request needs an OAuth 2.0 access token.
 	OAuth *ClientCredentials
+	// Chain is set if the request takes its authentication from a chain
+	// (AUTH-015).
+	Chain *ChainAuth
 	// Sensitive holds values to mask in the effective request, such as API
 	// keys (SEC-012).
 	Sensitive []string
@@ -34,6 +38,16 @@ type Applied struct {
 	// effective request: Basic credentials made of secrets are shown decoded,
 	// with the secret parts masked (SEC-012).
 	Replacements map[string]string
+}
+
+// ChainAuth is an evaluated chain authentication: the chain, the JSONPath of
+// the value in the response of its last request, and how the value is
+// applied, with the name of the header or query parameter (AUTH-015).
+type ChainAuth struct {
+	Chain  model.ULID
+	Source string
+	Apply  string
+	Name   string
 }
 
 // ClientCredentials is an evaluated OAuth 2.0 Client Credentials
@@ -133,6 +147,19 @@ func Apply(authentication *model.Auth, evaluate Evaluate, mask string) (Applied,
 			applied.mask(encoded, authentication.ClientID, credentials.clientID, authentication.ClientSecret, credentials.clientSecret, mask)
 		}
 		applied.OAuth = credentials
+	case model.AuthChain:
+		chain := &ChainAuth{Chain: authentication.Chain, Source: authentication.Source, Apply: authentication.Apply}
+		if chain.Apply != model.ApplyBearer {
+			name, err := evaluate(authentication.Name, "name")
+			if err != nil {
+				return Applied{}, err
+			}
+			if strings.TrimSpace(name) == "" {
+				return Applied{}, errors.New(i18n.Tr("The chain authentication has no name of the header or query parameter."))
+			}
+			chain.Name = name
+		}
+		applied.Chain = chain
 	}
 	return applied, nil
 }
@@ -169,6 +196,8 @@ func Describe(workspace *model.Workspace, authentication *model.Auth, from, self
 			kind = i18n.Tr("API key")
 		case model.AuthOAuth2ClientCredentials:
 			kind = i18n.Tr("OAuth 2.0 Client Credentials")
+		case model.AuthChain:
+			kind = i18n.Tr("Value from the chain %1", workspace.ElementName(authentication.Chain))
 		}
 	}
 	// Requests inherit from their API only (AUTH-026).

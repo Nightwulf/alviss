@@ -18,6 +18,7 @@ var (
 		model.AuthAPIKey: {"type", "name", "value", "in"},
 		model.AuthOAuth2ClientCredentials: {"type", "token_url", "client_id", "client_secret", "scope",
 			"extra_params", "client_auth", "expiry_margin_s", "retry_on_401"},
+		model.AuthChain: {"type", "chain", "source", "apply", "name"},
 	}
 )
 
@@ -627,7 +628,7 @@ func (decode *decoder) auth(at *node, path string) *model.Auth {
 		decode.fail(at, path, "expected an object")
 	}
 	typeObject := fields{decode: decode, node: at, path: path}
-	authType := typeObject.oneOf("type", []string{model.AuthNone, model.AuthBasic, model.AuthBearer, model.AuthAPIKey, model.AuthOAuth2ClientCredentials})
+	authType := typeObject.oneOf("type", []string{model.AuthNone, model.AuthBasic, model.AuthBearer, model.AuthAPIKey, model.AuthOAuth2ClientCredentials, model.AuthChain})
 	object := decode.object(at, path, authKeys[authType]...)
 	auth := &model.Auth{Type: authType}
 	switch authType {
@@ -647,6 +648,16 @@ func (decode *decoder) auth(at *node, path string) *model.Auth {
 		auth.ClientAuth = object.oneOf("client_auth", []string{"basic", "post"})
 		auth.ExpiryMarginS = object.optionalInteger("expiry_margin_s", model.DefaultExpiryMarginS)
 		auth.RetryOn401 = object.optionalBool("retry_on_401", false)
+	case model.AuthChain:
+		auth.Chain = object.ulid("chain")
+		auth.Source = model.DefaultChainSource
+		if object.has("source") {
+			auth.Source = object.string("source")
+		}
+		auth.Apply = object.oneOf("apply", []string{model.ApplyBearer, model.ApplyHeader, model.ApplyQuery})
+		if auth.Apply != model.ApplyBearer {
+			auth.Name = object.template("name")
+		}
 	}
 	return auth
 }

@@ -11,10 +11,13 @@ const (
 	BodyMultipart      = "multipart"
 	BodyBinary         = "binary"
 
-	AuthNone                    = "none"
-	AuthBasic                   = "basic"
-	AuthBearer                  = "bearer"
-	AuthAPIKey                  = "api_key"
+	AuthNone   = "none"
+	AuthBasic  = "basic"
+	AuthBearer = "bearer"
+	AuthAPIKey = "api_key"
+	// AuthChain takes the authentication value from the response of the
+	// last request of a chain (AUTH-015).
+	AuthChain                   = "chain"
 	AuthOAuth2ClientCredentials = "oauth2_client_credentials"
 
 	PartText = "text"
@@ -39,6 +42,14 @@ const (
 	DefaultTimeoutMS     = 30000
 	DefaultMaxRedirects  = 10
 	DefaultExpiryMarginS = 30
+
+	// DefaultChainSource is the JSONPath of the value of a chain
+	// authentication unless another is given (AUTH-015).
+	DefaultChainSource = "$.access_token"
+	// How the value of a chain authentication is applied (AUTH-015).
+	ApplyBearer = "bearer"
+	ApplyHeader = "header"
+	ApplyQuery  = "query"
 )
 
 // Workspace is the top-level unit of work, stored in one workspace file.
@@ -271,6 +282,13 @@ type Auth struct {
 	ClientAuth    string   `json:"client_auth,omitempty"`
 	ExpiryMarginS int      `json:"expiry_margin_s,omitempty"`
 	RetryOn401    bool     `json:"retry_on_401,omitempty"`
+	// Chain, Source and Apply configure the type chain: the chain of the
+	// same API, the JSONPath into the response of its last request and how
+	// the value is applied; Name names the header or query parameter
+	// (AUTH-015).
+	Chain  ULID   `json:"chain,omitempty"`
+	Source string `json:"source,omitempty"`
+	Apply  string `json:"apply,omitempty"`
 }
 
 // Extraction derives a named value from a response.

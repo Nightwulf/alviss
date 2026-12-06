@@ -24,8 +24,8 @@ func TestImportPreview(t *testing.T) {
 			APIs: []importedAPI{{
 				Name: "Shop",
 				Items: []importedItem{
-					{Kind: model.KindRequest, Name: "list", Method: "GET", Items: []importedItem{}},
-					{Kind: model.KindRequest, Name: "health", Method: "GET", Items: []importedItem{}},
+					{Kind: model.KindRequest, Name: "list", Method: "GET"},
+					{Kind: model.KindRequest, Name: "health", Method: "GET"},
 				},
 				Environments: []string{"Base environment", "staging"},
 				Variables:    []string{"host"},

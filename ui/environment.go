@@ -19,6 +19,9 @@ type environmentSelector struct {
 	API          string          `json:"api,omitempty"`
 	Environments []selectorEntry `json:"environments,omitempty"`
 	Active       string          `json:"active,omitempty"`
+	// Insecure indicates that TLS verification is disabled in the active
+	// environment (HTTP-013).
+	Insecure bool `json:"insecure,omitempty"`
 }
 
 type selectorEntry struct {
@@ -37,6 +40,7 @@ type apiEditorView struct {
 	Environments []environmentView `json:"environments"`
 	Headers      []editorRow       `json:"headers"`
 	Auth         authState         `json:"auth"`
+	Settings     settingsState     `json:"settings"`
 	// SecretsAvailable reports whether a secret store is available, so that
 	// secret values can be entered (SEC-006).
 	SecretsAvailable bool `json:"secrets_available,omitempty"`
@@ -59,6 +63,7 @@ type environmentView struct {
 	BaseURLProblem string      `json:"base_url_problem,omitempty"`
 	Values         []valueRow  `json:"values"`
 	Headers        []editorRow `json:"headers"`
+	TLS            tlsState    `json:"tls"`
 }
 
 // valueRow is the value of one declared variable in an environment. Set is
@@ -76,12 +81,16 @@ type environmentState struct {
 	BaseURL   string      `json:"base_url"`
 	Values    []valueRow  `json:"values"`
 	Headers   []editorRow `json:"headers"`
+	// TLS is nil if the editor sent no TLS settings.
+	TLS *tlsState `json:"tls"`
 }
 
 // apiState holds the values of an API as edited in the API editor.
 type apiState struct {
 	Headers []editorRow `json:"headers"`
 	Auth    *authState  `json:"auth"`
+	// Settings is nil if the editor sent no settings.
+	Settings *settingsState `json:"settings"`
 }
 
 // activeEnvironment returns the active environment of api: the one recorded
@@ -127,7 +136,9 @@ func (presenter *Presenter) applySettings(encoded json.RawMessage) {
 	settings = settings.Normalized()
 	previous := presenter.settings
 	presenter.settings = settings
+	presenter.log.setDebug(settings.LogLevel == state.LogLevelDebug)
 	presenter.screen.SetAppearance(settings.Appearance)
+	presenter.screen.SetHighlightLimit(int64(settings.HighlightLimitMiB) << 20)
 	if vault, ok := presenter.store.(*secret.Vault); ok {
 		vault.SetLockAfter(time.Duration(settings.VaultLockMinutes) * time.Minute)
 	}
@@ -161,6 +172,7 @@ func (presenter *Presenter) showEnvironments() {
 		if api := presenter.selectedAPI(); api != nil {
 			selector.API = string(api.ID)
 			selector.Active = string(presenter.activeEnvironment(api).ID)
+			selector.Insecure = presenter.insecure(api)
 			for _, environment := range api.AllEnvironments() {
 				selector.Environments = append(selector.Environments, selectorEntry{ID: string(environment.ID), Label: selectorLabel(api, environment)})
 			}
@@ -243,8 +255,13 @@ func (presenter *Presenter) editEnvironment(id model.ULID, encoded json.RawMessa
 	}
 	refs := resolve.NewReferences(presenter.workspace, api, presenter.activeEnvironment(api), assumedSecrets)
 	values := environment.Values.Working()
+	wasInsecure := presenter.insecure(api)
 	applyEnvironment(&values, state, api, environment == api.BaseEnvironment, refs)
 	presenter.setEnvironmentValues(environment, values)
+	// The indicator of disabled TLS verification follows at once (HTTP-013).
+	if presenter.insecure(api) != wasInsecure {
+		presenter.showEnvironments()
+	}
 }
 
 // leaveBaseURL completes the base URL of the environment id when the user
@@ -298,6 +315,9 @@ func (presenter *Presenter) editAPI(id model.ULID, encoded json.RawMessage) {
 	if state.Auth != nil {
 		values.Auth = applyAuthState(*state.Auth, values.Auth, true, refs)
 	}
+	if state.Settings != nil {
+		values.Settings = applySettingsState(*state.Settings)
+	}
 	api.Values.SetWorking(values)
 	if api.Values.Modified() != wasModified {
 		presenter.showTitle()
@@ -322,12 +342,14 @@ func apiView(api *model.API, refs *resolve.References) apiEditorView {
 		Variables: []declarationView{},
 		Secrets:   []declarationView{},
 		Headers:   toRows(api.Values.Working().Headers, refs),
+		Settings:  toSettingsState(api.Values.Working().Settings),
 		Auth:      authView(api.Values.Working().Auth, false, refs),
 	}
+	view.Auth.Chains = chainChoices(api)
 	if applied := api.Values.Working().Auth; applied != nil && applied.Type != model.AuthNone {
-		view.Auth.Applied = auth.Describe(nil, applied, "", api.ID)
+		view.Auth.Applied = auth.Describe(refs.Workspace, applied, "", api.ID)
 	} else {
-		view.Auth.Applied = auth.Describe(nil, nil, "", api.ID)
+		view.Auth.Applied = auth.Describe(refs.Workspace, nil, "", api.ID)
 	}
 	for _, declaration := range api.Variables {
 		view.Variables = append(view.Variables, declarationView{ID: string(declaration.ID), Name: declaration.Name})
@@ -347,6 +369,7 @@ func apiView(api *model.API, refs *resolve.References) apiEditorView {
 			BaseURL:   refs.Display(values.BaseURL),
 			// A stored invalid base URL is marked, not changed (ENV-017).
 			BaseURLProblem: resolve.BaseURLProblem(refs.Display(values.BaseURL)),
+			TLS:            toTLSState(values.TLS),
 			Values:         []valueRow{},
 			Headers:        toRows(values.Headers, refs),
 		}
@@ -370,6 +393,9 @@ func apiView(api *model.API, refs *resolve.References) apiEditorView {
 func applyEnvironment(values *model.EnvironmentValues, state environmentState, api *model.API, base bool, refs *resolve.References) {
 	values.Protected = state.Protected && !base
 	values.BaseURL = refs.Store(state.BaseURL, values.BaseURL)
+	if state.TLS != nil {
+		values.TLS = applyTLSState(*state.TLS, api)
+	}
 	values.Headers = fromRows(state.Headers, values.Headers, refs)
 	edited := map[model.ULID]valueRow{}
 	for _, row := range state.Values {

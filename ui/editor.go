@@ -190,6 +190,7 @@ func editorView(workspace *model.Workspace, request *model.Request, refs *resolv
 		view.Body.Type = model.BodyNone
 	}
 	view.Auth = authView(values.Auth, true, refs)
+	view.Auth.Chains = chainChoices(refs.API)
 	applied, from := model.EffectiveAuth(inheritance, values.Auth, request.ID)
 	view.Auth.Applied = auth.Describe(workspace, applied, from, request.ID)
 	for _, part := range values.Body.Parts {

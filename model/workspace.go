@@ -323,12 +323,16 @@ func (workspace *Workspace) Referencing(id ULID) []ULID {
 		}
 	}
 	for _, api := range workspace.APIs {
-		references(api.ID, valueTexts(api.Values.saved, api.Values.working))
+		references(api.ID, append(valueTexts(api.Values.saved, api.Values.working), chainAuthTexts(api.Values.saved.Auth, api.Values.working.Auth)...))
 		for _, environment := range allEnvironments(api) {
 			references(environment.ID, environmentTexts(environment))
 		}
 		walkItems(api.Items, func(item Item) {
-			references(item.ItemID(), itemTexts(item))
+			texts := itemTexts(item)
+			if request, ok := item.(*Request); ok {
+				texts = append(texts, chainAuthTexts(request.Values.saved.Auth, request.Values.working.Auth)...)
+			}
+			references(item.ItemID(), texts)
 			listed := len(result) > 0 && result[len(result)-1] == item.ItemID()
 			if chain, ok := item.(*Chain); ok && !listed && !targets[chain.ID] && actionsRefer(chain, targets) {
 				result = append(result, chain.ID)
@@ -336,6 +340,19 @@ func (workspace *Workspace) Referencing(id ULID) []ULID {
 		})
 	}
 	return result
+}
+
+// chainAuthTexts returns the chains the authentications of type chain refer
+// to in the form of a stored reference, so that they are found like
+// references in templates (ORG-011, AUTH-015).
+func chainAuthTexts(auths ...*Auth) []string {
+	var texts []string
+	for _, auth := range auths {
+		if auth != nil && auth.Type == AuthChain {
+			texts = append(texts, "chain@"+string(auth.Chain))
+		}
+	}
+	return texts
 }
 
 // actionsRefer reports whether chain refers to one of targets, as request

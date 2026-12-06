@@ -81,6 +81,17 @@ type viewMetrics struct {
 	ResponseHeaderBytes          int64 `json:"response_header_bytes"`
 	ResponseBodyTransferredBytes int64 `json:"response_body_transferred_bytes"`
 	ResponseBodyDecodedBytes     int64 `json:"response_body_decoded_bytes"`
+	// Hops are the redirects followed before the response, each with its
+	// metrics (MET-006).
+	Hops []viewHop `json:"hops,omitempty"`
+}
+
+// viewHop is a redirect followed before the response.
+type viewHop struct {
+	URL     string       `json:"url"`
+	Status  int          `json:"status"`
+	Reason  string       `json:"reason"`
+	Metrics *viewMetrics `json:"metrics"`
 }
 
 // textDecoder converts data from the named character set to UTF-8 and
@@ -104,7 +115,7 @@ func buildView(response *transport.Response, err error, decode textDecoder, limi
 		Status:           response.StatusCode,
 		Reason:           response.Reason,
 		Headers:          sortedHeaders(response),
-		Metrics:          convertMetrics(response.Metrics),
+		Metrics:          convertResponseMetrics(response),
 		EffectiveRequest: strings.ToValidUTF8(string(response.Metrics.EffectiveRequest), "�"),
 	}
 	if !response.Decoded {
@@ -193,6 +204,16 @@ func sortedHeaders(response *transport.Response) []viewHeader {
 		}
 	}
 	return headers
+}
+
+// convertResponseMetrics returns the metrics of response with those of the
+// redirects followed before it (MET-006).
+func convertResponseMetrics(response *transport.Response) *viewMetrics {
+	metrics := convertMetrics(response.Metrics)
+	for _, hop := range response.Hops {
+		metrics.Hops = append(metrics.Hops, viewHop{URL: hop.URL, Status: hop.StatusCode, Reason: hop.Reason, Metrics: convertMetrics(hop.Metrics)})
+	}
+	return metrics
 }
 
 func convertMetrics(metrics transport.Metrics) *viewMetrics {

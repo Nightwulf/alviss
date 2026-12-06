@@ -7,13 +7,17 @@ import (
 	"compress/gzip"
 	"compress/zlib"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,9 +44,39 @@ type Request struct {
 	URL     string
 	Headers []Header
 	Body    []byte
-	// Timeout limits the whole request including reading the body. Zero
-	// means DefaultTimeout.
+	// Timeout limits each hop including reading the body. Zero means
+	// DefaultTimeout.
 	Timeout time.Duration
+	Options Options
+}
+
+// Options configure how a request is executed (HTTP-011 to HTTP-017).
+type Options struct {
+	// RootCAs holds additional CA certificates in PEM format trusted besides
+	// the system trust store (HTTP-012). Insecure skips the verification of
+	// server certificates (HTTP-013). Certificate is presented as client
+	// certificate (HTTP-014).
+	RootCAs     [][]byte
+	Insecure    bool
+	Certificate *tls.Certificate
+	// Proxy is the URL of the proxy; empty uses the environment variables
+	// HTTP_PROXY, HTTPS_PROXY and NO_PROXY (HTTP-015).
+	Proxy string
+	// FollowRedirects follows up to MaxRedirects redirects (HTTP-011).
+	FollowRedirects bool
+	MaxRedirects    int
+	// Jar stores and sends cookies; nil neither stores nor sends any
+	// (HTTP-016, HTTP-017).
+	Jar http.CookieJar
+}
+
+// Hop is a response of a redirect chain that was followed (HTTP-011,
+// MET-006).
+type Hop struct {
+	URL        string
+	StatusCode int
+	Reason     string
+	Metrics    Metrics
 }
 
 // Response is the result of an executed request.
@@ -57,6 +91,8 @@ type Response struct {
 	// decoded. If not, Body holds the body as transferred.
 	Decoded bool
 	Metrics Metrics
+	// Hops are the redirects followed before this response, in order.
+	Hops []Hop
 }
 
 // Metrics describes the execution of a request.
@@ -89,8 +125,15 @@ type Metrics struct {
 
 // Client executes requests over HTTP/1.1. It is safe for concurrent use.
 type Client struct {
-	httpClient *http.Client
-	userAgent  string
+	userAgent string
+	// roots replaces the system trust store; nil uses it.
+	roots *x509.CertPool
+	// getenv reads the environment variables of the proxy.
+	getenv func(string) string
+	mutex  sync.Mutex
+	// clients holds an HTTP client per combination of TLS options and
+	// proxy, so that connections are reused only where they fit.
+	clients map[string]*http.Client
 }
 
 type recorder struct {
@@ -127,11 +170,50 @@ func NewClient(version string) *Client {
 // newClient returns a client that verifies server certificates against roots,
 // or against the system trust store if roots is nil.
 func newClient(version string, roots *x509.CertPool) *Client {
+	return &Client{userAgent: "Alviss/" + version, roots: roots, getenv: os.Getenv, clients: map[string]*http.Client{}}
+}
+
+// httpClient returns the HTTP client for the TLS options and the proxy of
+// options.
+func (client *Client) httpClient(options Options) (*http.Client, error) {
+	key := sha256.New()
+	for _, pem := range options.RootCAs {
+		key.Write(pem)
+		key.Write([]byte{0})
+	}
+	fmt.Fprintf(key, "|%v|%s|", options.Insecure, options.Proxy)
+	if options.Certificate != nil {
+		for _, certificate := range options.Certificate.Certificate {
+			key.Write(certificate)
+		}
+	}
+	name := string(key.Sum(nil))
+	client.mutex.Lock()
+	defer client.mutex.Unlock()
+	if cached := client.clients[name]; cached != nil {
+		return cached, nil
+	}
+	config, err := client.tlsConfig(options)
+	if err != nil {
+		return nil, err
+	}
+	proxy := environmentProxy(client.getenv)
+	if options.Proxy != "" {
+		address := options.Proxy
+		if !strings.Contains(address, "://") {
+			address = "http://" + address
+		}
+		parsed, err := url.Parse(address)
+		if err != nil || parsed.Host == "" {
+			return nil, fmt.Errorf("invalid proxy URL %q", options.Proxy)
+		}
+		proxy = http.ProxyURL(parsed)
+	}
 	dialer := &net.Dialer{Timeout: DefaultTimeout, KeepAlive: 30 * time.Second}
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	httpTransport := &http.Transport{
-		Proxy: nil,
+		Proxy: proxy,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			conn, err := dialer.DialContext(ctx, network, address)
 			if err != nil {
@@ -140,26 +222,124 @@ func newClient(version string, roots *x509.CertPool) *Client {
 			return &recordingConn{Conn: conn}, nil
 		},
 		DialTLSContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			return dialTLS(ctx, dialer, roots, network, address)
+			return dialTLS(ctx, dialer, config, network, address)
 		},
+		// Through a proxy, the transport performs the handshake itself.
+		TLSClientConfig:    config,
 		Protocols:          protocols,
 		DisableCompression: true,
 		IdleConnTimeout:    90 * time.Second,
 	}
-	return &Client{
-		httpClient: &http.Client{
-			Transport: httpTransport,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
+	created := &http.Client{
+		Transport: httpTransport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
 		},
-		userAgent: "Alviss/" + version,
+	}
+	client.clients[name] = created
+	return created, nil
+}
+
+// tlsConfig returns the TLS configuration for options: the trust store with
+// the additional CA certificates, optionally without verification, and the
+// client certificate (HTTP-012 to HTTP-014).
+func (client *Client) tlsConfig(options Options) (*tls.Config, error) {
+	roots := client.roots
+	if len(options.RootCAs) > 0 {
+		if roots != nil {
+			roots = roots.Clone()
+		} else if system, err := x509.SystemCertPool(); err == nil {
+			roots = system
+		} else {
+			// not testable: the system trust store is readable wherever the
+			// tests run.
+			roots = x509.NewCertPool()
+		}
+		for _, pem := range options.RootCAs {
+			if !roots.AppendCertsFromPEM(pem) {
+				return nil, errors.New("a CA file holds no certificate in PEM format")
+			}
+		}
+	}
+	config := &tls.Config{
+		RootCAs:            roots,
+		NextProtos:         []string{"http/1.1"},
+		MinVersion:         tls.VersionTLS12,
+		InsecureSkipVerify: options.Insecure,
+	}
+	if options.Certificate != nil {
+		config.Certificates = []tls.Certificate{*options.Certificate}
+	}
+	return config, nil
+}
+
+// Do executes request and reads the whole response body. Where following
+// redirects is enabled, it follows up to the configured maximum and records
+// every hop with its metrics (HTTP-011, MET-006). Cancelling ctx aborts the
+// request.
+func (client *Client) Do(ctx context.Context, request Request) (*Response, error) {
+	var hops []Hop
+	current := request
+	for {
+		response, err := client.do(ctx, current)
+		if err != nil {
+			return nil, err
+		}
+		location := response.Headers.Get("Location")
+		next, follow := redirect(current, response.StatusCode, location)
+		if !request.Options.FollowRedirects || !follow || len(hops) >= request.Options.MaxRedirects {
+			response.Hops = hops
+			return response, nil
+		}
+		hops = append(hops, Hop{URL: current.URL, StatusCode: response.StatusCode, Reason: response.Reason, Metrics: response.Metrics})
+		current = next
 	}
 }
 
-// Do executes request and reads the whole response body. Cancelling ctx
-// aborts the request.
-func (client *Client) Do(ctx context.Context, request Request) (*Response, error) {
+// redirect returns the request that follows a response with status and
+// location to request, and whether the response is a redirect to follow.
+// See RFC 9110, section 15.4: 303, and 301 and 302 after POST, continue with
+// GET without body; 307 and 308 repeat the request. Credentials and cookies
+// set by the user are not sent to another host.
+func redirect(request Request, status int, location string) (Request, bool) {
+	switch status {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+	default:
+		return Request{}, false
+	}
+	base, err := url.Parse(request.URL)
+	if err != nil || location == "" {
+		return Request{}, false
+	}
+	target, err := base.Parse(location)
+	if err != nil {
+		return Request{}, false
+	}
+	next := request
+	next.URL = target.String()
+	dropBody := status == http.StatusSeeOther && request.Method != http.MethodHead ||
+		(status == http.StatusMovedPermanently || status == http.StatusFound) && request.Method == http.MethodPost
+	if dropBody {
+		next.Method, next.Body = http.MethodGet, nil
+	}
+	sameHost := strings.EqualFold(target.Host, base.Host)
+	next.Headers = nil
+	for _, header := range request.Headers {
+		name := strings.ToLower(header.Name)
+		switch {
+		case name == "host":
+		case dropBody && (name == "content-type" || name == "content-length"):
+		case !sameHost && (name == "authorization" || name == "proxy-authorization" || name == "cookie"):
+		default:
+			next.Headers = append(next.Headers, header)
+		}
+	}
+	return next, true
+}
+
+// do executes request without following redirects and reads the whole
+// response body.
+func (client *Client) do(ctx context.Context, request Request) (*Response, error) {
 	timeout := request.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -192,10 +372,23 @@ func (client *Client) Do(ctx context.Context, request Request) (*Response, error
 		httpRequest.Header.Set("Accept-Encoding", acceptEncoding)
 	}
 
-	events.begin()
-	httpResponse, err := client.httpClient.Do(httpRequest)
+	if jar := request.Options.Jar; jar != nil {
+		for _, cookie := range jar.Cookies(httpRequest.URL) {
+			httpRequest.AddCookie(cookie)
+		}
+	}
+	httpClient, err := client.httpClient(request.Options)
 	if err != nil {
 		return nil, err
+	}
+
+	events.begin()
+	httpResponse, err := httpClient.Do(httpRequest)
+	if err != nil {
+		return nil, err
+	}
+	if jar := request.Options.Jar; jar != nil {
+		jar.SetCookies(httpRequest.URL, httpResponse.Cookies())
 	}
 	defer httpResponse.Body.Close()
 	transferred, err := io.ReadAll(httpResponse.Body)
@@ -207,6 +400,11 @@ func (client *Client) Do(ctx context.Context, request Request) (*Response, error
 	decoded, ok := decodeBody(transferred, httpResponse.Header.Values("Content-Encoding"))
 	metrics := events.metrics(end)
 	metrics.EffectiveRequest = record.bytes()
+	if len(metrics.EffectiveRequest) == 0 {
+		// Through a proxy, an HTTPS request is encrypted before it reaches
+		// the recording connection, so it is reconstructed.
+		metrics.EffectiveRequest = reconstruct(httpRequest, request.Body)
+	}
 	metrics.RequestHeaderSize, metrics.RequestBodySize = splitSizes(metrics.EffectiveRequest)
 	metrics.ResponseHeaderSize = responseHeaderSize(httpResponse)
 	metrics.ResponseBodyTransferredSize = int64(len(transferred))
@@ -306,9 +504,18 @@ func (events *timeline) metrics(end time.Time) Metrics {
 	return metrics
 }
 
-// dialTLS establishes a TLS connection that offers only HTTP/1.1 and reports
-// the handshake to the client trace of ctx.
-func dialTLS(ctx context.Context, dialer *net.Dialer, roots *x509.CertPool, network, address string) (net.Conn, error) {
+// reconstruct returns request as written, with body.
+func reconstruct(request *http.Request, body []byte) []byte {
+	clone := request.Clone(context.Background())
+	clone.Body, clone.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	var buffer bytes.Buffer
+	clone.Write(&buffer)
+	return buffer.Bytes()
+}
+
+// dialTLS establishes a TLS connection with config, which offers only
+// HTTP/1.1, and reports the handshake to the client trace of ctx.
+func dialTLS(ctx context.Context, dialer *net.Dialer, config *tls.Config, network, address string) (net.Conn, error) {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err
@@ -317,12 +524,9 @@ func dialTLS(ctx context.Context, dialer *net.Dialer, roots *x509.CertPool, netw
 	if err != nil {
 		return nil, err
 	}
-	tlsConn := tls.Client(rawConn, &tls.Config{
-		ServerName: host,
-		RootCAs:    roots,
-		NextProtos: []string{"http/1.1"},
-		MinVersion: tls.VersionTLS12,
-	})
+	hostConfig := config.Clone()
+	hostConfig.ServerName = host
+	tlsConn := tls.Client(rawConn, hostConfig)
 	trace := httptrace.ContextClientTrace(ctx)
 	if trace != nil && trace.TLSHandshakeStart != nil {
 		trace.TLSHandshakeStart()

@@ -17,7 +17,8 @@ func TestNewPresenter(t *testing.T) {
 		presenter := NewPresenter(transport.NewClient("test"), saved, state.Settings{Appearance: "purple"})
 		defer presenter.Shutdown()
 		window := presenter.WindowState()
-		if window.Appearance != state.AppearanceDark || string(window.Geometry) != "geometry" || string(window.SplitterState) != "splitter" {
+		if window.Appearance != state.AppearanceDark || string(window.Geometry) != "geometry" || string(window.SplitterState) != "splitter" ||
+			window.HighlightLimit != 2<<20 {
 			t.Errorf("window = %+v", window)
 		}
 		handlers := presenter.Handlers()

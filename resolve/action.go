@@ -201,3 +201,22 @@ func setHeader(headers []transport.Header, name, value string) []transport.Heade
 	}
 	return append(result, transport.Header{Name: name, Value: value})
 }
+
+// ApplyChainToken applies the value of the chain authentication of prepared
+// as bearer token, header or query parameter, masked in the effective
+// request (AUTH-015, SEC-012).
+func ApplyChainToken(prepared *Outgoing, value string) {
+	chain := prepared.Chain
+	if chain == nil {
+		return
+	}
+	prepared.Sensitive = append(prepared.Sensitive, value)
+	switch chain.Apply {
+	case model.ApplyHeader:
+		prepared.Request.Headers = setHeader(prepared.Request.Headers, chain.Name, value)
+	case model.ApplyQuery:
+		prepared.Request.URL = setQuery(prepared.Request.URL, chain.Name, value)
+	default:
+		prepared.Request.Headers = setHeader(prepared.Request.Headers, "Authorization", "Bearer "+value)
+	}
+}

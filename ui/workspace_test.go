@@ -34,8 +34,10 @@ type fakeScreen struct {
 	actionProblems []string
 	runs           []chainRunView
 	pending        []string
-	selectors      []environmentSelector
-	marked         map[string]bool
+	// highlightLimits are the limits of syntax highlighting set.
+	highlightLimits []int64
+	selectors       []environmentSelector
+	marked          map[string]bool
 	// secretStates and revealed record the secret states and the revealed
 	// secret values shown.
 	secretStates []secretStates
@@ -61,6 +63,10 @@ type fakeScreen struct {
 	newWorkspaces []string
 	results       []*searchResult
 	answer        bool
+	// answers answer the next questions in order before answer applies;
+	// onConfirm is called whenever a question is asked.
+	answers   []bool
+	onConfirm func()
 }
 
 func TestWorkspacePresenter(t *testing.T) {
@@ -413,13 +419,23 @@ func (screen *fakeScreen) ShowSecretValue(environment, secret, value string) {
 func (screen *fakeScreen) SetAppearance(mode string) {
 	screen.appearances = append(screen.appearances, mode)
 }
+func (screen *fakeScreen) SetHighlightLimit(limit int64) {
+	screen.highlightLimits = append(screen.highlightLimits, limit)
+}
 func (screen *fakeScreen) ShowPreferences(settings string) {
 	screen.preferences = append(screen.preferences, settings)
 }
 func (screen *fakeScreen) ShowMessage(text string) { screen.messages = append(screen.messages, text) }
 func (screen *fakeScreen) Confirm(question string, answered func(bool)) {
 	screen.questions = append(screen.questions, question)
-	answered(screen.answer)
+	if screen.onConfirm != nil {
+		screen.onConfirm()
+	}
+	answer := screen.answer
+	if len(screen.answers) > 0 {
+		answer, screen.answers = screen.answers[0], screen.answers[1:]
+	}
+	answered(answer)
 }
 
 func (screen *fakeScreen) lastSnapshot() workspaceSnapshot {

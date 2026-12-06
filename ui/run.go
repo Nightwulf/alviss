@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 
 	"nightwulf.org/alviss/i18n"
 	"nightwulf.org/alviss/model"
@@ -127,13 +128,24 @@ func (presenter *Presenter) step(run *chainRun, ctx context.Context, index int) 
 		presenter.showRun(run)
 		values := request.Values.Working()
 		actions := run.chain.Values.Working().Actions
-		presenter.startJob(sendJob{request: request, api: run.api, ctx: ctx,
-			adjust: func(prepared *resolve.Outgoing) error {
-				return resolve.ApplyActions(prepared, actions, request.ID, values.Body.Type, run.sources)
-			},
-			done: func(view responseView, encoded string, response *transport.Response) {
-				presenter.received(run, ctx, index, &shownView{view: view, encoded: encoded}, response)
-			}})
+		presenter.chainToken(ctx, request, run.api, func(value string, err error) {
+			switch {
+			case ctx.Err() != nil:
+				presenter.end(run, index, i18n.Tr("The run was cancelled."))
+			case errors.Is(err, errNotConfirmed):
+				presenter.end(run, index, i18n.Tr("The request was not confirmed."))
+			case err != nil:
+				presenter.end(run, index, err.Error())
+			default:
+				presenter.startJob(sendJob{request: request, api: run.api, ctx: ctx, chain: run.chain.Name,
+					adjust: tokenAdjust(value, func(prepared *resolve.Outgoing) error {
+						return resolve.ApplyActions(prepared, actions, request.ID, values.Body.Type, run.sources)
+					}),
+					done: func(view responseView, encoded string, response *transport.Response) {
+						presenter.received(run, ctx, index, &shownView{view: view, encoded: encoded}, response)
+					}})
+			}
+		})
 	}
 	question := presenter.confirmation(request, run.api)
 	if question == "" {

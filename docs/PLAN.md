@@ -752,27 +752,6 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
   - Without debug logging, no request or response content appears in logs.
   - Starting the client and working without sending requests produces no network traffic.
 
-### T-33 Extraction definitions
-
-- **Milestone:** M8 – HTTP completeness & persistence
-- **Labels:** `area/ext`, `type/feature`
-- **Requirements:** EXT-001, EXT-002, EXT-003, EXT-004, EXT-005, EXT-006, EXT-007, EXT-008
-- **Depends on:** T-18, T-32
-- **Description:** Implement extractions per request with the sources body, header and status, the sensitive marking and lifetimes, and an editor for them.
-- **Acceptance criteria:**
-  - A lifetime taken from a response field is honored.
-  - Sensitive values are masked wherever they are displayed.
-
-### T-38 Create extraction from the response view
-
-- **Milestone:** M8 – HTTP completeness & persistence
-- **Labels:** `area/rsp`, `type/feature`
-- **Requirements:** RSP-028
-- **Depends on:** T-33, T-56
-- **Description:** Offer *create extraction* in the context menu of the response view on JSON bodies. Create the extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference in display form to the clipboard.
-- **Acceptance criteria:**
-  - The created extraction yields exactly the value at the cursor.
-
 ### T-66 Chains
 
 - **Milestone:** M8 – HTTP completeness & persistence
@@ -828,6 +807,27 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 ---
 
 ## M9 – Import & export
+
+### T-33 Extraction definitions
+
+- **Milestone:** M9 – Import & export
+- **Labels:** `area/ext`, `type/feature`
+- **Requirements:** EXT-001, EXT-002, EXT-003, EXT-004, EXT-005, EXT-006, EXT-007, EXT-008
+- **Depends on:** T-18, T-32
+- **Description:** Implement extractions per request with the sources body, header and status, the sensitive marking and lifetimes, and an editor for them.
+- **Acceptance criteria:**
+  - A lifetime taken from a response field is honored.
+  - Sensitive values are masked wherever they are displayed.
+
+### T-38 Create extraction from the response view
+
+- **Milestone:** M9 – Import & export
+- **Labels:** `area/rsp`, `type/feature`
+- **Requirements:** RSP-028
+- **Depends on:** T-33, T-56
+- **Description:** Offer *create extraction* in the context menu of the response view on JSON bodies. Create the extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference in display form to the clipboard.
+- **Acceptance criteria:**
+  - The created extraction yields exactly the value at the cursor.
 
 ### T-45 Export
 

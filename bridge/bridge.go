@@ -108,6 +108,9 @@ type WindowState struct {
 	SplitterState []byte
 	// Appearance is "dark", "light" or "system", see SetAppearance.
 	Appearance string
+	// HighlightLimit is the size in bytes up to which the response view
+	// highlights a body, see SetHighlightLimit; zero keeps the default.
+	HighlightLimit int64
 	// Splash is the image of the splash screen, shown at start if ShowSplash
 	// holds (PLAT-011, PLAT-013). AboutImage and Version are shown in the
 	// About dialog (PLAT-014, PLAT-015).
@@ -127,6 +130,9 @@ func Run(eventHandlers Handlers, window WindowState, icon []byte) int {
 	startApplication()
 	if window.Appearance != "" {
 		SetAppearance(window.Appearance)
+	}
+	if window.HighlightLimit > 0 {
+		SetHighlightLimit(window.HighlightLimit)
 	}
 	C.bridge_set_window_icon(bytesData(icon), C.size_t(len(icon)))
 	C.bridge_set_about(stringData(window.Version), C.size_t(len(window.Version)), bytesData(window.AboutImage), C.size_t(len(window.AboutImage)))
@@ -248,6 +254,13 @@ func ShowMessage(text string) {
 // thread.
 func Confirm(question string, answered func(accepted bool)) {
 	C.bridge_confirm(stringData(question), C.size_t(len(question)), C.uintptr_t(cgo.NewHandle(answered)))
+}
+
+// SetHighlightLimit sets the size in bytes of the displayed text up to which
+// the response view highlights its syntax (RSP-003). It applies to the next
+// response shown and must be called on the UI thread.
+func SetHighlightLimit(limit int64) {
+	C.bridge_set_highlight_limit(C.int64_t(limit))
 }
 
 // SetAppearance applies the appearance "dark", "light" or "system" without
@@ -833,6 +846,62 @@ func statusMessage() string {
 	buffer := make([]byte, 1024)
 	C.bridge_status_message((*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer)))
 	return C.GoString((*C.char)(unsafe.Pointer(&buffer[0])))
+}
+
+// requestEditable returns the editor title and which parts of the request
+// editor accept input, as described at bridge_request_editable in bridge.h.
+// It must be called on the UI thread.
+func requestEditable() (string, int) {
+	buffer := make([]byte, 512)
+	state := C.bridge_request_editable((*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer)))
+	return C.GoString((*C.char)(unsafe.Pointer(&buffer[0]))), int(state)
+}
+
+// workspaceActions returns which entries rename (1), duplicate (2) and delete
+// (4) of the workspace menu are enabled. It must be called on the UI thread.
+func workspaceActions() int {
+	return int(C.bridge_workspace_actions())
+}
+
+// emitEditorStates sends the states of the API editor and its environment.
+// It must be called on the UI thread.
+func emitEditorStates() {
+	C.bridge_emit_editor_states()
+}
+
+// clickClearCookies clicks Clear cookies. It must be called on the UI
+// thread.
+func clickClearCookies() {
+	C.bridge_click_clear_cookies()
+}
+
+// insecureShown reports whether the indicator of disabled TLS verification
+// is shown. It must be called on the UI thread.
+func insecureShown() bool {
+	return C.bridge_insecure_shown() != 0
+}
+
+// preferencesLogLevel selects the log level index of the open preferences
+// dialog unless index is negative, clicks OK if accept holds, and returns the
+// index selected before and the description shown. It must be called on the
+// UI thread.
+func preferencesLogLevel(index int, accept bool) (int, string) {
+	buffer := make([]byte, 1024)
+	before := C.bridge_preferences_log_level(C.int(index), (*C.char)(unsafe.Pointer(&buffer[0])), C.size_t(len(buffer)), boolValue(accept))
+	return int(before), C.GoString((*C.char)(unsafe.Pointer(&buffer[0])))
+}
+
+// enterHighlightLimit enters text as size limit of highlighting in the open
+// preferences dialog and reports whether OK is enabled. It must be called on
+// the UI thread.
+func enterHighlightLimit(text string) bool {
+	return C.bridge_enter_highlight_limit(stringData(text), C.size_t(len(text))) != 0
+}
+
+// responseHighlighted reports whether the response view highlights its
+// text. It must be called on the UI thread.
+func responseHighlighted() bool {
+	return C.bridge_response_highlighted() != 0
 }
 
 // clickWarnBeforeExecute clicks the checkbox Warn before execute. It must be

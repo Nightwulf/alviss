@@ -266,6 +266,11 @@ func (encode encoder) auth(auth *model.Auth) object {
 			add("client_auth", auth.ClientAuth).
 			addIf(auth.ExpiryMarginS != model.DefaultExpiryMarginS, "expiry_margin_s", auth.ExpiryMarginS).
 			addIf(auth.RetryOn401, "retry_on_401", true)
+	case model.AuthChain:
+		return result.add("chain", string(auth.Chain)).
+			addIf(auth.Source != model.DefaultChainSource, "source", auth.Source).
+			add("apply", auth.Apply).
+			addIf(auth.Apply != model.ApplyBearer, "name", encode.text(auth.Name))
 	}
 	return result
 }

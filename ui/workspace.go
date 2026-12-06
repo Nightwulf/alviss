@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"errors"
+	"net/http/cookiejar"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -142,6 +143,8 @@ func (presenter *Presenter) Command(text string) {
 		presenter.setAction(id, model.ULID(received.Action), received.State)
 	case "delete_action":
 		presenter.deleteAction(id, model.ULID(received.Action))
+	case "clear_cookies":
+		presenter.clearCookies(id)
 	case "run_chain":
 		presenter.runChain(id)
 	case "restart_chain":
@@ -330,6 +333,7 @@ func (presenter *Presenter) attach(workspace *model.Workspace, path string, read
 	presenter.readOnly = readOnly
 	presenter.selected = ""
 	presenter.runs = map[model.ULID]*chainRun{}
+	presenter.jars = map[jarKey]*cookiejar.Jar{}
 	presenter.picked = nil
 	presenter.showSelected()
 	presenter.showWorkspace()
@@ -758,6 +762,8 @@ func describeError(err error) string {
 		return i18n.Tr("Enter a name.")
 	case errors.Is(err, model.ErrInvalidMove):
 		return i18n.Tr("The element cannot be moved there.")
+	case errors.Is(err, model.ErrInChain):
+		return i18n.Tr("The request is already in the chain.")
 	}
 	return err.Error()
 }

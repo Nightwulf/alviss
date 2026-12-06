@@ -169,3 +169,30 @@ func TestAuthorizationActions(t *testing.T) {
 		}
 	})
 }
+
+func TestApplyChainToken(t *testing.T) {
+	t.Run("AUTH-015/the value of a chain is applied as bearer token, header or query parameter and masked", func(t *testing.T) {
+		cases := map[string]func(prepared *Outgoing) bool{
+			model.ApplyBearer: func(prepared *Outgoing) bool {
+				return len(prepared.Request.Headers) == 1 && prepared.Request.Headers[0] == transport.Header{Name: "Authorization", Value: "Bearer T0K3N"}
+			},
+			model.ApplyHeader: func(prepared *Outgoing) bool {
+				return prepared.Request.Headers[0] == transport.Header{Name: "X-Token", Value: "T0K3N"}
+			},
+			model.ApplyQuery: func(prepared *Outgoing) bool {
+				return prepared.Request.URL == "https://example.org/?X-Token=T0K3N"
+			},
+		}
+		for apply, check := range cases {
+			prepared := &Outgoing{Request: transport.Request{URL: "https://example.org/"}, Chain: &auth.ChainAuth{Apply: apply, Name: "X-Token"}}
+			ApplyChainToken(prepared, "T0K3N")
+			if !check(prepared) || len(prepared.Sensitive) != 1 || prepared.Sensitive[0] != "T0K3N" {
+				t.Errorf("%s: prepared = %+v", apply, prepared)
+			}
+		}
+		prepared := &Outgoing{}
+		if ApplyChainToken(prepared, "T0K3N"); len(prepared.Request.Headers) != 0 || len(prepared.Sensitive) != 0 {
+			t.Errorf("without chain authentication: %+v", prepared)
+		}
+	})
+}

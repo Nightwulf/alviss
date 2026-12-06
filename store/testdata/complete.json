@@ -110,6 +110,13 @@
           "name": "confirmOrder",
           "method": "PUT",
           "url": "/orders/confirm",
+          "auth": {
+            "type": "chain",
+            "chain": "01JDX3K7Q4N9V8R2T6W5Y1Z007",
+            "source": "$.token",
+            "apply": "header",
+            "name": "X-Token"
+          },
           "warn_before_execute": true
         },
         {

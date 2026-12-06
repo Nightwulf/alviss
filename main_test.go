@@ -70,7 +70,7 @@ func TestStartup(t *testing.T) {
 		fake.install(t)
 		main()
 		want := bridge.WindowState{Geometry: []byte("geometry"), SplitterState: []byte("splitter"), Appearance: state.AppearanceLight,
-			Splash: splash, ShowSplash: true, AboutImage: about, Version: "dev"}
+			HighlightLimit: 2 << 20, Splash: splash, ShowSplash: true, AboutImage: about, Version: "dev"}
 		if fake.uiCalled != 1 || !reflect.DeepEqual(fake.window, want) {
 			t.Errorf("window = %+v, user interface run %d times", fake.window, fake.uiCalled)
 		}

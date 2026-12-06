@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strings"
+
 	"nightwulf.org/alviss/model"
 	"nightwulf.org/alviss/resolve"
 )
@@ -29,7 +31,25 @@ type authState struct {
 	ClientAuth    string      `json:"client_auth,omitempty"`
 	ExpiryMarginS int         `json:"expiry_margin_s,omitempty"`
 	RetryOn401    bool        `json:"retry_on_401,omitempty"`
-	Applied       string      `json:"applied,omitempty"`
+	// Chain, Source and Apply configure the type chain (AUTH-015).
+	Chain  string `json:"chain,omitempty"`
+	Source string `json:"source,omitempty"`
+	Apply  string `json:"apply,omitempty"`
+	// Chains are the chains of the API to choose from.
+	Chains  []declarationView `json:"chains,omitempty"`
+	Applied string            `json:"applied,omitempty"`
+}
+
+// chainChoices returns the chains of api for the type chain of the
+// authentication editor (AUTH-015).
+func chainChoices(api *model.API) []declarationView {
+	choices := []declarationView{}
+	for _, item := range api.Items {
+		if chain, ok := item.(*model.Chain); ok {
+			choices = append(choices, declarationView{ID: string(chain.ID), Name: chain.Name})
+		}
+	}
+	return choices
 }
 
 // authView returns auth for an editor. inherited tells whether nil means
@@ -57,6 +77,9 @@ func authView(auth *model.Auth, inherited bool, refs *resolve.References) authSt
 		ClientAuth:    auth.ClientAuth,
 		ExpiryMarginS: auth.ExpiryMarginS,
 		RetryOn401:    auth.RetryOn401,
+		Chain:         string(auth.Chain),
+		Source:        auth.Source,
+		Apply:         auth.Apply,
 	}
 	return view
 }
@@ -66,7 +89,7 @@ func authView(auth *model.Auth, inherited bool, refs *resolve.References) authSt
 // inheriting is impossible, no authentication is stored as nil.
 func applyAuthState(state authState, previous *model.Auth, apiLevel bool, refs *resolve.References) *model.Auth {
 	switch state.Type {
-	case model.AuthBasic, model.AuthBearer, model.AuthAPIKey, model.AuthOAuth2ClientCredentials:
+	case model.AuthBasic, model.AuthBearer, model.AuthAPIKey, model.AuthOAuth2ClientCredentials, model.AuthChain:
 	case model.AuthNone:
 		if apiLevel {
 			return nil
@@ -107,6 +130,17 @@ func applyAuthState(state authState, previous *model.Auth, apiLevel bool, refs *
 			auth.ExpiryMarginS = model.DefaultExpiryMarginS
 		}
 		auth.RetryOn401 = state.RetryOn401
+	case model.AuthChain:
+		auth.Chain = model.ULID(state.Chain)
+		auth.Source = strings.TrimSpace(state.Source)
+		if auth.Source == "" {
+			auth.Source = model.DefaultChainSource
+		}
+		auth.Apply = model.ApplyBearer
+		if state.Apply == model.ApplyHeader || state.Apply == model.ApplyQuery {
+			auth.Apply = state.Apply
+			auth.Name = refs.Store(state.Name, previous.Name)
+		}
 	}
 	return auth
 }

@@ -253,3 +253,28 @@ func mustDecode(t *testing.T, data []byte) *model.Workspace {
 	}
 	return workspace
 }
+
+func TestChainAuthentication(t *testing.T) {
+	complete := string(readGolden(t, "complete.json"))
+	t.Run("AUTH-015/a chain authentication with bearer and the default path is stored without name and path", func(t *testing.T) {
+		text := strings.Replace(complete, `"source": "$.token",
+            "apply": "header",
+            "name": "X-Token"`, `"apply": "bearer"`, 1)
+		workspace := mustDecode(t, []byte(text))
+		auth := workspace.Request("01JDX3K7Q4N9V8R2T6W5Y1Z008").Values.Saved().Auth
+		if auth.Type != model.AuthChain || auth.Chain != "01JDX3K7Q4N9V8R2T6W5Y1Z007" || auth.Source != model.DefaultChainSource || auth.Apply != model.ApplyBearer {
+			t.Errorf("auth = %+v", auth)
+		}
+		if encoded := string(Encode(workspace)); !strings.Contains(encoded, `"auth": { "type": "chain", "chain": "01JDX3K7Q4N9V8R2T6W5Y1Z007", "apply": "bearer" }`) {
+			t.Errorf("encoded:\n%s", encoded)
+		}
+	})
+
+	t.Run("WS-021/a chain authentication with an unknown application or without chain is rejected", func(t *testing.T) {
+		for _, change := range [][2]string{{`"apply": "header"`, `"apply": "cookie"`}, {`"chain": "01JDX3K7Q4N9V8R2T6W5Y1Z007",`, ``}} {
+			if _, err := Decode([]byte(strings.Replace(complete, change[0], change[1], 1))); err == nil {
+				t.Errorf("%q was accepted", change[1])
+			}
+		}
+	})
+}

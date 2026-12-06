@@ -310,3 +310,18 @@ func TestChainActions(t *testing.T) {
 		}
 	})
 }
+
+func TestChainAuthReferences(t *testing.T) {
+	t.Run("ORG-011/AUTH-015/a chain used for authentication is referred to by the API and its requests", func(t *testing.T) {
+		fixture := newChainFixture(t)
+		token := mustChain(t, fixture.workspace, fixture.api.ID, "Login")
+		auth := &Auth{Type: AuthChain, Chain: token.ID, Apply: ApplyBearer}
+		fixture.api.Values.SetWorking(APIValues{Auth: auth})
+		values := fixture.last.Values.Working()
+		values.Auth = auth
+		fixture.last.Values.SetWorking(values)
+		if referencing := fixture.workspace.Referencing(token.ID); !reflect.DeepEqual(referencing, []ULID{fixture.api.ID, fixture.last.ID}) {
+			t.Errorf("Referencing() = %v", referencing)
+		}
+	})
+}
