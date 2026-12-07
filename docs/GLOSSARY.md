@@ -11,6 +11,7 @@ Terms used in `SPECS.md` and the documents under `docs/`.
 - **API** – A collection of chains and requests that represents one remote service and shares variable and secret declarations, environments, authentication, headers and settings.
 - **Group** – No longer used; the container of schema version 1 of the workspace file, dissolved by the migration to version 2. Appears only in withdrawn requirements and in SPECS Appendix A.10.
 - **Chain** – A named sequence of references to requests of an API, sent in order by *run chain*, with actions that carry values from the response of a request into a later one. A chain contains no requests and defines no authentication or headers; a request in a chain is shown read-only and changed only in its API.
+- **Chain authentication** – The authentication type that obtains its value, typically a token, from a chain of the API. The chain runs before the request that uses it, unless its last response is still valid; the value is taken from the response of the last request of the chain, which is the token request if the chain has only one.
 - **Action** – A rule of a chain that takes one value from the response of a request and puts it into a later request of the chain, optionally through a value template. For the header `Authorization`, an action replaces only the credentials after the authentication scheme.
 - **Step mode** – No longer used. Appears only in withdrawn requirements.
 - **Warn before execute** – A marking of a request that requires confirmation before every sending of it.

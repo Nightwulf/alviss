@@ -840,6 +840,16 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
   - An exported chain can be imported into an empty workspace and its requests can be sent.
   - Importing a copy assigns new identifiers and rewrites all references among the imported elements.
 
+
+### T-69 Clearer wording of chain authentication
+
+- **Milestone:** M9 – Import & export
+- **Labels:** `area/auth`, `area/chn`, `type/feature`
+- **Requirements:** AUTH-015
+- **Depends on:** T-67
+- **Description:** The tooltip of the field Value of the authentication type chain says "JSONPath of the value in the response of the last request of the chain", which suggests that the token request has to come last in a sequence. Replace it with: "JSONPath of the token in the response of the chain. The chain runs before this request; if it has several requests, the value is taken from the last one."
+- **Acceptance criteria:**
+  - The tooltip shows the new text.
 ---
 
 ## M10 – Platform integration & packaging
