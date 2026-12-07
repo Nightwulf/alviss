@@ -840,7 +840,6 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
   - An exported chain can be imported into an empty workspace and its requests can be sent.
   - Importing a copy assigns new identifiers and rewrites all references among the imported elements.
 
-
 ### T-69 Clearer wording of chain authentication
 
 - **Milestone:** M9 – Import & export
