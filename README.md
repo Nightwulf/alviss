@@ -4,11 +4,13 @@
 
 A native desktop client for REST and RESTful APIs, built with Go and Qt 6. Alviss runs entirely on your machine: no account, no cloud, no subscription. A workspace is a single JSON file that you can keep under version control; secrets never go into it.
 
+The name comes from Alvíss, the "all-wise" dwarf of the Old Norse poem *Alvíssmál*, who knows what everything is called in every world. Alviss, too, speaks to many worlds, one API at a time.
+
 ![Alviss with the DummyJSON API: a request using a chain as authentication, and its response](media/screenshot.png)
 
 ## Installation
 
-Alviss needs Go 1.27, a C++17 compiler, pkg-config and Qt 6 (Qt Widgets).
+Ready-made packages for Arch Linux and Debian/Ubuntu are attached to the [releases](https://github.com/nightwulf/alviss/releases). To build Alviss yourself, you need Go 1.27, a C++17 compiler, pkg-config and Qt 6 (Qt Widgets).
 
 **Arch Linux**
 
