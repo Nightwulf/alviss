@@ -345,8 +345,26 @@ void bridge_set_sending(int sending);
 // through bridgeResponseRelease when the response is replaced. While paths is
 // set, the bridge reports the cursor position with
 //   {"command": "response_path", "line": int, "column": int}
-// where column counts UTF-16 code units. It must be called on the UI thread.
-void bridge_show_response(const char *view, size_t view_length, uintptr_t source);
+// where column counts UTF-16 code units.
+//
+// restore holds restore_length bytes of JSON as returned by
+// bridge_response_state, or is empty. Empty shows the response from its
+// beginning with all fold regions expanded and view all disabled (RSP-031,
+// RSP-025). Otherwise the bridge enables view all as restored where the body
+// is truncated, and collapses the fold regions and scrolls to the top line
+// once the text is loaded; a search does not expand these fold regions until
+// the user changes it (RSP-032). restore belongs to the caller and is
+// copied. It must be called on the UI thread.
+void bridge_show_response(const char *view, size_t view_length, uintptr_t source, const char *restore, size_t restore_length);
+
+// bridge_response_state returns how the user left the response shown, as
+// JSON {"all": bool, "collapsed": [int], "top": int}: view all, the first
+// lines of the collapsed fold regions and the line at the top of the view,
+// counted from 0. While loading, it returns the state still to be restored.
+// It is empty while no text is shown. The length is stored in length; the
+// result, allocated with malloc, belongs to the caller, who must release it
+// with free. It must be called on the UI thread.
+char *bridge_response_state(size_t *length);
 
 // bridge_set_response_path shows the JSONPath at the cursor of the response
 // view below it (RSP-027). path holds length bytes of UTF-8, belongs to the
@@ -501,6 +519,18 @@ int bridge_preferences_log_level(int index, char *description, size_t size, int 
 // UI thread.
 int bridge_enter_highlight_limit(const char *text, size_t length);
 int bridge_response_highlighted(void);
+
+// bridge_request_body_color stores the color of the character at position of
+// the request body in color and returns 1, or returns 0 if the character has
+// no color of its own. bridge_select_body_type selects the body type type,
+// length bytes of UTF-8. They exist for tests only and must be called on the
+// UI thread.
+int bridge_request_body_color(int position, unsigned int *color);
+void bridge_select_body_type(const char *type, size_t length);
+
+// bridge_view_all_checked returns whether view all is enabled. It exists for
+// tests only and must be called on the UI thread.
+int bridge_view_all_checked(void);
 
 // Test helpers of chain runs. bridge_chain_run_state copies the rows of the
 // run list, their columns joined by " | " and the selected row marked with

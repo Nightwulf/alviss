@@ -80,12 +80,19 @@ func (presenter *Presenter) retain(workspace, request model.ULID, retained *reta
 // read after all pending saves, so that a response just received is found.
 func (presenter *Presenter) showRetained() {
 	request := presenter.workspace.Request(presenter.selected)
-	key := string(presenter.workspace.ID) + "/" + string(request.ID)
+	key := retainedKey(presenter.workspace, request.ID)
 	if key == presenter.retainedFor {
 		return
 	}
 	presenter.retainedFor = key
 	presenter.retainedRequest++
+	// The retained response is the last response of the request; it keeps
+	// how the user left it (RSP-032).
+	display := presenter.displays[request.ID]
+	if display == nil {
+		display = &responseDisplay{}
+		presenter.displays[request.ID] = display
+	}
 	generation, workspace, responses := presenter.retainedRequest, presenter.workspace.ID, presenter.responses
 	limit := presenter.settings.DisplayLimitMiB << 20
 	presenter.saves.run(func() {
@@ -99,6 +106,7 @@ func (presenter *Presenter) showRetained() {
 				problem = err
 			case found && json.Unmarshal(description, &retained) == nil && retained.Format == retainedFormat:
 				view = retained.view(body, limit)
+				view.display = display
 			}
 		}
 		encoded := encodeView(view)
@@ -107,11 +115,17 @@ func (presenter *Presenter) showRetained() {
 				return
 			}
 			presenter.show(view, encoded)
+			presenter.retainedFor = key
 			if problem != nil {
 				presenter.screen.ShowMessage(i18n.Tr("The retained response cannot be read: %1", problem))
 			}
 		})
 	})
+}
+
+// retainedKey identifies the retained response of request in workspace.
+func retainedKey(workspace *model.Workspace, request model.ULID) string {
+	return string(workspace.ID) + "/" + string(request)
 }
 
 // deleteRetained deletes the retained responses of requests in the order of

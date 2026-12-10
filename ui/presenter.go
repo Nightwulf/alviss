@@ -27,7 +27,8 @@ import (
 type screen interface {
 	Dispatch(task func())
 	SetSending(sending bool)
-	ShowResponse(view responseView, encodedView string)
+	ShowResponse(view responseView, encodedView, restore string)
+	ResponseState() string
 	SetResponsePath(path string)
 	ShowSearch(summary string, result *searchResult)
 	SetWorkspace(snapshot string)
@@ -106,6 +107,11 @@ type Presenter struct {
 	responses       *state.Responses
 	retainedRequest int
 	retainedFor     string
+	// display is how the response shown was left, or nil; displays holds
+	// that of the last response of every request of the open workspace
+	// (RSP-032, RSP-033).
+	display  *responseDisplay
+	displays map[model.ULID]*responseDisplay
 	// pendingImport is the import shown in the preview, or nil.
 	pendingImport *importJob
 
@@ -144,7 +150,8 @@ func newPresenter(view screen, client *transport.Client, saved state.State, stor
 		saved.ExpandedNodes = map[string][]string{}
 	}
 	return &Presenter{screen: view, client: client, saves: newSaver(), state: saved, stores: stores, settings: state.DefaultSettings(), tokens: auth.NewTokenCache(),
-		runs: map[model.ULID]*chainRun{}, now: time.Now, jars: map[jarKey]*cookiejar.Jar{}, log: &requestLog{}}
+		runs: map[model.ULID]*chainRun{}, now: time.Now, jars: map[jarKey]*cookiejar.Jar{}, log: &requestLog{},
+		displays: map[model.ULID]*responseDisplay{}}
 }
 
 // Handlers returns the handlers that connect the bridge to the presenter.
@@ -345,6 +352,8 @@ func (presenter *Presenter) send(workspace *model.Workspace, job sendJob, fetche
 		} else {
 			view = buildView(response, err, bridge.DecodeText, limit)
 		}
+		// Every send operation produces a new response (RSP-032).
+		view.display = &responseDisplay{}
 		view.EffectiveRequest = maskSecrets(view.EffectiveRequest, masked, prepared.Replacements)
 		view.Error = maskSecrets(view.Error, masked, prepared.Replacements)
 		var retained *retainedResponse
@@ -373,6 +382,9 @@ func (presenter *Presenter) send(workspace *model.Workspace, job sendJob, fetche
 			presenter.log.write(entry)
 			presenter.complete(job, view, encoded, response)
 			if retained != nil {
+				if workspace == presenter.workspace {
+					presenter.displays[request.ID] = view.display
+				}
 				presenter.retain(workspace.ID, request.ID, retained, response.Body)
 			}
 		})
@@ -389,16 +401,26 @@ func (presenter *Presenter) finish(request model.ULID, view responseView, encode
 		return
 	}
 	presenter.show(view, encodedView)
+	presenter.retainedFor = retainedKey(presenter.workspace, request)
 }
 
-// show shows view in the response view. Retained responses still being read
-// are no longer shown.
+// show shows view in the response view, as the user left it if it was shown
+// before (RSP-032). Retained responses still being read are no longer shown.
 func (presenter *Presenter) show(view responseView, encodedView string) {
 	presenter.retainedRequest++
+	presenter.retainedFor = ""
+	if presenter.display != nil {
+		presenter.display.state = presenter.screen.ResponseState()
+	}
+	presenter.display = view.display
+	restore := ""
+	if view.display != nil {
+		restore = view.display.state
+	}
 	presenter.shown = view.text
 	presenter.shownBody = view.received
 	presenter.shownGeneration++
-	presenter.screen.ShowResponse(view, encodedView)
+	presenter.screen.ShowResponse(view, encodedView, restore)
 }
 
 // saveBody writes the body of the shown response as received, after content
@@ -501,14 +523,20 @@ func (bridgeScreen) Confirm(question string, answered func(bool)) {
 	bridge.Confirm(question, answered)
 }
 
-// ShowResponse shows view, whose JSON description is encodedView.
-func (bridgeScreen) ShowResponse(view responseView, encodedView string) {
+// ShowResponse shows view, whose JSON description is encodedView, as restore
+// describes.
+func (bridgeScreen) ShowResponse(view responseView, encodedView, restore string) {
 	// not testable: forwards to the bridge, see above.
 	var source bridge.ResponseSource
 	if view.text != nil {
 		source = view.text
 	}
-	bridge.ShowResponse(encodedView, source)
+	bridge.ShowResponse(encodedView, source, restore)
+}
+
+func (bridgeScreen) ResponseState() string {
+	// not testable: forwards to the bridge, see above.
+	return bridge.ResponseState()
 }
 
 func (bridgeScreen) SetResponsePath(path string) {

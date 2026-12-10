@@ -322,13 +322,25 @@ func SetSending(sending bool) {
 
 // ShowResponse shows a response, described as JSON as at bridge_show_response
 // in bridge.h. source provides the displayed text, or is nil if the response
-// has no body. It must be called on the UI thread.
-func ShowResponse(responseView string, source ResponseSource) {
+// has no body. restore is a state returned by ResponseState for showing the
+// response as the user left it, or empty (RSP-031, RSP-032). It must be
+// called on the UI thread.
+func ShowResponse(responseView string, source ResponseSource, restore string) {
 	var handle C.uintptr_t
 	if source != nil {
 		handle = C.uintptr_t(cgo.NewHandle(source))
 	}
-	C.bridge_show_response(stringData(responseView), C.size_t(len(responseView)), handle)
+	C.bridge_show_response(stringData(responseView), C.size_t(len(responseView)), handle, stringData(restore), C.size_t(len(restore)))
+}
+
+// ResponseState returns how the user left the response shown, for showing
+// it again with ShowResponse (RSP-032), or "" while no text is shown. It must
+// be called on the UI thread.
+func ResponseState() string {
+	var length C.size_t
+	state := C.bridge_response_state(&length)
+	defer C.free(unsafe.Pointer(state))
+	return C.GoStringN(state, C.int(length))
 }
 
 // ShowSearch shows the result of a search in the response view, described by
@@ -906,6 +918,27 @@ func enterHighlightLimit(text string) bool {
 // text. It must be called on the UI thread.
 func responseHighlighted() bool {
 	return C.bridge_response_highlighted() != 0
+}
+
+// requestBodyColor returns the color of the character at position of the
+// request body and whether it has a color of its own. It must be called on
+// the UI thread.
+func requestBodyColor(position int) (uint32, bool) {
+	var color C.uint
+	ok := C.bridge_request_body_color(C.int(position), &color) != 0
+	return uint32(color), ok
+}
+
+// selectBodyType selects the body type of the request editor. It must be
+// called on the UI thread.
+func selectBodyType(kind string) {
+	C.bridge_select_body_type(stringData(kind), C.size_t(len(kind)))
+}
+
+// viewAllChecked reports whether view all is enabled. It must be called on
+// the UI thread.
+func viewAllChecked() bool {
+	return C.bridge_view_all_checked() != 0
 }
 
 // clickWarnBeforeExecute clicks the checkbox Warn before execute. It must be
