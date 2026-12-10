@@ -849,6 +849,19 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 - **Description:** The tooltip of the field Value of the authentication type chain says "JSONPath of the value in the response of the last request of the chain", which suggests that the token request has to come last in a sequence. Replace it with: "JSONPath of the token in the response of the chain. The chain runs before this request; if it has several requests, the value is taken from the last one."
 - **Acceptance criteria:**
   - The tooltip shows the new text.
+
+### T-70 Keep folding while switching between responses
+
+- **Milestone:** M9 – Import & export
+- **Labels:** `area/rsp`, `type/feature`
+- **Requirements:** RSP-031, RSP-032, RSP-033
+- **Depends on:** T-56, T-43
+- **Description:** When working with the responses of two requests and folding parts of them, switching between the requests shows each response fully expanded again, so the user spends more time folding than comparing. Remember, in memory only, the fold regions, the scroll position and the view all setting of every displayed response, and restore them when the same response is displayed again, for responses of single requests as well as of chain runs. A response stays the same until its request is sent again; a new send operation, also within a new chain run, shows the new response fully expanded from its beginning. Nothing of this is persisted: after a restart, every response is displayed expanded again.
+- **Acceptance criteria:**
+  - Folding parts of the responses of two requests and switching between them several times keeps both fold states and scroll positions.
+  - Sending one of the requests again shows its new response fully expanded; the other one keeps its state.
+  - After a restart, retained responses are shown fully expanded.
+  - Manual verification: compare two responses of a real API by switching between the requests with partly collapsed regions.
 ---
 
 ## M10 – Platform integration & packaging

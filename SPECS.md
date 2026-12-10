@@ -284,7 +284,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **RSP-019** When the user clicks a fold marker with the left mouse button, the client shall collapse the fold region if it is expanded and expand it if it is collapsed.
 - **RSP-020** When the user clicks the fold marker of an expanded fold region with the right mouse button, the client shall collapse all fold regions of the same *fold level*.
 - **RSP-021** When the user clicks the fold marker of a collapsed fold region with the right mouse button, the client shall expand all fold regions of the same fold level.
-- **RSP-022** When the client displays a new response, the client shall show all fold regions expanded.
+- **RSP-022** *(withdrawn, replaced by RSP-031 to RSP-033)* When the client displays a new response, the client shall show all fold regions expanded.
 - **RSP-023** Where the displayed text of the response body exceeds a configurable size, by default 10 MiB, the client shall display only its beginning in the response view, unless *view all* is enabled.
 - **RSP-024** While view all is enabled, the client shall display the complete response body.
 - **RSP-025** When the client displays a new response, the client shall disable view all.
@@ -293,6 +293,9 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **RSP-028** When the user invokes *create extraction* in the context menu of the response view on a JSON body, the client shall create an extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference to it to the clipboard.
 - **RSP-029** When a send operation fails, the client shall display the error message in the response column in at most two lines within the column width, shortened with "…" at the end if it is longer.
 - **RSP-030** When the user clicks a displayed error message, the client shall show the complete message in a popup from which it can be selected and copied.
+- **RSP-031** When the client displays a response for the first time in a session, the client shall show all fold regions expanded and the beginning of the response.
+- **RSP-032** When the client displays again a response that it has displayed before in the same session, the client shall restore the fold regions, the scroll position and the view all setting as the user left them. A response is the same as long as its request has not been sent again; a new send operation produces a new response.
+- **RSP-033** The client shall not store fold states, scroll positions or view all settings beyond the end of the session.
 
 ### 2.12 SRCH – Search
 
