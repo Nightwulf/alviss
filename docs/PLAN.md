@@ -918,3 +918,16 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
   - Switching the body type between JSON, XML and text changes the highlighting at once.
   - A JSON body above the size limit is shown without syntax colors, its template expressions stay highlighted.
   - Manual verification: edit an XML request body whose response is JSON and see both highlighted correctly, in the light and the dark appearance.
+
+### T-72 Split bridge.cpp
+
+- **Milestone:** —
+- **Labels:** `area/bridge`, `type/infra`
+- **Requirements:** —
+- **Depends on:** —
+- **Description:** `bridge/bridge.cpp` has grown to more than 5400 lines. Split it by areas of the user interface into several `.cpp` files in `bridge/`. This is a pure reorganization; the behavior does not change. Each file includes only the Qt headers it needs itself. Declarations used by several files, that is classes, structures and helper functions, live in an internal header; `bridge.h` stays the only interface to Go and does not change. What several files need moves from the anonymous namespace into a named internal namespace; what only one file needs stays in an anonymous namespace there. Code is only moved, not rewritten: no style changes, no renaming, no cleanup on the side; the diff is limited to moving code, includes and namespaces. No file with another extension than `.cpp` or `.h`, and no `#include` of a `.cpp` file.
+- **Acceptance criteria:**
+  - `go vet` and `go test ./...` pass unchanged, and no test is removed.
+  - `bridge.h` is unchanged.
+  - Every `.cpp` file in `bridge/` includes only the Qt headers it uses.
+  - The diff of the code consists of moved code, includes and namespaces only.
