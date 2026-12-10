@@ -897,11 +897,24 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 
 - **Milestone:** —
 - **Labels:** `area/rsp`, `type/feature`
-- **Requirements:** RSP-031, RSP-032, RSP-033
+- **Requirements:** RSP-031, RSP-032, RSP-033, SRCH-009, SRCH-010
 - **Depends on:** T-56, T-43
-- **Description:** When working with the responses of two requests and folding parts of them, switching between the requests shows each response fully expanded again, so the user spends more time folding than comparing. Remember, in memory only, the fold regions, the scroll position and the view all setting of every displayed response, and restore them when the same response is displayed again, for responses of single requests as well as of chain runs. A response stays the same until its request is sent again; a new send operation, also within a new chain run, shows the new response fully expanded from its beginning. Nothing of this is persisted: after a restart, every response is displayed expanded again.
+- **Description:** When working with the responses of two requests and folding parts of them, switching between the requests shows each response fully expanded again, so the user spends more time folding than comparing. Remember, in memory only, the fold regions, the scroll position and the view all setting of every displayed response, and restore them when the same response is displayed again, for responses of single requests as well as of chain runs. A response stays the same until its request is sent again; a new send operation, also within a new chain run, shows the new response fully expanded from its beginning. Nothing of this is persisted, and it is forgotten when the workspace is closed or another one is opened: afterwards, and after a restart, every response is displayed expanded again. While a search is active, showing a response again keeps its restored fold regions; only changing the search expands the fold regions containing matches (SRCH-009, SRCH-010).
 - **Acceptance criteria:**
   - Folding parts of the responses of two requests and switching between them several times keeps both fold states and scroll positions.
   - Sending one of the requests again shows its new response fully expanded; the other one keeps its state.
   - After a restart, retained responses are shown fully expanded.
   - Manual verification: compare two responses of a real API by switching between the requests with partly collapsed regions.
+
+### T-71 Syntax highlighting of request bodies
+
+- **Milestone:** —
+- **Labels:** `area/http`, `area/rsp`, `area/bridge`, `type/feature`
+- **Requirements:** HTTP-031, RSP-034
+- **Depends on:** T-22, T-56
+- **Description:** Only the response view highlights JSON and XML; the body editor of a request highlights template expressions only, whatever the body type. Highlight the body in the body editor according to its body type: JSON and XML in the colors of the response view, plain text unchanged. Changing the body type changes the highlighting at once. Template expressions keep their own highlighting on top, also inside JSON strings, so the body editor uses one highlighter that applies the syntax colors first and the template expressions over them; two highlighters on the same document would overwrite each other. Request and response are independent: an XML request body is highlighted as XML while its response is highlighted according to its own `Content-Type`. Bodies above the size limit of the preferences (RSP-034), which also applies to the response view, are shown without syntax colors, but with highlighted template expressions. The same applies to the read-only request shown below a chain. The effective request stays without highlighting.
+- **Acceptance criteria:**
+  - A JSON body and an XML body are highlighted in the body editor; template expressions in them, also inside JSON strings, keep their highlighting.
+  - Switching the body type between JSON, XML and text changes the highlighting at once.
+  - A JSON body above the size limit is shown without syntax colors, its template expressions stay highlighted.
+  - Manual verification: edit an XML request body whose response is JSON and see both highlighted correctly, in the light and the dark appearance.

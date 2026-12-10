@@ -158,6 +158,82 @@ void applyDarkAppearance() {
     QApplication::setPalette(palette);
 }
 
+// SyntaxFormat is a part of a line in a syntax color.
+struct SyntaxFormat {
+    qsizetype start = 0;
+    qsizetype length = 0;
+    QColor color;
+};
+
+// Line states of the syntax rules: a line may end inside an XML comment.
+constexpr int outsideComment = 0;
+constexpr int insideComment = 1;
+
+// addMatches adds the matches of pattern, or of its group, in text with color.
+void addMatches(QList<SyntaxFormat> &formats, const QString &text, const QRegularExpression &pattern, const QColor &color, int group = 0) {
+    auto matches = pattern.globalMatch(text);
+    while (matches.hasNext()) {
+        auto match = matches.next();
+        formats.append({match.capturedStart(group), match.capturedLength(group), color});
+    }
+}
+
+void addJsonFormats(QList<SyntaxFormat> &formats, const QString &text) {
+    static const QRegularExpression literal(QStringLiteral("\\b(?:true|false|null)\\b"));
+    static const QRegularExpression number(QStringLiteral("-?\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"));
+    static const QRegularExpression string(QStringLiteral("\"(?:[^\"\\\\]|\\\\.)*\""));
+    static const QRegularExpression key(QStringLiteral("(\"(?:[^\"\\\\]|\\\\.)*\")\\s*:"));
+    const HighlightColors colors = highlightColors();
+    addMatches(formats, text, literal, colors.literal);
+    addMatches(formats, text, number, colors.number);
+    addMatches(formats, text, string, colors.string);
+    addMatches(formats, text, key, colors.key, 1);
+}
+
+// addXmlFormats adds the XML formats of text and returns the state of the
+// line, given that of the previous line.
+int addXmlFormats(QList<SyntaxFormat> &formats, const QString &text, int previous) {
+    static const QRegularExpression attribute(QStringLiteral("([A-Za-z_][\\w:.-]*)\\s*="));
+    static const QRegularExpression value(QStringLiteral("\"[^\"]*\"|'[^']*'"));
+    static const QRegularExpression tag(QStringLiteral("</?[A-Za-z_][\\w:.-]*|<\\?[\\w:.-]*|\\?>|/?>"));
+    const HighlightColors colors = highlightColors();
+    addMatches(formats, text, attribute, colors.literal, 1);
+    addMatches(formats, text, value, colors.string);
+    addMatches(formats, text, tag, colors.key);
+    qsizetype start = previous == insideComment ? 0 : text.indexOf(QStringLiteral("<!--"));
+    while (start >= 0) {
+        const qsizetype end = text.indexOf(QStringLiteral("-->"), start);
+        if (end < 0) {
+            formats.append({start, text.length() - start, colors.comment});
+            return insideComment;
+        }
+        formats.append({start, end + 3 - start, colors.comment});
+        start = text.indexOf(QStringLiteral("<!--"), end + 3);
+    }
+    return outsideComment;
+}
+
+// syntaxFormats returns the syntax colors of a line of text in language, in
+// the order to apply them, later ones over earlier ones (RSP-034, HTTP-031).
+// state holds the state of the previous line and receives that of this line.
+QList<SyntaxFormat> syntaxFormats(const QString &text, Language language, int *state) {
+    QList<SyntaxFormat> formats;
+    switch (language) {
+    case Language::Json:
+        addJsonFormats(formats, text);
+        *state = outsideComment;
+        break;
+    case Language::Xml:
+        *state = addXmlFormats(formats, text, *state);
+        break;
+    case Language::Text:
+        *state = outsideComment;
+        break;
+    }
+    return formats;
+}
+
+// SyntaxHighlighter highlights the response view (RSP-034).
 class SyntaxHighlighter : public QSyntaxHighlighter {
 public:
     explicit SyntaxHighlighter(QTextDocument *document) : QSyntaxHighlighter(document) {}
@@ -171,71 +247,16 @@ public:
 
 protected:
     void highlightBlock(const QString &text) override {
-        setCurrentBlockState(0);
-        switch (currentLanguage) {
-        case Language::Json:
-            highlightJson(text);
-            break;
-        case Language::Xml:
-            highlightXml(text);
-            break;
-        case Language::Text:
-            break;
+        int state = previousBlockState();
+        for (const SyntaxFormat &format : syntaxFormats(text, currentLanguage, &state)) {
+            QTextCharFormat character;
+            character.setForeground(format.color);
+            setFormat(static_cast<int>(format.start), static_cast<int>(format.length), character);
         }
+        setCurrentBlockState(state);
     }
 
 private:
-    static constexpr int insideComment = 1;
-
-    void apply(const QString &text, const QRegularExpression &pattern, const QColor &color, int group = 0) {
-        QTextCharFormat format;
-        format.setForeground(color);
-        auto matches = pattern.globalMatch(text);
-        while (matches.hasNext()) {
-            auto match = matches.next();
-            setFormat(match.capturedStart(group), match.capturedLength(group), format);
-        }
-    }
-
-    void highlightJson(const QString &text) {
-        static const QRegularExpression literal(QStringLiteral("\\b(?:true|false|null)\\b"));
-        static const QRegularExpression number(QStringLiteral("-?\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"));
-        static const QRegularExpression string(QStringLiteral("\"(?:[^\"\\\\]|\\\\.)*\""));
-        static const QRegularExpression key(QStringLiteral("(\"(?:[^\"\\\\]|\\\\.)*\")\\s*:"));
-        const HighlightColors colors = highlightColors();
-        apply(text, literal, colors.literal);
-        apply(text, number, colors.number);
-        apply(text, string, colors.string);
-        apply(text, key, colors.key, 1);
-    }
-
-    void highlightXml(const QString &text) {
-        static const QRegularExpression attribute(QStringLiteral("([A-Za-z_][\\w:.-]*)\\s*="));
-        static const QRegularExpression value(QStringLiteral("\"[^\"]*\"|'[^']*'"));
-        static const QRegularExpression tag(QStringLiteral("</?[A-Za-z_][\\w:.-]*|<\\?[\\w:.-]*|\\?>|/?>"));
-        const HighlightColors colors = highlightColors();
-        apply(text, attribute, colors.literal, 1);
-        apply(text, value, colors.string);
-        apply(text, tag, colors.key);
-        highlightXmlComments(text);
-    }
-
-    void highlightXmlComments(const QString &text) {
-        QTextCharFormat format;
-        format.setForeground(highlightColors().comment);
-        qsizetype start = previousBlockState() == insideComment ? 0 : text.indexOf(QStringLiteral("<!--"));
-        while (start >= 0) {
-            qsizetype end = text.indexOf(QStringLiteral("-->"), start);
-            if (end < 0) {
-                setFormat(start, text.length() - start, format);
-                setCurrentBlockState(insideComment);
-                return;
-            }
-            setFormat(start, end + 3 - start, format);
-            start = text.indexOf(QStringLiteral("<!--"), end + 3);
-        }
-    }
-
     Language currentLanguage = Language::Text;
 };
 
@@ -500,16 +521,41 @@ QTextCharFormat spanFormat(const TemplateSpan &span) {
     return format;
 }
 
+// TemplateHighlighter highlights the template expressions of an editor
+// (TPL-014). Where the editor holds a JSON or XML body, it applies the syntax
+// colors first and the expressions over them (HTTP-031); two highlighters on
+// one document would overwrite each other.
 class TemplateHighlighter : public QSyntaxHighlighter {
 public:
     using QSyntaxHighlighter::QSyntaxHighlighter;
 
+    void setLanguage(Language language) {
+        if (language != currentLanguage) {
+            currentLanguage = language;
+            rehighlight();
+        }
+    }
+
+    Language language() const {
+        return currentLanguage;
+    }
+
 protected:
     void highlightBlock(const QString &text) override {
+        int state = previousBlockState();
+        for (const SyntaxFormat &format : syntaxFormats(text, currentLanguage, &state)) {
+            QTextCharFormat character;
+            character.setForeground(format.color);
+            setFormat(static_cast<int>(format.start), static_cast<int>(format.length), character);
+        }
+        setCurrentBlockState(state);
         for (const TemplateSpan &span : templateSpans(text)) {
             setFormat(span.start, span.length, spanFormat(span));
         }
     }
+
+private:
+    Language currentLanguage = Language::Text;
 };
 
 // TemplateEdit edits a template. It highlights expressions, shows their
@@ -559,6 +605,16 @@ public:
         document()->setDocumentMargin(1);
         setMinimumHeight(0);
         setMaximumHeight(QWIDGETSIZE_MAX);
+    }
+
+    // setLanguage highlights the syntax of language below the template
+    // expressions (HTTP-031).
+    void setLanguage(Language language) {
+        highlighter->setLanguage(language);
+    }
+
+    Language language() const {
+        return highlighter->language();
     }
 
     // rehighlightAll highlights all template editors again, after the
@@ -875,14 +931,46 @@ public:
         releaseSearch();
     }
 
-    // show shows the text of source, which may be 0, all fold regions
-    // expanded (RSP-022). Ownership of source passes to the view, which
+    // show shows the text of source, which may be 0, completely if all
+    // holds. Without restore, all fold regions are expanded and the
+    // beginning is shown (RSP-031). Otherwise the collapsed fold regions and
+    // the top line of restore, as returned by state, are applied once the
+    // text is loaded, and a search does not expand them until the user
+    // changes it (RSP-032). Ownership of source passes to the view, which
     // releases the previous one.
-    void show(uintptr_t source, Language language) {
+    void show(uintptr_t source, Language language, bool all, const QJsonObject &restore) {
         release();
         handle = source;
         highlighter->setLanguage(language);
-        load(false);
+        load(all);
+        pendingRestore = restore;
+        keepFolds = !restore.isEmpty();
+    }
+
+    // state returns the collapsed fold regions, the top line and the view
+    // all setting as the user left them, or those still to be applied while
+    // loading, for showing the response again later (RSP-032). It is empty
+    // while no text is shown.
+    QJsonObject state() const {
+        if (!pendingRestore.isEmpty()) {
+            return pendingRestore;
+        }
+        if (handle == 0) {
+            return {};
+        }
+        std::vector<int> lines(collapsed.begin(), collapsed.end());
+        std::sort(lines.begin(), lines.end());
+        QJsonArray folded;
+        for (const int line : lines) {
+            folded.append(line);
+        }
+        return {{QStringLiteral("all"), viewAll}, {QStringLiteral("collapsed"), folded}, {QStringLiteral("top"), firstVisibleBlock().blockNumber()}};
+    }
+
+    // keepCollapsed decides whether a search may expand fold regions
+    // restored by show (RSP-032, SRCH-009, SRCH-010).
+    void keepCollapsed(bool keep) {
+        keepFolds = keep;
     }
 
     // load loads the displayed text again, completely if all holds (RSP-024).
@@ -890,6 +978,8 @@ public:
         ++generation;
         releaseSearch();
         viewAll = all;
+        pendingRestore = QJsonObject();
+        keepFolds = false;
         collapsed.clear();
         foldsReady = false;
         highlighter->setDocument(nullptr);
@@ -1025,7 +1115,7 @@ public:
         releaseSearch();
         searchHandle = source;
         bool expanded = false;
-        for (const int first : folds) {
+        for (const int first : keepFolds ? std::vector<int>() : folds) {
             int last = 0;
             int level = 0;
             if (isCollapsed(first) && foldAt(first, &last, &level)) {
@@ -1229,6 +1319,7 @@ private:
         }
         loading = false;
         foldsReady = true;
+        applyRestore();
         margin->update();
         if (pendingMatch >= 0) {
             goToMatch(pendingMatch);
@@ -1274,6 +1365,36 @@ private:
             portion = qMin(maximumChunkSize, portion * 2);
         }
         QTimer::singleShot(0, this, [this, old, portion]() { dispose(old, portion); });
+    }
+
+    // applyRestore collapses the fold regions of the state to restore and
+    // scrolls its top line to the top of the view (RSP-032).
+    void applyRestore() {
+        if (pendingRestore.isEmpty()) {
+            return;
+        }
+        const QJsonObject restore = pendingRestore;
+        pendingRestore = QJsonObject();
+        for (const QJsonValue &value : restore[QStringLiteral("collapsed")].toArray()) {
+            int last = 0;
+            int level = 0;
+            const int first = value.toInt();
+            if (foldAt(first, &last, &level)) {
+                collapseRegion(first, last);
+            }
+        }
+        refresh();
+        QTextBlock block = document()->findBlockByNumber(restore[QStringLiteral("top")].toInt());
+        while (block.isValid() && !block.isVisible()) {
+            block = block.previous();
+        }
+        if (!block.isValid()) {
+            return;
+        }
+        // Scrolling to the end first and then to the line puts it at the top.
+        setTextCursor(QTextCursor(block));
+        verticalScrollBar()->setValue(verticalScrollBar()->maximum());
+        ensureCursorVisible();
     }
 
     // collapseRegion hides the lines of a fold region after its first.
@@ -1342,6 +1463,10 @@ private:
     qint64 chunkSize = initialChunkSize;
     // collapsed holds the first lines of the collapsed fold regions.
     std::unordered_set<int> collapsed;
+    // pendingRestore is the state to apply once loaded; keepFolds keeps a
+    // search from expanding the restored fold regions (RSP-032).
+    QJsonObject pendingRestore;
+    bool keepFolds = false;
     // searchHandle references the search result shown, currentMatch the
     // selected match and pendingMatch a match to select once loaded.
     uintptr_t searchHandle = 0;
@@ -2328,6 +2453,24 @@ QWidget *createPartsEditor() {
     return container;
 }
 
+// updateBodyLanguage highlights the request body according to its body type
+// while it does not exceed the size limit of highlighting (HTTP-031). The
+// size is counted in characters, which needs no conversion while typing and
+// equals the size in bytes for ASCII text.
+void updateBodyLanguage() {
+    const QString type = views.bodyType->currentData().toString();
+    Language language = Language::Text;
+    if (type == QLatin1String("json")) {
+        language = Language::Json;
+    } else if (type == QLatin1String("xml")) {
+        language = Language::Xml;
+    }
+    if (views.requestBody->document()->characterCount() - 1 > highlightLimit) {
+        language = Language::Text;
+    }
+    views.requestBody->setLanguage(language);
+}
+
 QWidget *createBodyEditor() {
     auto *container = new QWidget();
     auto *layout = new QVBoxLayout(container);
@@ -2380,9 +2523,13 @@ QWidget *createBodyEditor() {
 
     QObject::connect(views.bodyType, QOverload<int>::of(&QComboBox::currentIndexChanged), container, [](int) {
         views.bodyPages->setCurrentIndex(bodyPage(views.bodyType->currentData().toString()));
+        updateBodyLanguage();
         editorChanged();
     });
-    QObject::connect(views.requestBody, &QPlainTextEdit::textChanged, container, editorChanged);
+    QObject::connect(views.requestBody, &QPlainTextEdit::textChanged, container, []() {
+        updateBodyLanguage();
+        editorChanged();
+    });
     QObject::connect(views.binaryPath, &QLineEdit::textChanged, container, editorChanged);
     QObject::connect(choose, &QPushButton::clicked, container, []() { chooseFile("binary", -1); });
     watchTable(views.formFields, editorChanged);
@@ -3266,6 +3413,14 @@ void startSearch() {
                                        {"serial", views.searchSerial}}}});
 }
 
+// searchChanged searches again after the user changed the search; only
+// then a search expands restored fold regions (RSP-032, SRCH-009, SRCH-010).
+void searchChanged() {
+    views.searchTimer->stop();
+    views.responseView->keepCollapsed(false);
+    startSearch();
+}
+
 // moveToMatch selects the next match, or the previous one if backwards is
 // set, and returns its line, or -1 (SRCH-008).
 int moveToMatch(bool backwards) {
@@ -3311,12 +3466,12 @@ QHBoxLayout *createSearchBar(QWidget *parent) {
     bar->addWidget(views.previousMatch);
     bar->addWidget(views.nextMatch);
     QObject::connect(views.searchField, &QLineEdit::textChanged, parent, []() { views.searchTimer->start(); });
-    QObject::connect(views.searchTimer, &QTimer::timeout, parent, startSearch);
-    QObject::connect(views.searchMode, &QComboBox::currentIndexChanged, parent, startSearch);
-    QObject::connect(views.matchCase, &QCheckBox::toggled, parent, startSearch);
+    QObject::connect(views.searchTimer, &QTimer::timeout, parent, searchChanged);
+    QObject::connect(views.searchMode, &QComboBox::currentIndexChanged, parent, searchChanged);
+    QObject::connect(views.matchCase, &QCheckBox::toggled, parent, searchChanged);
     QObject::connect(views.searchField, &QLineEdit::returnPressed, parent, []() {
         if (views.searchTimer->isActive()) {
-            startSearch();
+            searchChanged();
             return;
         }
         moveToMatch(QApplication::keyboardModifiers().testFlag(Qt::ShiftModifier));
@@ -4283,6 +4438,9 @@ void bridge_show_preferences(const char *data, size_t length) {
 
 void bridge_set_highlight_limit(int64_t limit) {
     highlightLimit = limit;
+    if (views.requestBody != nullptr) {
+        updateBodyLanguage();
+    }
 }
 
 void bridge_set_window_icon(const char *data, size_t length) {
@@ -4638,6 +4796,37 @@ int bridge_enter_highlight_limit(const char *text, size_t length) {
     return 0;
 }
 
+int bridge_request_body_color(int position, unsigned int *color) {
+    const QTextBlock block = views.requestBody->document()->findBlock(position);
+    const int offset = position - block.position();
+    for (const QTextLayout::FormatRange &range : block.layout()->formats()) {
+        if (offset >= range.start && offset < range.start + range.length && range.format.hasProperty(QTextFormat::ForegroundBrush)) {
+            *color = range.format.foreground().color().rgb() & 0xFFFFFF;
+            return 1;
+        }
+    }
+    *color = 0;
+    return 0;
+}
+
+void bridge_select_body_type(const char *type, size_t length) {
+    views.bodyType->setCurrentIndex(views.bodyType->findData(QString::fromUtf8(type, static_cast<qsizetype>(length))));
+}
+
+int bridge_view_all_checked(void) {
+    return views.viewAll->isChecked();
+}
+
+char *bridge_response_state(size_t *length) {
+    const QJsonObject state = views.responseView->state();
+    const QByteArray data = state.isEmpty() ? QByteArray() : QJsonDocument(state).toJson(QJsonDocument::Compact);
+    *length = static_cast<size_t>(data.size());
+    auto *result = static_cast<char *>(std::malloc(data.size() + 1));
+    std::memcpy(result, data.constData(), static_cast<size_t>(data.size()));
+    result[data.size()] = '\0';
+    return result;
+}
+
 int bridge_response_highlighted(void) {
     return views.responseView->highlighted();
 }
@@ -4688,8 +4877,9 @@ void bridge_sending_overlay_cancel(void) {
     views.sendingOverlay->clickCancel();
 }
 
-void bridge_show_response(const char *view, size_t view_length, uintptr_t source) {
+void bridge_show_response(const char *view, size_t view_length, uintptr_t source, const char *restore, size_t restore_length) {
     const QJsonObject response = QJsonDocument::fromJson(QByteArray(view, static_cast<qsizetype>(view_length))).object();
+    const QJsonObject restored = QJsonDocument::fromJson(QByteArray(restore, static_cast<qsizetype>(restore_length))).object();
     const QString state = response[QStringLiteral("state")].toString();
     const QJsonObject metrics = response[QStringLiteral("metrics")].toObject();
 
@@ -4721,12 +4911,15 @@ void bridge_show_response(const char *view, size_t view_length, uintptr_t source
     views.notice->setVisible(!notice.isEmpty());
 
     // A new response is shown with view all disabled (RSP-025) and all fold
-    // regions expanded (RSP-022).
+    // regions expanded (RSP-031), a response shown before as the user left
+    // it (RSP-032).
+    const bool truncated = response[QStringLiteral("truncated")].toBool();
+    const bool all = truncated && restored[QStringLiteral("all")].toBool();
     {
         const QSignalBlocker blocker(views.viewAll);
-        views.viewAll->setChecked(false);
+        views.viewAll->setChecked(all);
     }
-    views.viewAll->setVisible(response[QStringLiteral("truncated")].toBool());
+    views.viewAll->setVisible(truncated);
     views.paths = response[QStringLiteral("paths")].toBool();
     views.pathTimer->stop();
     views.responsePath->clear();
@@ -4738,7 +4931,7 @@ void bridge_show_response(const char *view, size_t view_length, uintptr_t source
                                   .arg(response[QStringLiteral("media_type")].toString(), formatSize(response[QStringLiteral("body_size")].toInteger())));
     views.binaryBody->setVisible(binary);
     views.responseView->setVisible(!binary);
-    views.responseView->show(source, languageFromName(response[QStringLiteral("language")].toString()));
+    views.responseView->show(source, languageFromName(response[QStringLiteral("language")].toString()), all, restored);
     startSearch();
     updateActions();
 
@@ -5207,7 +5400,7 @@ void bridge_search(const char *mode, const char *expression, int case_sensitive)
         views.matchCase->setChecked(case_sensitive != 0);
         views.searchField->setText(QString::fromUtf8(expression));
     }
-    startSearch();
+    searchChanged();
 }
 
 int bridge_search_count(void) {

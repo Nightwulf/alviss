@@ -335,6 +335,7 @@ func (presenter *Presenter) attach(workspace *model.Workspace, path string, read
 	presenter.runs = map[model.ULID]*chainRun{}
 	presenter.jars = map[jarKey]*cookiejar.Jar{}
 	presenter.picked = nil
+	presenter.forgetDisplays()
 	presenter.showSelected()
 	presenter.showWorkspace()
 }
@@ -358,8 +359,16 @@ func (presenter *Presenter) closeWorkspace() {
 	presenter.readOnly = false
 	presenter.selected = ""
 	presenter.expanded = nil
+	presenter.forgetDisplays()
 	presenter.showSelected()
 	presenter.showWorkspace()
+}
+
+// forgetDisplays forgets how the user left the responses of the workspace
+// closed (RSP-033).
+func (presenter *Presenter) forgetDisplays() {
+	presenter.display = nil
+	presenter.displays = map[model.ULID]*responseDisplay{}
 }
 
 // releaseWorkspace stops watching and releases the lock after all pending

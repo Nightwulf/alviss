@@ -243,6 +243,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **HTTP-028** *(withdrawn, replaced by HTTP-030)* Where a request or chain suppresses an inherited header, the client shall not send it.
 - **HTTP-029** The client shall apply headers defined on API level to all its requests, with headers of the same name defined on the request taking precedence. Chains define no headers.
 - **HTTP-030** Where a request suppresses an inherited header, the client shall not send it.
+- **HTTP-031** While the body type of a request is JSON or XML and the body does not exceed the size of RSP-034, the client shall highlight the syntax of the body in the body editor, in addition to the template expressions it contains (TPL-014).
 
 ### 2.10 MET – Metrics
 
@@ -265,7 +266,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 
 - **RSP-001** *(withdrawn, replaced by RSP-015)* The client shall display the response body in a raw view and, where the body is JSON, additionally in a *response tree*.
 - **RSP-002** *(withdrawn, replaced by RSP-016 and RSP-017)* The client shall pretty-print JSON and XML bodies in the raw view and allow switching to the original form.
-- **RSP-003** The client shall highlight the syntax of JSON and XML bodies in the response view.
+- **RSP-003** *(withdrawn, replaced by RSP-034)* The client shall highlight the syntax of JSON and XML bodies in the response view.
 - **RSP-004** *(withdrawn, replaced by RSP-019 to RSP-021)* When the user invokes *collapse all*, the client shall collapse all nodes of the response tree.
 - **RSP-005** *(withdrawn, replaced by RSP-019 to RSP-021)* When the user invokes *expand to level n* for n of 1 or 2, the client shall expand all nodes of the response tree up to depth n and collapse all deeper nodes.
 - **RSP-006** *(withdrawn, replaced by RSP-019 to RSP-021)* When the user invokes *expand all*, the client shall expand all nodes of the response tree.
@@ -294,8 +295,9 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **RSP-029** When a send operation fails, the client shall display the error message in the response column in at most two lines within the column width, shortened with "…" at the end if it is longer.
 - **RSP-030** When the user clicks a displayed error message, the client shall show the complete message in a popup from which it can be selected and copied.
 - **RSP-031** When the client displays a response for the first time in a session, the client shall show all fold regions expanded and the beginning of the response.
-- **RSP-032** When the client displays again a response that it has displayed before in the same session, the client shall restore the fold regions, the scroll position and the view all setting as the user left them. A response is the same as long as its request has not been sent again; a new send operation produces a new response.
-- **RSP-033** The client shall not store fold states, scroll positions or view all settings beyond the end of the session.
+- **RSP-032** When the client displays again a response that it has displayed before while the same workspace is open, the client shall restore the fold regions, the scroll position and the view all setting as the user left them. A response is the same as long as its request has not been sent again; a new send operation produces a new response.
+- **RSP-033** The client shall not keep fold states, scroll positions or view all settings beyond closing the workspace or the end of the session.
+- **RSP-034** Where the displayed text of a JSON or XML response body does not exceed a configurable size, by default 2 MiB, the client shall highlight its syntax in the response view.
 
 ### 2.12 SRCH – Search
 
@@ -307,8 +309,8 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **SRCH-006** *(withdrawn, replaced by SRCH-009)* While the response tree is active, the client shall match plain text and regular expressions against keys and scalar values, expand the tree to every matching node and highlight it.
 - **SRCH-007** *(withdrawn, replaced by SRCH-010 and SRCH-011)* In JSONPath mode, the client shall evaluate the expression against the response body, expand the response tree to every resulting node and highlight it.
 - **SRCH-008** The client shall display the number of matches and allow navigating to the next and previous match.
-- **SRCH-009** In plain text and regular expression mode, the client shall highlight all matches in the displayed text of the response view and expand every fold region that contains a match.
-- **SRCH-010** In JSONPath mode, the client shall evaluate the expression against the complete response body, highlight every resulting value within the displayed text and expand every fold region that contains one.
+- **SRCH-009** In plain text and regular expression mode, the client shall highlight all matches in the displayed text of the response view and expand every fold region that contains a match, except fold regions restored according to RSP-032 until the user changes the search.
+- **SRCH-010** In JSONPath mode, the client shall evaluate the expression against the complete response body, highlight every resulting value within the displayed text and expand every fold region that contains one, except fold regions restored according to RSP-032 until the user changes the search.
 - **SRCH-011** Where the response view displays only the beginning of the body, in JSONPath mode the client shall display the number of resulting values within the displayed text together with their total number.
 
 ### 2.13 XCH – Export and import

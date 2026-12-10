@@ -57,8 +57,12 @@ type fakeScreen struct {
 	// views holds all views shown, responses those of responses.
 	views     []responseView
 	responses []responseView
-	searches  []searchSummary
-	previews  []importPreview
+	// restores are the states to restore with the views shown;
+	// responseState is the state the response view returns.
+	restores      []string
+	responseState string
+	searches      []searchSummary
+	previews      []importPreview
 	// newWorkspaces are the file names proposed for new workspaces.
 	newWorkspaces []string
 	results       []*searchResult
@@ -326,11 +330,15 @@ func TestWorkspacePresenter(t *testing.T) {
 
 func (screen *fakeScreen) Dispatch(task func())    { screen.tasks <- task }
 func (screen *fakeScreen) SetSending(sending bool) {}
-func (screen *fakeScreen) ShowResponse(view responseView, encodedView string) {
+func (screen *fakeScreen) ShowResponse(view responseView, encodedView, restore string) {
 	screen.views = append(screen.views, view)
+	screen.restores = append(screen.restores, restore)
 	if view.State != stateNone {
 		screen.responses = append(screen.responses, view)
 	}
+}
+func (screen *fakeScreen) ResponseState() string {
+	return screen.responseState
 }
 func (screen *fakeScreen) SetWorkspace(snapshot string) {
 	var decoded workspaceSnapshot
