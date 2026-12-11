@@ -295,12 +295,14 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **RSP-029** When a send operation fails, the client shall display the error message in the response column in at most two lines within the column width, shortened with "…" at the end if it is longer.
 - **RSP-030** When the user clicks a displayed error message, the client shall show the complete message in a popup from which it can be selected and copied.
 - **RSP-031** When the client displays a response for the first time in a session, the client shall show all fold regions expanded and the beginning of the response.
-- **RSP-032** When the client displays again a response that it has displayed before while the same workspace is open, the client shall restore the fold regions, the scroll position and the view all setting as the user left them. A response is the same as long as its request has not been sent again; a new send operation produces a new response.
+- **RSP-032** *(withdrawn, replaced by RSP-038 and RSP-039)* When the client displays again a response that it has displayed before while the same workspace is open, the client shall restore the fold regions, the scroll position and the view all setting as the user left them. A response is the same as long as its request has not been sent again; a new send operation produces a new response.
 - **RSP-033** The client shall not keep fold states, scroll positions or view all settings beyond closing the workspace or the end of the session.
 - **RSP-034** Where the displayed text of a JSON or XML response body does not exceed a configurable size, by default 2 MiB, the client shall highlight its syntax in the response view.
 - **RSP-035** When the client displays again a response whose view it still retains, the client shall show the retained view with its fold regions, scroll position, view all setting and highlighting without loading the text of the response again.
 - **RSP-036** The client shall retain the views of displayed responses up to a total size of displayed text configurable in the preferences, by default 32 MiB, and shall discard the least recently displayed views first when the size is exceeded.
 - **RSP-037** When a request receives a new response or is deleted, or the workspace is closed, the client shall discard the retained views of its responses.
+- **RSP-038** When the client displays again a response whose view it still retains (RSP-035), the client shall show it with the fold regions, the scroll position and the view all setting as the user left them.
+- **RSP-039** When the client discards the retained view of a response, the client shall also discard its fold regions, scroll position and view all setting, so that the response is displayed again as described in RSP-031.
 
 ### 2.12 SRCH – Search
 
@@ -312,8 +314,8 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **SRCH-006** *(withdrawn, replaced by SRCH-009)* While the response tree is active, the client shall match plain text and regular expressions against keys and scalar values, expand the tree to every matching node and highlight it.
 - **SRCH-007** *(withdrawn, replaced by SRCH-010 and SRCH-011)* In JSONPath mode, the client shall evaluate the expression against the response body, expand the response tree to every resulting node and highlight it.
 - **SRCH-008** The client shall display the number of matches and allow navigating to the next and previous match.
-- **SRCH-009** In plain text and regular expression mode, the client shall highlight all matches in the displayed text of the response view and expand every fold region that contains a match, except fold regions restored according to RSP-032 until the user changes the search.
-- **SRCH-010** In JSONPath mode, the client shall evaluate the expression against the complete response body, highlight every resulting value within the displayed text and expand every fold region that contains one, except fold regions restored according to RSP-032 until the user changes the search.
+- **SRCH-009** In plain text and regular expression mode, the client shall highlight all matches in the displayed text of the response view and expand every fold region that contains a match, except fold regions restored according to RSP-038 until the user changes the search.
+- **SRCH-010** In JSONPath mode, the client shall evaluate the expression against the complete response body, highlight every resulting value within the displayed text and expand every fold region that contains one, except fold regions restored according to RSP-038 until the user changes the search.
 - **SRCH-011** Where the response view displays only the beginning of the body, in JSONPath mode the client shall display the number of resulting values within the displayed text together with their total number.
 
 ### 2.13 XCH – Export and import
@@ -377,6 +379,9 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **PLAT-014** When the user invokes *About Alviss*, the client shall display the Alviss image, the name, the version, the license GPL-3.0-only and a link to the repository.
 - **PLAT-015** The client shall report as its version the output of `git describe --tags` for the commit it was built from.
 - **PLAT-016** The client shall change the widths of the columns of the main window only when the user moves a splitter or resizes the window, and never because of the length of displayed content.
+- **PLAT-017** The main window shall show a status bar along its whole width below the three columns.
+- **PLAT-018** The status bar shall show the number of retained response views and the total size of their displayed text against the size configured for RSP-036, and shall update them whenever the retained views change.
+- **PLAT-019** Where the platform reports the resident memory of the process, the status bar shall show it and update it about every two seconds.
 
 ---
 

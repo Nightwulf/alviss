@@ -945,3 +945,27 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
   - Lowering the size in the preferences below the size of the retained responses discards the least recently displayed ones; displaying them again restores their state without a visible jump.
   - Manual verification: compare two large responses of a real API by switching between the requests several times.
 
+### T-74 Discard the fold state together with the retained view
+
+- **Milestone:** —
+- **Labels:** `area/rsp`, `area/bridge`, `type/feature`
+- **Requirements:** RSP-031, RSP-038, RSP-039
+- **Depends on:** T-73
+- **Description:** Since T-73, the fold regions, the scroll position and the view all setting of a response outlive its retained view: when the cache discards the document of a response, displaying the response again loads its text and restores the state remembered in Go. The fold state belongs to the retained view and goes with it. When the bridge discards the document of a response, for whatever reason, its fold state is gone as well, and the response is displayed again like for the first time: fully expanded from its beginning, without view all (RSP-031). Remove the restoring of a remembered state while loading together with everything that only serves it: the state remembered in Go per response, `collapseLoaded`, the concealed loading and the pending restore. A search keeps the fold regions of a view shown again until the user changes it (SRCH-009, SRCH-010).
+- **Acceptance criteria:**
+  - Switching between requests whose views are retained keeps their fold regions, scroll positions and view all settings.
+  - A response whose view was discarded, for example after lowering the size in the preferences, is displayed fully expanded from its beginning.
+  - Manual verification: collapse parts of a large response, lower the size in the preferences so that its view is discarded, and display it again.
+
+### T-75 Status bar with memory usage
+
+- **Milestone:** —
+- **Labels:** `area/plat`, `area/bridge`, `type/feature`
+- **Requirements:** PLAT-017, PLAT-018, PLAT-019
+- **Depends on:** T-73
+- **Description:** Whether the retained response views come near the configured size, and what that costs, is not visible. Add a status bar along the whole width of the main window below the three columns, like in IntelliJ. It shows the number of retained response views and the total size of their displayed text against the size configured in the preferences, for example `Responses: 7 kept, 11.4 / 32 MiB`, updated whenever the cache changes, and the resident memory of the whole process, updated about every two seconds. Where the platform does not report the resident memory, that part is not shown. Discarding a view shows no message, only the numbers change. The status bar is built so that further indicators can be added later; for now it shows only these. The JSONPath line below the response view stays where it is.
+- **Acceptance criteria:**
+  - Displaying responses increases the number and size of retained views; lowering the size in the preferences reduces them at once.
+  - Sending a request again, deleting it or closing the workspace updates the numbers.
+  - The resident memory follows the memory usage of the process.
+  - Manual verification: switch between several large responses and watch the status bar.
