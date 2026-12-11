@@ -300,7 +300,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **RSP-034** Where the displayed text of a JSON or XML response body does not exceed a configurable size, by default 2 MiB, the client shall highlight its syntax in the response view.
 - **RSP-035** When the client displays again a response whose view it still retains, the client shall show the retained view with its fold regions, scroll position, view all setting and highlighting without loading the text of the response again.
 - **RSP-036** The client shall retain the views of displayed responses up to a total size of displayed text configurable in the preferences, by default 32 MiB, and shall discard the least recently displayed views first when the size is exceeded.
-- **RSP-037** When a request is sent again or deleted, or the workspace is closed, the client shall discard the retained views of its responses.
+- **RSP-037** When a request receives a new response or is deleted, or the workspace is closed, the client shall discard the retained views of its responses.
 
 ### 2.12 SRCH – Search
 
