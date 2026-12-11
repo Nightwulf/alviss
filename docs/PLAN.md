@@ -931,3 +931,17 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
   - `bridge.h` is unchanged.
   - Every `.cpp` file in `bridge/` includes only the Qt headers it uses.
   - The diff of the code consists of moved code, includes and namespaces only.
+
+### T-73 Fast switching between retained responses
+
+- **Milestone:** —
+- **Labels:** `area/rsp`, `area/bridge`, `type/feature`
+- **Requirements:** RSP-035, RSP-036, RSP-037
+- **Depends on:** T-70, T-72
+- **Description:** Since T-70, switching between requests restores the fold regions and the scroll position of a response, but every switch rebuilds the view: the retained response is read from disk and prepared in Go again, the text is loaded into a new document in portions starting at the initial portion size, highlighted again, and the fold regions and the scroll position are applied only after loading, so the view jumps. For responses of 1 to 2 MB this takes about 1.5 s. Keep the finished document of every displayed response, with its highlighter, its fold regions and its scroll position, in a cache of the bridge and switch back to it without loading it again. The cache is bounded by the total size of displayed text, configurable in the preferences with a default of 32 MiB; the displayed response does not count, and the least recently displayed documents are discarded first. Sending a request again or deleting it discards its documents, closing the workspace discards all of them; a change of the highlighting limit (RSP-034) or of the appearance discards them as well. In Go, keep the prepared view of a response as long as its document is retained, and do not route switching through the save queue, so a running save does not delay it. When a document has been discarded, loading it again applies the fold regions while loading, shows the view only once the scroll position is set, and keeps the portion size reached by the previous load.
+- **Acceptance criteria:**
+  - Switching between two requests with responses of 1 to 2 MB and partly collapsed regions shows each response at once, with its fold regions, scroll position and highlighting.
+  - Sending one of the requests again shows its new response fully expanded; the other one keeps its state.
+  - Lowering the size in the preferences below the size of the retained responses discards the least recently displayed ones; displaying them again restores their state without a visible jump.
+  - Manual verification: compare two large responses of a real API by switching between the requests several times.
+
