@@ -61,8 +61,13 @@ type fakeScreen struct {
 	// responseState is the state the response view returns.
 	restores      []string
 	responseState string
-	searches      []searchSummary
-	previews      []importPreview
+	// keys are the keys of the responses shown; cacheLimits and forgotten
+	// record the limits of kept documents set and the documents discarded.
+	keys        []int64
+	cacheLimits []int64
+	forgotten   []forgottenResponses
+	searches    []searchSummary
+	previews    []importPreview
 	// newWorkspaces are the file names proposed for new workspaces.
 	newWorkspaces []string
 	results       []*searchResult
@@ -71,6 +76,12 @@ type fakeScreen struct {
 	// onConfirm is called whenever a question is asked.
 	answers   []bool
 	onConfirm func()
+}
+
+// forgottenResponses records a call of ForgetResponses.
+type forgottenResponses struct {
+	keys []int64
+	all  bool
 }
 
 func TestWorkspacePresenter(t *testing.T) {
@@ -330,12 +341,19 @@ func TestWorkspacePresenter(t *testing.T) {
 
 func (screen *fakeScreen) Dispatch(task func())    { screen.tasks <- task }
 func (screen *fakeScreen) SetSending(sending bool) {}
-func (screen *fakeScreen) ShowResponse(view responseView, encodedView, restore string) {
+func (screen *fakeScreen) ShowResponse(view responseView, encodedView, restore string, key int64) {
 	screen.views = append(screen.views, view)
 	screen.restores = append(screen.restores, restore)
+	screen.keys = append(screen.keys, key)
 	if view.State != stateNone {
 		screen.responses = append(screen.responses, view)
 	}
+}
+func (screen *fakeScreen) SetResponseCacheLimit(limit int64) {
+	screen.cacheLimits = append(screen.cacheLimits, limit)
+}
+func (screen *fakeScreen) ForgetResponses(keys []int64, all bool) {
+	screen.forgotten = append(screen.forgotten, forgottenResponses{keys: keys, all: all})
 }
 func (screen *fakeScreen) ResponseState() string {
 	return screen.responseState

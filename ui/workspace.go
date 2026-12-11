@@ -40,6 +40,7 @@ type command struct {
 	Line        int             `json:"line"`
 	Action      string          `json:"action"`
 	Column      int             `json:"column"`
+	Key         int64           `json:"key"`
 	State       json.RawMessage `json:"state"`
 }
 
@@ -157,6 +158,8 @@ func (presenter *Presenter) Command(text string) {
 		presenter.useAsActionTarget(received.Value, received.Position)
 	case "save_body":
 		presenter.saveBody(received.Path)
+	case "response_discarded":
+		presenter.responseDiscarded(received.Key)
 	case "response_path":
 		presenter.responsePath(received.Line, received.Column)
 	case "discard_token":
@@ -369,6 +372,9 @@ func (presenter *Presenter) closeWorkspace() {
 func (presenter *Presenter) forgetDisplays() {
 	presenter.display = nil
 	presenter.displays = map[model.ULID]*responseDisplay{}
+	// The bridge discards the documents of all responses (RSP-037).
+	presenter.kept = map[int64]*responseDisplay{}
+	presenter.screen.ForgetResponses(nil, true)
 }
 
 // releaseWorkspace stops watching and releases the lock after all pending

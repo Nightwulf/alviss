@@ -139,6 +139,7 @@ func (presenter *Presenter) applySettings(encoded json.RawMessage) {
 	presenter.log.setDebug(settings.LogLevel == state.LogLevelDebug)
 	presenter.screen.SetAppearance(settings.Appearance)
 	presenter.screen.SetHighlightLimit(int64(settings.HighlightLimitMiB) << 20)
+	presenter.screen.SetResponseCacheLimit(int64(settings.ResponseCacheMiB) << 20)
 	if vault, ok := presenter.store.(*secret.Vault); ok {
 		vault.SetLockAfter(time.Duration(settings.VaultLockMinutes) * time.Minute)
 	}

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"nightwulf.org/alviss/i18n"
+	"nightwulf.org/alviss/model"
 	"nightwulf.org/alviss/transport"
 )
 
@@ -73,6 +74,14 @@ type responseDisplay struct {
 	// state is the state returned by the bridge, see
 	// bridge_response_state in bridge.h, or empty.
 	state string
+	// request is the request the response belongs to.
+	request model.ULID
+	// key identifies the response for the bridge once it was shown, see
+	// bridge_show_response in bridge.h. view and encoded are its prepared
+	// view while the bridge keeps its document, else nil (RSP-035).
+	key     int64
+	view    *responseView
+	encoded string
 }
 
 type viewHeader struct {

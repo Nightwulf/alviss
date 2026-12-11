@@ -75,7 +75,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	runStarted = time.Now()
-	os.Exit(Run(Handlers{Started: started}, WindowState{Geometry: []byte("invalid"), SplitterState: []byte("invalid"), Appearance: "dark", HighlightLimit: 2 << 20,
+	os.Exit(Run(Handlers{Started: started}, WindowState{Geometry: []byte("invalid"), SplitterState: []byte("invalid"), Appearance: "dark", HighlightLimit: 2 << 20, ResponseCacheLimit: 32 << 20,
 		Splash: image, ShowSplash: true, AboutImage: image, Version: "v9.9.9"}, image))
 }
 
@@ -398,11 +398,11 @@ func TestShowLargeResponse(t *testing.T) {
 			t.Errorf("the UI thread was blocked for %v while loading after %s, want at most %v", maxDelay, name, freezeLimit)
 		}
 	}
-	observe(t, "showing the response", func() { ShowResponse(view, &textSource{text: text, limit: limit}, "") })
+	observe(t, "showing the response", func() { ShowResponse(view, &textSource{text: text, limit: limit}, "", 0) })
 	observe(t, "enabling view all", func() { setViewAll(true) })
-	observe(t, "showing another response", func() { ShowResponse(view, &textSource{text: text, limit: limit}, "") })
+	observe(t, "showing another response", func() { ShowResponse(view, &textSource{text: text, limit: limit}, "", 0) })
 	// An empty response stops loading the large one.
-	runOnUIThread(func() { ShowResponse(view, nil, "") })
+	runOnUIThread(func() { ShowResponse(view, nil, "", 0) })
 }
 
 func TestFolding(t *testing.T) {
@@ -429,7 +429,7 @@ func TestFolding(t *testing.T) {
 		t.Helper()
 		runOnUIThread(func() {
 			showMainWindow()
-			ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text), folds: folds}, "")
+			ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text), folds: folds}, "", 0)
 		})
 		for loading := true; loading; {
 			runOnUIThread(func() { loading = responseLoading() })
@@ -627,7 +627,7 @@ func TestSearch(t *testing.T) {
 		runOnUIThread(func() {
 			showMainWindow()
 			searchFor("text", "", false)
-			ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text), folds: folds}, "")
+			ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text), folds: folds}, "", 0)
 		})
 		for loading := true; loading; {
 			runOnUIThread(func() { loading = responseLoading() })
@@ -757,7 +757,7 @@ func TestSearch(t *testing.T) {
 		search(t, "text", "x")
 		commands = nil
 		runOnUIThread(func() {
-			ShowResponse(`{"state":"ok","language":"text"}`, &textSource{text: "x", limit: 1}, "")
+			ShowResponse(`{"state":"ok","language":"text"}`, &textSource{text: "x", limit: 1}, "", 0)
 		})
 		if len(commands) != 1 || !strings.Contains(commands[0], `"search"`) {
 			t.Errorf("commands = %v", commands)
@@ -807,12 +807,15 @@ func TestWrappers(t *testing.T) {
 			SetEnvironmentModified("e", true)
 			ShowMessage("message")
 			SetAppearance("light")
-			ShowPreferences(`{"appearance":"dark","secret_store":"system","vault_lock_minutes":15,"display_limit_mib":10}`)
+			ShowPreferences(`{"appearance":"dark","secret_store":"system","vault_lock_minutes":15,"display_limit_mib":10,"response_cache_mib":32}`)
 			SetSending(true)
 			SetSending(false)
 			SetResponsePath("$.a")
 			ShowImportPreview(`{"apis":[{"name":"Shop","conflict":true,"items":[{"kind":"group","name":"g","items":[{"kind":"request","name":"r","method":"GET"}]}],"environments":["Base environment"],"variables":["host"]}],"problems":[{"element":"script","reason":"unsupported"}]}`)
 			AskNewWorkspace("Shop.json")
+			SetResponseCacheLimit(32 << 20)
+			ForgetResponses([]int64{1, 2}, false)
+			ForgetResponses(nil, true)
 			SetAppearance("dark")
 		})
 	})
@@ -1034,7 +1037,7 @@ func TestStableColumns(t *testing.T) {
 	}
 	runOnUIThread(func() {
 		showMainWindow()
-		ShowResponse(`{"state":"none"}`, nil, "")
+		ShowResponse(`{"state":"none"}`, nil, "", 0)
 		ShowRequest(`{"id":"r","name":"request","method":"GET","url":"/","body":{"type":"none"}}`)
 		SetEditorTitle("request", false)
 		SetEnvironments(`{"api":"a","active":"e","environments":[{"id":"e","label":"staging"}]}`)
@@ -1043,7 +1046,7 @@ func TestStableColumns(t *testing.T) {
 
 	t.Run("PLAT-016/a long error message, request name, URL and environment name leave the column widths unchanged", func(t *testing.T) {
 		runOnUIThread(func() {
-			ShowResponse(`{"state":"error","error":"`+long+`"}`, nil, "")
+			ShowResponse(`{"state":"error","error":"`+long+`"}`, nil, "", 0)
 			SetEditorTitle(strings.Repeat("a very long request name ", 20), true)
 			SetComposedURL("https://example.org/"+strings.Repeat("segment/", 60), true)
 			SetEnvironments(`{"api":"a","active":"e","environments":[{"id":"e","label":"` + strings.Repeat("environment ", 20) + `"}]}`)
@@ -1074,21 +1077,21 @@ func TestStableColumns(t *testing.T) {
 		var lines []string
 		var opened bool
 		runOnUIThread(func() {
-			ShowResponse(`{"state":"error","error":"refused"}`, nil, "")
+			ShowResponse(`{"state":"error","error":"refused"}`, nil, "", 0)
 			lines = statusLines()
 		})
 		if len(lines) != 1 || lines[0] != "Error: refused" {
 			t.Errorf("lines = %q", lines)
 		}
 		runOnUIThread(func() {
-			ShowResponse(`{"state":"cancelled"}`, nil, "")
+			ShowResponse(`{"state":"cancelled"}`, nil, "", 0)
 			_, opened, _ = clickStatus()
 		})
 		if opened {
 			t.Error("a click on a status that is no error opened a popup")
 		}
 		runOnUIThread(func() {
-			ShowResponse(`{"state":"none"}`, nil, "")
+			ShowResponse(`{"state":"none"}`, nil, "", 0)
 			lines = statusLines()
 		})
 		if lines != nil {
@@ -1341,7 +1344,7 @@ func TestActionMenus(t *testing.T) {
 	t.Run("CHN-012/Use as action source sends the position clicked in a JSON response", func(t *testing.T) {
 		runOnUIThread(func() {
 			showMainWindow()
-			ShowResponse(`{"state":"ok","language":"json","paths":true}`, &textSource{text: text, limit: len(text)}, "")
+			ShowResponse(`{"state":"ok","language":"json","paths":true}`, &textSource{text: text, limit: len(text)}, "", 0)
 		})
 		for loading := true; loading; {
 			runOnUIThread(func() { loading = responseLoading() })
@@ -1355,7 +1358,7 @@ func TestActionMenus(t *testing.T) {
 			t.Errorf("enabled %v, commands = %q", enabled, commands)
 		}
 		runOnUIThread(func() {
-			ShowResponse(`{"state":"ok","language":"text"}`, &textSource{text: "plain", limit: 5}, "")
+			ShowResponse(`{"state":"ok","language":"text"}`, &textSource{text: "plain", limit: 5}, "", 0)
 			enabled = responseMenu(0, 0, false)
 		})
 		if enabled {
@@ -1580,7 +1583,7 @@ func TestPreferencesLogLevel(t *testing.T) {
 		var info, debug string
 		runOnUIThread(func() {
 			showMainWindow()
-			ShowPreferences(`{"appearance":"dark","secret_store":"system","vault_lock_minutes":15,"display_limit_mib":10,"log_level":"debug"}`)
+			ShowPreferences(`{"appearance":"dark","secret_store":"system","vault_lock_minutes":15,"display_limit_mib":10,"log_level":"debug","response_cache_mib":32}`)
 			before, debug = preferencesLogLevel(-1, false)
 			_, info = preferencesLogLevel(0, false)
 			after, _ = preferencesLogLevel(1, true)
@@ -1606,7 +1609,7 @@ func TestPreferencesHighlightLimit(t *testing.T) {
 		var accepted map[string]bool
 		runOnUIThread(func() {
 			showMainWindow()
-			ShowPreferences(`{"appearance":"dark","secret_store":"system","vault_lock_minutes":15,"display_limit_mib":10,"log_level":"info","highlight_limit_mib":2}`)
+			ShowPreferences(`{"appearance":"dark","secret_store":"system","vault_lock_minutes":15,"display_limit_mib":10,"log_level":"info","highlight_limit_mib":2,"response_cache_mib":32}`)
 			accepted = map[string]bool{}
 			for _, text := range []string{"0", "1025", "abc", "", "1024", "5"} {
 				accepted[text] = enterHighlightLimit(text)
@@ -1628,7 +1631,7 @@ func TestPreferencesHighlightLimit(t *testing.T) {
 		for idx, limit := range []int64{1 << 20, 4} {
 			runOnUIThread(func() {
 				SetHighlightLimit(limit)
-				ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text)}, "")
+				ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text)}, "", 0)
 			})
 			for loading := true; loading; {
 				runOnUIThread(func() { loading = responseLoading() })
@@ -1768,7 +1771,7 @@ func TestResponseRestore(t *testing.T) {
 	show := func(view, restore string) {
 		runOnUIThread(func() {
 			showMainWindow()
-			ShowResponse(view, &textSource{text: text, limit: len(text), folds: folds}, restore)
+			ShowResponse(view, &textSource{text: text, limit: len(text), folds: folds}, restore, 0)
 		})
 		wait()
 	}
@@ -1805,7 +1808,7 @@ func TestResponseRestore(t *testing.T) {
 		const restore = `{"all":false,"collapsed":[1,11],"top":120}`
 		runOnUIThread(func() {
 			showMainWindow()
-			ShowResponse(plain, &textSource{text: text, limit: len(text), folds: folds}, restore)
+			ShowResponse(plain, &textSource{text: text, limit: len(text), folds: folds}, restore, 0)
 		})
 		// While loading, the state still to be restored is reported.
 		if _, encoded := current(); encoded != restore {
@@ -1836,7 +1839,7 @@ func TestResponseRestore(t *testing.T) {
 			showMainWindow()
 			searchFor("text", "e", false)
 			commands = nil
-			ShowResponse(plain, &textSource{text: text, limit: len(text), folds: folds}, `{"all":false,"collapsed":[11],"top":0}`)
+			ShowResponse(plain, &textSource{text: text, limit: len(text), folds: folds}, `{"all":false,"collapsed":[11],"top":0}`, 0)
 		})
 		wait()
 		serial := func() int {
@@ -1859,7 +1862,7 @@ func TestResponseRestore(t *testing.T) {
 	})
 
 	t.Run("RSP-032/nothing is reported while no text is shown", func(t *testing.T) {
-		runOnUIThread(func() { ShowResponse(`{"state":"none"}`, nil, "") })
+		runOnUIThread(func() { ShowResponse(`{"state":"none"}`, nil, "", 0) })
 		if _, encoded := current(); encoded != "" {
 			t.Errorf("state = %q", encoded)
 		}

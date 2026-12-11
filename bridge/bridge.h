@@ -354,8 +354,30 @@ void bridge_set_sending(int sending);
 // is truncated, and collapses the fold regions and scrolls to the top line
 // once the text is loaded; a search does not expand these fold regions until
 // the user changes it (RSP-032). restore belongs to the caller and is
-// copied. It must be called on the UI thread.
-void bridge_show_response(const char *view, size_t view_length, uintptr_t source, const char *restore, size_t restore_length);
+// copied.
+//
+// key identifies the response, or is 0 for a view without identity. The
+// bridge keeps the finished documents of responses shown before, up to the
+// size set with bridge_set_response_cache_limit (RSP-035, RSP-036). If it
+// still holds the document of key, it shows that document as the user left
+// it, ignores restore and releases source at once. Whenever the bridge
+// discards the document of a response, it reports
+//   {"command": "response_discarded", "key": int}
+// through the event loop. It must be called on the UI thread.
+void bridge_show_response(const char *view, size_t view_length, uintptr_t source, const char *restore, size_t restore_length, int64_t key);
+
+// bridge_set_response_cache_limit sets the total length in bytes of the
+// displayed text of the responses whose documents the bridge keeps, not
+// counting the response shown, and discards the least recently shown
+// documents at once if they exceed it (RSP-036). It must be called on the
+// UI thread.
+void bridge_set_response_cache_limit(int64_t limit);
+
+// bridge_forget_responses discards the kept documents of the count
+// responses keys, or of all responses if all is not 0 (RSP-037). The
+// document of a response shown is discarded once another one is shown.
+// keys belongs to the caller. It must be called on the UI thread.
+void bridge_forget_responses(const int64_t *keys, size_t count, int all);
 
 // bridge_response_state returns how the user left the response shown, as
 // JSON {"all": bool, "collapsed": [int], "top": int}: view all, the first
@@ -633,8 +655,9 @@ void bridge_set_appearance(const char *mode, size_t length);
 
 // bridge_set_highlight_limit sets the size in bytes of the displayed text up
 // to which the response view highlights its syntax; larger texts are shown
-// without highlighting (RSP-003). It applies to the next response shown and
-// must be called on the UI thread.
+// without highlighting (RSP-003). It applies to the next response shown; a
+// changed size discards the kept documents of responses (RSP-036). It must
+// be called on the UI thread.
 void bridge_set_highlight_limit(int64_t limit);
 
 // bridge_show_preferences shows the preferences dialog and returns
@@ -642,7 +665,7 @@ void bridge_set_highlight_limit(int64_t limit);
 //   {"appearance": "dark" | "light" | "system", "secret_store": "system" |
 //    "vault", "vault_lock_minutes": int, "display_limit_mib": int,
 //    "show_splash": bool, "log_level": "info" | "debug",
-//    "highlight_limit_mib": int}
+//    "highlight_limit_mib": int, "response_cache_mib": int}
 // When the user accepts, the bridge calls bridgeCommand with
 //   {"command": "preferences", "state": settings as above}
 // The menu entry calls bridgeCommand with {"command": "show_preferences"}.

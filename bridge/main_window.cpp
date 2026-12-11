@@ -2,6 +2,7 @@
 #include "_cgo_export.h"
 #include "bridge_internal.h"
 #include "elided_label.h"
+#include "response_view.h"
 
 #include <QAction>
 #include <QApplication>
@@ -635,6 +636,17 @@ void bridge_show_preferences(const char *data, size_t length) {
     highlightLine->addWidget(new QLabel(QCoreApplication::translate("Preferences", "MiB")));
     highlightLine->addStretch();
     form->addRow(QCoreApplication::translate("Preferences", "Highlight bodies up to:"), highlightLine);
+    // A plain input field for whole MiB from 1 to 1024 (RSP-036).
+    auto *cacheLimit = new QLineEdit(QString::number(settings[QStringLiteral("response_cache_mib")].toInt()));
+    cacheLimit->setObjectName(QStringLiteral("response_cache"));
+    cacheLimit->setValidator(new QIntValidator(1, 1024, cacheLimit));
+    cacheLimit->setMaximumWidth(cacheLimit->fontMetrics().averageCharWidth() * 8);
+    cacheLimit->setToolTip(QCoreApplication::translate("Preferences", "Responses shown before are shown again at once while their texts together stay below this size. 1 to 1024 MiB."));
+    auto *cacheLine = new QHBoxLayout();
+    cacheLine->addWidget(cacheLimit);
+    cacheLine->addWidget(new QLabel(QCoreApplication::translate("Preferences", "MiB")));
+    cacheLine->addStretch();
+    form->addRow(QCoreApplication::translate("Preferences", "Keep shown responses up to:"), cacheLine);
     auto *splashScreen = new QCheckBox(QCoreApplication::translate("Preferences", "Show the splash screen at start"));
     splashScreen->setChecked(settings[QStringLiteral("show_splash")].toBool());
     form->addRow(QString(), splashScreen);
@@ -668,11 +680,13 @@ void bridge_show_preferences(const char *data, size_t length) {
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     layout->addWidget(buttons);
     dialog->setMinimumWidth(dialog->fontMetrics().averageCharWidth() * 80);
-    // OK is enabled only for a valid size.
-    QObject::connect(highlight, &QLineEdit::textChanged, dialog, [buttons, highlight]() {
-        buttons->button(QDialogButtonBox::Ok)->setEnabled(highlight->hasAcceptableInput());
-    });
-    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, [dialog, appearance, store, lock, limit, splashScreen, logLevel, highlight]() {
+    // OK is enabled only for valid sizes.
+    const auto validate = [buttons, highlight, cacheLimit]() {
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(highlight->hasAcceptableInput() && cacheLimit->hasAcceptableInput());
+    };
+    QObject::connect(highlight, &QLineEdit::textChanged, dialog, validate);
+    QObject::connect(cacheLimit, &QLineEdit::textChanged, dialog, validate);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, [dialog, appearance, store, lock, limit, splashScreen, logLevel, highlight, cacheLimit]() {
         QJsonObject state;
         state[QStringLiteral("appearance")] = appearance->currentData().toString();
         state[QStringLiteral("secret_store")] = store->currentData().toString();
@@ -681,6 +695,7 @@ void bridge_show_preferences(const char *data, size_t length) {
         state[QStringLiteral("show_splash")] = splashScreen->isChecked();
         state[QStringLiteral("log_level")] = logLevel->currentData().toString();
         state[QStringLiteral("highlight_limit_mib")] = highlight->text().toInt();
+        state[QStringLiteral("response_cache_mib")] = cacheLimit->text().toInt();
         sendCommand({{"command", "preferences"}, {"state", state}});
         dialog->accept();
     });
@@ -689,6 +704,10 @@ void bridge_show_preferences(const char *data, size_t length) {
 }
 
 void bridge_set_highlight_limit(int64_t limit) {
+    // Kept documents are highlighted according to the old size (RSP-036).
+    if (limit != highlightLimit && views.responseView != nullptr) {
+        views.responseView->clearCache();
+    }
     highlightLimit = limit;
     if (views.requestBody != nullptr) {
         updateBodyLanguage();

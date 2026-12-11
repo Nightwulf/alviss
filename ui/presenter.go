@@ -8,6 +8,7 @@ import (
 	"net/http/cookiejar"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,8 +28,10 @@ import (
 type screen interface {
 	Dispatch(task func())
 	SetSending(sending bool)
-	ShowResponse(view responseView, encodedView, restore string)
+	ShowResponse(view responseView, encodedView, restore string, key int64)
 	ResponseState() string
+	SetResponseCacheLimit(limit int64)
+	ForgetResponses(keys []int64, all bool)
 	SetResponsePath(path string)
 	ShowSearch(summary string, result *searchResult)
 	SetWorkspace(snapshot string)
@@ -109,9 +112,13 @@ type Presenter struct {
 	retainedFor     string
 	// display is how the response shown was left, or nil; displays holds
 	// that of the last response of every request of the open workspace
-	// (RSP-032, RSP-033).
+	// (RSP-032, RSP-033). kept holds the responses whose views are kept
+	// while the bridge keeps their documents, by key; lastKey is the key
+	// given last (RSP-035).
 	display  *responseDisplay
 	displays map[model.ULID]*responseDisplay
+	kept     map[int64]*responseDisplay
+	lastKey  int64
 	// pendingImport is the import shown in the preview, or nil.
 	pendingImport *importJob
 
@@ -151,7 +158,7 @@ func newPresenter(view screen, client *transport.Client, saved state.State, stor
 	}
 	return &Presenter{screen: view, client: client, saves: newSaver(), state: saved, stores: stores, settings: state.DefaultSettings(), tokens: auth.NewTokenCache(),
 		runs: map[model.ULID]*chainRun{}, now: time.Now, jars: map[jarKey]*cookiejar.Jar{}, log: &requestLog{},
-		displays: map[model.ULID]*responseDisplay{}}
+		displays: map[model.ULID]*responseDisplay{}, kept: map[int64]*responseDisplay{}}
 }
 
 // Handlers returns the handlers that connect the bridge to the presenter.
@@ -172,7 +179,8 @@ func (presenter *Presenter) Handlers() bridge.Handlers {
 // WindowState returns the initial state of the main window.
 func (presenter *Presenter) WindowState() bridge.WindowState {
 	return bridge.WindowState{Geometry: presenter.state.WindowGeometry, SplitterState: presenter.state.SplitterState, Appearance: presenter.settings.Appearance,
-		ShowSplash: presenter.settings.ShowSplash, HighlightLimit: int64(presenter.settings.HighlightLimitMiB) << 20}
+		ShowSplash: presenter.settings.ShowSplash, HighlightLimit: int64(presenter.settings.HighlightLimitMiB) << 20,
+		ResponseCacheLimit: int64(presenter.settings.ResponseCacheMiB) << 20}
 }
 
 // Started reopens the workspace that was open when the client was last
@@ -353,7 +361,7 @@ func (presenter *Presenter) send(workspace *model.Workspace, job sendJob, fetche
 			view = buildView(response, err, bridge.DecodeText, limit)
 		}
 		// Every send operation produces a new response (RSP-032).
-		view.display = &responseDisplay{}
+		view.display = &responseDisplay{request: request.ID}
 		view.EffectiveRequest = maskSecrets(view.EffectiveRequest, masked, prepared.Replacements)
 		view.Error = maskSecrets(view.Error, masked, prepared.Replacements)
 		var retained *retainedResponse
@@ -384,6 +392,9 @@ func (presenter *Presenter) send(workspace *model.Workspace, job sendJob, fetche
 			if retained != nil {
 				if workspace == presenter.workspace {
 					presenter.displays[request.ID] = view.display
+					// The views of the former responses are discarded
+					// (RSP-037).
+					presenter.forgetViews([]model.ULID{request.ID}, view.display)
 				}
 				presenter.retain(workspace.ID, request.ID, retained, response.Body)
 			}
@@ -414,13 +425,52 @@ func (presenter *Presenter) show(view responseView, encodedView string) {
 	}
 	presenter.display = view.display
 	restore := ""
-	if view.display != nil {
-		restore = view.display.state
+	var key int64
+	if display := view.display; display != nil {
+		restore = display.state
+		// The view is kept while the bridge keeps the document of the
+		// response, so that showing it again needs neither the retained
+		// response nor preparing it again (RSP-035).
+		if display.key == 0 {
+			presenter.lastKey++
+			display.key = presenter.lastKey
+		}
+		key = display.key
+		kept := view
+		display.view, display.encoded = &kept, encodedView
+		presenter.kept[key] = display
 	}
 	presenter.shown = view.text
 	presenter.shownBody = view.received
 	presenter.shownGeneration++
-	presenter.screen.ShowResponse(view, encodedView, restore)
+	presenter.screen.ShowResponse(view, encodedView, restore, key)
+}
+
+// forgetViews releases the kept views of the responses of requests but
+// keep and lets the bridge discard their documents, also those of chain
+// runs (RSP-037).
+func (presenter *Presenter) forgetViews(requests []model.ULID, keep *responseDisplay) {
+	var keys []int64
+	for key, display := range presenter.kept {
+		if display != keep && slices.Contains(requests, display.request) {
+			display.view, display.encoded = nil, ""
+			delete(presenter.kept, key)
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) > 0 {
+		slices.Sort(keys)
+		presenter.screen.ForgetResponses(keys, false)
+	}
+}
+
+// responseDiscarded releases the kept view of the response key, whose
+// document the bridge discarded (RSP-036).
+func (presenter *Presenter) responseDiscarded(key int64) {
+	if display := presenter.kept[key]; display != nil {
+		display.view, display.encoded = nil, ""
+		delete(presenter.kept, key)
+	}
 }
 
 // saveBody writes the body of the shown response as received, after content
@@ -524,14 +574,24 @@ func (bridgeScreen) Confirm(question string, answered func(bool)) {
 }
 
 // ShowResponse shows view, whose JSON description is encodedView, as restore
-// describes.
-func (bridgeScreen) ShowResponse(view responseView, encodedView, restore string) {
+// describes, or the kept document of the response key.
+func (bridgeScreen) ShowResponse(view responseView, encodedView, restore string, key int64) {
 	// not testable: forwards to the bridge, see above.
 	var source bridge.ResponseSource
 	if view.text != nil {
 		source = view.text
 	}
-	bridge.ShowResponse(encodedView, source, restore)
+	bridge.ShowResponse(encodedView, source, restore, key)
+}
+
+func (bridgeScreen) SetResponseCacheLimit(limit int64) {
+	// not testable: forwards to the bridge, see above.
+	bridge.SetResponseCacheLimit(limit)
+}
+
+func (bridgeScreen) ForgetResponses(keys []int64, all bool) {
+	// not testable: forwards to the bridge, see above.
+	bridge.ForgetResponses(keys, all)
 }
 
 func (bridgeScreen) ResponseState() string {

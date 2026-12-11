@@ -111,6 +111,9 @@ type WindowState struct {
 	// HighlightLimit is the size in bytes up to which the response view
 	// highlights a body, see SetHighlightLimit; zero keeps the default.
 	HighlightLimit int64
+	// ResponseCacheLimit is the size of the kept documents of responses,
+	// see SetResponseCacheLimit; zero keeps the default.
+	ResponseCacheLimit int64
 	// Splash is the image of the splash screen, shown at start if ShowSplash
 	// holds (PLAT-011, PLAT-013). AboutImage and Version are shown in the
 	// About dialog (PLAT-014, PLAT-015).
@@ -133,6 +136,9 @@ func Run(eventHandlers Handlers, window WindowState, icon []byte) int {
 	}
 	if window.HighlightLimit > 0 {
 		SetHighlightLimit(window.HighlightLimit)
+	}
+	if window.ResponseCacheLimit > 0 {
+		SetResponseCacheLimit(window.ResponseCacheLimit)
 	}
 	C.bridge_set_window_icon(bytesData(icon), C.size_t(len(icon)))
 	C.bridge_set_about(stringData(window.Version), C.size_t(len(window.Version)), bytesData(window.AboutImage), C.size_t(len(window.AboutImage)))
@@ -323,14 +329,33 @@ func SetSending(sending bool) {
 // ShowResponse shows a response, described as JSON as at bridge_show_response
 // in bridge.h. source provides the displayed text, or is nil if the response
 // has no body. restore is a state returned by ResponseState for showing the
-// response as the user left it, or empty (RSP-031, RSP-032). It must be
-// called on the UI thread.
-func ShowResponse(responseView string, source ResponseSource, restore string) {
+// response as the user left it, or empty (RSP-031, RSP-032). key identifies
+// the response, or is 0; the bridge shows the kept document of key again
+// instead of loading source (RSP-035). It must be called on the UI thread.
+func ShowResponse(responseView string, source ResponseSource, restore string, key int64) {
 	var handle C.uintptr_t
 	if source != nil {
 		handle = C.uintptr_t(cgo.NewHandle(source))
 	}
-	C.bridge_show_response(stringData(responseView), C.size_t(len(responseView)), handle, stringData(restore), C.size_t(len(restore)))
+	C.bridge_show_response(stringData(responseView), C.size_t(len(responseView)), handle, stringData(restore), C.size_t(len(restore)), C.int64_t(key))
+}
+
+// SetResponseCacheLimit sets the total length in bytes of the displayed text
+// of the responses whose documents the bridge keeps (RSP-036). It must be
+// called on the UI thread.
+func SetResponseCacheLimit(limit int64) {
+	C.bridge_set_response_cache_limit(C.int64_t(limit))
+}
+
+// ForgetResponses lets the bridge discard the kept documents of the
+// responses keys, or of all responses if all holds (RSP-037). It must be
+// called on the UI thread.
+func ForgetResponses(keys []int64, all bool) {
+	var first *C.int64_t
+	if len(keys) > 0 {
+		first = (*C.int64_t)(unsafe.Pointer(&keys[0]))
+	}
+	C.bridge_forget_responses(first, C.size_t(len(keys)), boolValue(all))
 }
 
 // ResponseState returns how the user left the response shown, for showing

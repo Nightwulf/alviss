@@ -154,7 +154,12 @@ void bridge_init(void) {
 }
 
 void bridge_set_appearance(const char *mode, size_t length) {
+    const QString previous = appearanceMode;
     appearanceMode = QString::fromUtf8(mode, static_cast<qsizetype>(length));
+    // Kept documents are highlighted in the old colors (RSP-036).
+    if (appearanceMode != previous && views.responseView != nullptr) {
+        views.responseView->clearCache();
+    }
     applyAppearance();
 }
 

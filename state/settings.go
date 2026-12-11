@@ -24,6 +24,9 @@ const (
 	// that can be set.
 	DefaultHighlightLimitMiB = 2
 	MaxLimitMiB              = 1024
+	// DefaultResponseCacheMiB is the default total size in MiB of the
+	// displayed text of the responses whose views are kept (RSP-036).
+	DefaultResponseCacheMiB = 32
 
 	// LogLevelInfo logs method, status and duration of each request;
 	// LogLevelDebug also its content, masked (PRIV-003).
@@ -62,6 +65,10 @@ type Settings struct {
 	// highlights the syntax of a body; larger bodies are shown without
 	// highlighting, so that slower computers stay responsive (RSP-003).
 	HighlightLimitMiB int `json:"highlight_limit_mib"`
+	// ResponseCacheMiB is the total size in MiB of the displayed text of the
+	// responses shown before whose views are kept, so that they are shown
+	// again at once (RSP-036).
+	ResponseCacheMiB int `json:"response_cache_mib"`
 	// LogLevel is LogLevelInfo or LogLevelDebug, which writes request and
 	// response content, masked, to the log file (PRIV-003).
 	LogLevel string `json:"log_level"`
@@ -71,7 +78,7 @@ type Settings struct {
 func DefaultSettings() Settings {
 	return Settings{Appearance: AppearanceDark, VaultLockMinutes: DefaultVaultLockMinutes, SecretStore: SecretStoreSystem,
 		DisplayLimitMiB: DefaultDisplayLimitMiB, ShowSplash: true, LogLevel: LogLevelInfo,
-		HighlightLimitMiB: DefaultHighlightLimitMiB}
+		HighlightLimitMiB: DefaultHighlightLimitMiB, ResponseCacheMiB: DefaultResponseCacheMiB}
 }
 
 // Normalized returns the settings with invalid values replaced by their
@@ -96,6 +103,9 @@ func (settings Settings) Normalized() Settings {
 	}
 	if settings.HighlightLimitMiB <= 0 || settings.HighlightLimitMiB > MaxLimitMiB {
 		settings.HighlightLimitMiB = defaults.HighlightLimitMiB
+	}
+	if settings.ResponseCacheMiB <= 0 || settings.ResponseCacheMiB > MaxLimitMiB {
+		settings.ResponseCacheMiB = defaults.ResponseCacheMiB
 	}
 	if settings.LogLevel != LogLevelDebug {
 		settings.LogLevel = LogLevelInfo

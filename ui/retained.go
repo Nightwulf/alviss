@@ -84,13 +84,20 @@ func (presenter *Presenter) showRetained() {
 	if key == presenter.retainedFor {
 		return
 	}
-	presenter.retainedFor = key
-	presenter.retainedRequest++
 	// The retained response is the last response of the request; it keeps
 	// how the user left it (RSP-032).
 	display := presenter.displays[request.ID]
+	if display != nil && display.view != nil {
+		// Its view is still kept, so it is shown at once, without waiting
+		// for pending saves (RSP-035).
+		presenter.show(*display.view, display.encoded)
+		presenter.retainedFor = key
+		return
+	}
+	presenter.retainedFor = key
+	presenter.retainedRequest++
 	if display == nil {
-		display = &responseDisplay{}
+		display = &responseDisplay{request: request.ID}
 		presenter.displays[request.ID] = display
 	}
 	generation, workspace, responses := presenter.retainedRequest, presenter.workspace.ID, presenter.responses
@@ -131,6 +138,7 @@ func retainedKey(workspace *model.Workspace, request model.ULID) string {
 // deleteRetained deletes the retained responses of requests in the order of
 // all saves (MET-010).
 func (presenter *Presenter) deleteRetained(requests []model.ULID) {
+	presenter.forgetViews(requests, nil)
 	responses, workspace := presenter.responses, presenter.workspace.ID
 	if responses == nil || len(requests) == 0 {
 		return

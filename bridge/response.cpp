@@ -44,6 +44,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <unordered_set>
 #include <vector>
 
 namespace bridge_internal {
@@ -348,6 +349,10 @@ private:
 
 namespace {
 
+// responseCacheLimit is the size of the kept documents of responses, set
+// before the response view may exist (RSP-036).
+qint64 responseCacheLimit = 32 * 1024 * 1024;
+
 QWidget *createResponseView() {
     auto *view = new QWidget();
     auto *layout = new QVBoxLayout(view);
@@ -374,6 +379,7 @@ QWidget *createResponseView() {
     views.viewAll->setToolTip(QCoreApplication::translate("ResponseView", "The body is long, so only its beginning is shown. Show the complete body."));
     views.viewAll->hide();
     views.responseView = new ResponseView();
+    views.responseView->setCacheLimit(responseCacheLimit);
     views.responsePath = new QLineEdit();
     views.responsePath->setReadOnly(true);
     views.responsePath->setPlaceholderText(QCoreApplication::translate("ResponseView", "Place the cursor on a value to see its JSONPath"));
@@ -618,7 +624,7 @@ void bridge_sending_overlay_cancel(void) {
     views.sendingOverlay->clickCancel();
 }
 
-void bridge_show_response(const char *view, size_t view_length, uintptr_t source, const char *restore, size_t restore_length) {
+void bridge_show_response(const char *view, size_t view_length, uintptr_t source, const char *restore, size_t restore_length, int64_t key) {
     const QJsonObject response = QJsonDocument::fromJson(QByteArray(view, static_cast<qsizetype>(view_length))).object();
     const QJsonObject restored = QJsonDocument::fromJson(QByteArray(restore, static_cast<qsizetype>(restore_length))).object();
     const QString state = response[QStringLiteral("state")].toString();
@@ -672,7 +678,11 @@ void bridge_show_response(const char *view, size_t view_length, uintptr_t source
                                   .arg(response[QStringLiteral("media_type")].toString(), formatSize(response[QStringLiteral("body_size")].toInteger())));
     views.binaryBody->setVisible(binary);
     views.responseView->setVisible(!binary);
-    views.responseView->show(source, languageFromName(response[QStringLiteral("language")].toString()), all, restored);
+    if (views.responseView->show(source, languageFromName(response[QStringLiteral("language")].toString()), all, restored, key)) {
+        // A document shown again keeps its own view all setting (RSP-035).
+        const QSignalBlocker blocker(views.viewAll);
+        views.viewAll->setChecked(views.responseView->viewAllEnabled());
+    }
     startSearch();
     updateActions();
 
@@ -789,4 +799,22 @@ int bridge_response_click_fold(int line, int right) {
 int bridge_response_line_visible(int line) {
     const QTextBlock block = views.responseView->document()->findBlockByNumber(line);
     return block.isValid() && block.isVisible();
+}
+
+void bridge_set_response_cache_limit(int64_t limit) {
+    responseCacheLimit = limit;
+    if (views.responseView != nullptr) {
+        views.responseView->setCacheLimit(limit);
+    }
+}
+
+void bridge_forget_responses(const int64_t *keys, size_t count, int all) {
+    if (views.responseView == nullptr) {
+        return;
+    }
+    if (all != 0) {
+        views.responseView->clearCache();
+        return;
+    }
+    views.responseView->forget(std::unordered_set<int64_t>(keys, keys + count));
 }
