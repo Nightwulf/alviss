@@ -668,6 +668,24 @@ func measureMainWindow(width, height int) (columns, minimums [3]int) {
 	return columns, minimums
 }
 
+// columnBand is the top band of a column of the main window and the top of
+// the content below it, in window coordinates.
+type columnBand struct {
+	Top, Bottom, Content int
+}
+
+// measureBands returns the bands of the three columns of the main window
+// (PLAT-020). It must be called on the UI thread.
+func measureBands() [3]columnBand {
+	var positions [9]C.int
+	C.bridge_measure_bands(&positions[0], C.int(len(positions)/3))
+	var bands [3]columnBand
+	for idx := range bands {
+		bands[idx] = columnBand{Top: int(positions[3*idx]), Bottom: int(positions[3*idx+1]), Content: int(positions[3*idx+2])}
+	}
+	return bands
+}
+
 // showMainWindow creates and shows a main window. It must be called on the UI
 // thread.
 func showMainWindow() {

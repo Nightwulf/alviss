@@ -382,6 +382,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **PLAT-017** The main window shall show a status bar along its whole width below the three columns.
 - **PLAT-018** The status bar shall show the number of retained response views and the total size of their displayed text against the size configured for RSP-036, and shall update them whenever the retained views change.
 - **PLAT-019** Where the platform reports the resident memory of the process, the status bar shall show it and update it about every two seconds.
+- **PLAT-020** The main window shall show, from top to bottom and without overlap, the menu bar, a band of the same height in all three columns with the environment selector, the title of the selected element and the summary of the response, and below it the contents of the three columns, beginning at the same height.
 
 ---
 

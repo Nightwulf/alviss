@@ -60,7 +60,7 @@ These apply to every ticket in addition to its own criteria:
 | M4 – Environments & templates | Environments, variables and templates work. |
 | M5 – Secrets & authentication | Secrets are stored safely, all authentication types work. |
 | M5.5 – Foldable response view | After this milestone you can read every JSON or XML response pretty-printed in a single response view and fold it: a left click on a fold marker collapses or expands one fold region, a right click collapses or expands all fold regions of the same level. Bodies above 10 MiB show their beginning, and *view all* shows them completely. The cursor position shows its JSONPath. |
-| M6 – Extractions & chaining | Closed; extractions and chains moved to M8. |
+| M6 – Extractions & chaining | Closed; chains moved to M8, extractions to M10. |
 | M7 – Response view & search | Configurable size limit, binary bodies, JSONPath evaluator, search. |
 | M7.5 – Ready for daily work | After this milestone you can install Alviss as a Debian or Arch package, see the last response of every request when you select it, also after a restart, import your collections from Insomnia, Bruno and OpenAPI, and see the splash screen and the About dialog. |
 | M7.6 – Insomnia workspaces | After this milestone you can import a complete Insomnia workspace with its top-level folders as APIs, with base URLs separated from request paths, also when no workspace is open; OpenAPI documents can be imported without an open workspace as well. |
@@ -68,8 +68,8 @@ These apply to every ticket in addition to its own criteria:
 | M7.8 – Refinements from daily work | After this milestone you can rename the base environment of every API; it stays the fallback and cannot be deleted. |
 | M7.9 – Refinements from daily work | After this milestone a base URL entered without scheme is completed with `http://` or `https://` depending on the host, and requests without valid base URL are refused with a clear message instead of being sent to a bare path. |
 | M8 – HTTP completeness & persistence | After this milestone you can build chains of requests in an API, in which values from a response fill later requests, run them as a whole, use a chain as authentication of other requests and mark requests as *warn before execute*; imports put all requests directly into their API, and existing groups are dissolved into their API. Chains refer to the requests of their API without containing them. Also TLS options, proxy, redirects, cookies, logging, and a stable layout on long error messages. |
-| M9 – Import & export | Export and import of Alviss files. |
-| M10 – Platform integration & packaging | Native look, packages for Linux and macOS. |
+| M9 – Export & platform integration | After this milestone you can export the whole workspace, an API, a chain or a request and import it again, and install Alviss on Linux on x86-64, arm64 and riscv64 and on macOS through Homebrew, with the native look and shortcuts of each platform and the Keychain on macOS. Also a clearer wording of chain authentication. |
+| M10 – Extractions | After this milestone you can define named extractions per request from body, header and status, with sensitive marking and lifetime, and create one from the response view. |
 
 ---
 
@@ -444,11 +444,11 @@ Order of work: T-12, T-13, T-14, T-16, T-17, T-52, T-18.
 
 ### T-29 Keychain backend
 
-- **Milestone:** M5 – Secrets & authentication
+- **Milestone:** M9 – Export & platform integration (deferred from M5)
 - **Labels:** `area/sec`, `type/feature`, `platform/macos`
 - **Requirements:** SEC-004 (macOS)
 - **Depends on:** T-25
-- **Description:** Implement the Keychain backend according to SPECS Appendix C.3 through the Security framework (`SecItem` API) via cgo.
+- **Description:** Implement the Keychain backend according to SPECS Appendix C.3 through the Security framework (`SecItem` API) via cgo. The backend was written in M5 without access to macOS; it is built and verified on a Mac together with the macOS bundle (T-51).
 - **Acceptance criteria:**
   - Items can be created, read and deleted on macOS.
   - The Linux build is not affected.
@@ -509,7 +509,7 @@ Order of work: T-12, T-13, T-14, T-16, T-17, T-52, T-18.
 
 ## M6 – Extractions & chaining
 
-Closed. Its tickets T-33 and T-38 moved to M8 together with chains; the former automatic chaining (T-34, T-35, T-36) stays deferred, see `TODO.md`.
+Closed. Chains came with M8; its tickets T-33 and T-38 moved to M10; the former automatic chaining (T-34, T-35, T-36) stays deferred, see `TODO.md`.
 
 ---
 
@@ -569,7 +569,7 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 
 - **Milestone:** M7.5 – Ready for daily work
 - **Labels:** `area/met`, `type/feature`
-- **Requirements:** MET-007, MET-008, MET-010, MET-011, MET-012 (MET-009 follows with the extractions in M6)
+- **Requirements:** MET-007, MET-008, MET-010, MET-011, MET-012 (MET-009 follows with the extractions in M10)
 - **Depends on:** T-16, T-18
 - **Description:** Retain the last response of every request with metrics and effective request, persist it in the state directory with restrictive permissions, and delete retained responses of deleted requests. When a request is selected, show its retained response together with the date and time it was received.
 - **Acceptance criteria:**
@@ -806,32 +806,11 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 
 ---
 
-## M9 – Import & export
-
-### T-33 Extraction definitions
-
-- **Milestone:** M9 – Import & export
-- **Labels:** `area/ext`, `type/feature`
-- **Requirements:** EXT-001, EXT-002, EXT-003, EXT-004, EXT-005, EXT-006, EXT-007, EXT-008
-- **Depends on:** T-18, T-32
-- **Description:** Implement extractions per request with the sources body, header and status, the sensitive marking and lifetimes, and an editor for them.
-- **Acceptance criteria:**
-  - A lifetime taken from a response field is honored.
-  - Sensitive values are masked wherever they are displayed.
-
-### T-38 Create extraction from the response view
-
-- **Milestone:** M9 – Import & export
-- **Labels:** `area/rsp`, `type/feature`
-- **Requirements:** RSP-028
-- **Depends on:** T-33, T-56
-- **Description:** Offer *create extraction* in the context menu of the response view on JSON bodies. Create the extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference in display form to the clipboard.
-- **Acceptance criteria:**
-  - The created extraction yields exactly the value at the cursor.
+## M9 – Export & platform integration
 
 ### T-45 Export
 
-- **Milestone:** M9 – Import & export
+- **Milestone:** M9 – Export & platform integration
 - **Labels:** `area/xch`, `type/feature`
 - **Requirements:** XCH-032, XCH-033, XCH-004
 - **Depends on:** T-13, T-46
@@ -842,7 +821,7 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 
 ### T-69 Clearer wording of chain authentication
 
-- **Milestone:** M9 – Import & export
+- **Milestone:** M9 – Export & platform integration
 - **Labels:** `area/auth`, `area/chn`, `type/feature`
 - **Requirements:** AUTH-015
 - **Depends on:** T-67
@@ -850,13 +829,9 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 - **Acceptance criteria:**
   - The tooltip shows the new text.
 
----
-
-## M10 – Platform integration & packaging
-
 ### T-49 Native look and shortcuts
 
-- **Milestone:** M10 – Platform integration & packaging
+- **Milestone:** M9 – Export & platform integration
 - **Labels:** `area/plat`, `type/feature`
 - **Requirements:** PLAT-004, PLAT-007
 - **Depends on:** T-02
@@ -866,7 +841,7 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 
 ### T-50 Linux packaging
 
-- **Milestone:** M10 – Platform integration & packaging
+- **Milestone:** M9 – Export & platform integration
 - **Labels:** `area/build`, `area/plat`, `type/feature`
 - **Requirements:** PLAT-001, PLAT-002
 - **Depends on:** T-49, T-59
@@ -876,7 +851,7 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 
 ### T-51 macOS bundle and Homebrew formula
 
-- **Milestone:** M10 – Platform integration & packaging
+- **Milestone:** M9 – Export & platform integration
 - **Labels:** `area/build`, `area/plat`, `type/feature`, `platform/macos`
 - **Requirements:** PLAT-003
 - **Depends on:** T-49
@@ -884,10 +859,35 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
   - A GitHub workflow `.github/workflows/ci.yml` analogous to `.gitea/workflows/ci.yml` (gofmt check, build, vet, test), with one job for Linux and one additional job for the macOS build on Apple Silicon. Gitea keeps using `.gitea/workflows/` only.
   - A Homebrew formula `Formula/alviss.rb` in the Alviss repository itself, no separate tap repository. It builds Alviss from the source of a tagged release and creates the application bundle with bundle identifier `org.nightwulf.alviss`. The maintainer updates URL and checksum by hand for each release.
   - `README.md` contains only instructions for building and installing on Arch Linux (PKGBUILD), Debian/Ubuntu (`packaging/debian/build-deb.sh`) and macOS (`brew tap` with the repository URL, then `brew install alviss`).
-  - Open questions, to be settled when M10 starts: whether the macOS job also builds the formula, for example on tags only; and whether the README shows how to link the bundle into `/Applications`.
+  - Open questions, to be settled when M9 starts: whether the macOS job also builds the formula, for example on tags only; and whether the README shows how to link the bundle into `/Applications`.
 - **Acceptance criteria:**
   - `brew install` from the formula produces a working application on the two most recent major versions of macOS on arm64.
   - Both jobs of the GitHub workflow pass on the GitHub-hosted runners.
+
+---
+
+## M10 – Extractions
+
+### T-33 Extraction definitions
+
+- **Milestone:** M10 – Extractions
+- **Labels:** `area/ext`, `type/feature`
+- **Requirements:** EXT-001, EXT-002, EXT-003, EXT-004, EXT-005, EXT-006, EXT-007, EXT-008
+- **Depends on:** T-18, T-32
+- **Description:** Implement extractions per request with the sources body, header and status, the sensitive marking and lifetimes, and an editor for them.
+- **Acceptance criteria:**
+  - A lifetime taken from a response field is honored.
+  - Sensitive values are masked wherever they are displayed.
+
+### T-38 Create extraction from the response view
+
+- **Milestone:** M10 – Extractions
+- **Labels:** `area/rsp`, `type/feature`
+- **Requirements:** RSP-028
+- **Depends on:** T-33, T-56
+- **Description:** Offer *create extraction* in the context menu of the response view on JSON bodies. Create the extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference in display form to the clipboard.
+- **Acceptance criteria:**
+  - The created extraction yields exactly the value at the cursor.
 
 ---
 
@@ -963,9 +963,52 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 - **Labels:** `area/plat`, `area/bridge`, `type/feature`
 - **Requirements:** PLAT-017, PLAT-018, PLAT-019
 - **Depends on:** T-73
-- **Description:** Whether the retained response views come near the configured size, and what that costs, is not visible. Add a status bar along the whole width of the main window below the three columns, like in IntelliJ. It shows the number of retained response views and the total size of their displayed text against the size configured in the preferences, for example `Responses: 7 kept, 11.4 / 32 MiB`, updated whenever the cache changes, and the resident memory of the whole process, updated about every two seconds. Where the platform does not report the resident memory, that part is not shown. Discarding a view shows no message, only the numbers change. The status bar is built so that further indicators can be added later; for now it shows only these. The JSONPath line below the response view stays where it is.
+- **Description:** Whether the retained response views come near the configured size, and what that costs, is not visible. Add a status bar along the whole width of the main window below the three columns, like in IntelliJ. It shows the number of retained response views and the total size of their displayed text against the size configured in the preferences, for example `Responses: 7 kept, 11.4 / 32 MiB`, updated whenever the cache changes, and the resident memory of the whole process, updated about every two seconds. Where the platform does not report the resident memory, that part is not shown. Discarding a view shows no message, only the numbers change. The status bar is built so that further indicators can be added later; for now it shows only these. The JSONPath line below the response view stays where it is. The background of the status bar is slightly lighter than the window color, in both appearances. So that the status bar does not cut off the middle column in a window of the height of the screen, the tabs Environments of the API editor and Auth of the request and API editor scroll when they do not fit, and the middle column has no margins, like the other columns.
 - **Acceptance criteria:**
   - Displaying responses increases the number and size of retained views; lowering the size in the preferences reduces them at once.
   - Sending a request again, deleting it or closing the workspace updates the numbers.
   - The resident memory follows the memory usage of the process.
   - Manual verification: switch between several large responses and watch the status bar.
+
+### T-76 Bands of the main window
+
+- **Milestone:** —
+- **Labels:** `area/plat`, `area/bridge`, `type/feature`
+- **Requirements:** PLAT-020, HTTP-013
+- **Depends on:** T-75
+- **Description:** The tops of the three columns are not level: the environment selector, the title of the selected element and the summary of the response have different heights, and the warning about disabled TLS verification below the environment selector, the notice about the decoding of the body below the summary and the run list of a chain move the contents below them. Give each column a top band of the same height, which fits the environment selector as well as an error message of two lines (RSP-029), with its content centered vertically, so that the menu bar, the band and the contents of the columns lie one below the other without overlap and the contents begin at the same height. Move the warning about disabled TLS verification into the status bar, in red as before, and the notice about the decoding of the body to the top of the body tab. The run list of a chain lies below the band, above the response tabs.
+- **Acceptance criteria:**
+  - Environment selector, title and summary of the response are level, also with an error message of two lines, a notice about the body, disabled TLS verification and the run list of a chain.
+  - Manual verification: select an API, a request with an error response and a chain, and compare the tops of the three columns.
+
+### T-77 Highlighting limit applies to the response shown
+
+- **Milestone:** —
+- **Labels:** `area/rsp`, `area/bridge`, `type/feature`
+- **Requirements:** RSP-034
+- **Depends on:** T-73
+- **Description:** Since T-73 every document of the response view has a highlighter of its own, whose use is decided only while the text is loaded. Raising the size limit of highlighting in the preferences therefore leaves a response shown before without highlighting until it is loaded again, and lowering it leaves it highlighted. Apply a changed limit to the response shown at once.
+- **Acceptance criteria:**
+  - Raising the limit above the size of the response shown highlights it at once; lowering it below removes the highlighting at once.
+  - Manual verification: show a response above the limit, raise the limit in the preferences and see it highlighted when the dialog closes.
+
+### T-78 Highlighting again is no change
+
+- **Milestone:** —
+- **Labels:** `area/ws`, `area/bridge`, `type/feature`
+- **Requirements:** WS-006
+- **Depends on:** T-71
+- **Description:** Selecting a request whose body contains `\r\n`, a non-breaking space or U+2028 marks it modified, although nothing was changed. Selecting it sets the environments of its API, which highlights all template editors again, and the size limit of highlighting and the appearance do the same. Qt reports highlighting again as a change of the text, so the request editor sends its state, and the text it returns differs from the stored one in exactly these characters. Highlighting again changes formats only and must not report a change of the text.
+- **Acceptance criteria:**
+  - A change of the environments, of the size limit of highlighting or of the appearance reports no change of the request shown.
+  - Manual verification: select an imported request with a body and see that it is not marked modified.
+
+### T-79 Tests leave the files of the user untouched
+
+- **Milestone:** —
+- **Labels:** `area/build`, `type/infra`
+- **Requirements:** —
+- **Depends on:** T-73
+- **Description:** Two tests of the package `ui` accept the preferences through the presenter, which saves them in the settings file of the user: one with a size of retained views of 8 MiB, the other with debug logging and back, both with default values for everything else. Every test run therefore resets the settings of the maintainer, for example the size limit of highlighting to 2 MiB. Run the tests of the package `ui` with a home, configuration and state directory of their own, so that no test reads or changes the settings, the state, the log or the retained responses of the user.
+- **Acceptance criteria:**
+  - A test run with `XDG_CONFIG_HOME` and `XDG_STATE_HOME` pointing to empty directories leaves them without files of Alviss.

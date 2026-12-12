@@ -354,24 +354,32 @@ namespace {
 // before the response view may exist (RSP-036).
 qint64 responseCacheLimit = 32 * 1024 * 1024;
 
-QWidget *createResponseView() {
-    auto *view = new QWidget();
-    auto *layout = new QVBoxLayout(view);
+// createResponseSummary creates the top band of the right column with
+// status, the date and time of receipt, duration and size (PLAT-020).
+QWidget *createResponseSummary() {
     auto *summary = new QHBoxLayout();
     views.status = new ElidedLabel(2);
     views.duration = new QLabel();
     views.size = new QLabel();
     views.received = new QLabel();
     views.received->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    summary->addWidget(views.status, 1);
-    summary->addWidget(views.received);
-    summary->addWidget(views.duration);
-    summary->addWidget(views.size);
+    summary->addWidget(views.status, 1, Qt::AlignVCenter);
+    summary->addWidget(views.received, 0, Qt::AlignVCenter);
+    summary->addWidget(views.duration, 0, Qt::AlignVCenter);
+    summary->addWidget(views.size, 0, Qt::AlignVCenter);
+    return createBand(summary);
+}
+
+// createResponseView creates the tabs of the response. A notice about the
+// decoding of the body lies at the top of the body tab, so that it does not
+// move the tabs (PLAT-020).
+QWidget *createResponseView() {
+    auto *view = new QWidget();
+    auto *layout = new QVBoxLayout(view);
+    layout->setContentsMargins(0, 0, 0, 0);
     views.notice = new QLabel();
     views.notice->setWordWrap(true);
     views.notice->hide();
-    layout->addLayout(summary);
-    layout->addWidget(views.notice);
 
     auto *tabs = new QTabWidget();
     auto *bodyTab = new QWidget();
@@ -395,6 +403,7 @@ QWidget *createResponseView() {
     bodyActions->addWidget(views.viewAll);
     bodyActions->addStretch();
     bodyActions->addWidget(views.saveBody);
+    bodyLayout->addWidget(views.notice);
     bodyLayout->addLayout(bodyActions);
     bodyLayout->addLayout(createSearchBar(view));
     bodyLayout->addWidget(views.binaryBody);
@@ -499,15 +508,17 @@ QList<QStringList> allMetricRows(const QJsonObject &metrics) {
 
 } // namespace
 
-// createResponseColumn creates the right column: the list of the last run of
-// the selected chain (CHN-009), shown only for a chain, above the response
-// view.
+// createResponseColumn creates the right column: the summary of the response
+// in the top band (PLAT-020), below it the list of the last run of the
+// selected chain (CHN-009), shown only for a chain, and the response view.
 QWidget *createResponseColumn() {
     auto *column = new QWidget();
     auto *layout = new QVBoxLayout(column);
     layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(createResponseSummary());
     views.runPanel = new QWidget();
     auto *panel = new QVBoxLayout(views.runPanel);
+    panel->setContentsMargins(0, 0, 0, 0);
     views.runList = new QTreeWidget();
     views.runList->setHeaderLabels({QCoreApplication::translate("ChainRun", "Request"), QCoreApplication::translate("ChainRun", "State"),
                                     QCoreApplication::translate("ChainRun", "Status"), QCoreApplication::translate("ChainRun", "Duration")});

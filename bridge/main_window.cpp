@@ -220,7 +220,11 @@ QWidget *createEditorColumn() {
     QFont titleFont = views.editorTitle->font();
     titleFont.setBold(true);
     views.editorTitle->setFont(titleFont);
-    layout->addWidget(views.editorTitle);
+    // The title lies in the top band, level with the environment selector
+    // (PLAT-020).
+    auto *titleRow = new QHBoxLayout();
+    titleRow->addWidget(views.editorTitle, 1, Qt::AlignVCenter);
+    layout->addWidget(createBand(titleRow));
     views.editors = new QStackedWidget();
     views.editors->addWidget(createRequestEditor());
     views.editors->addWidget(createAPIEditor());
@@ -795,6 +799,26 @@ void bridge_measure_main_window(int width, int height, int *sizes, int *minimums
     }
     window->hide();
     delete window;
+}
+
+void bridge_measure_bands(int *positions, int count) {
+    mainWindow->layout()->activate();
+    for (int idx = 0; idx < count && idx < views.columns->count(); ++idx) {
+        // A column wraps its content, whose first item is the band.
+        const QLayout *layout = views.columns->widget(idx)->layout()->itemAt(0)->widget()->layout();
+        const QWidget *band = layout->itemAt(0)->widget();
+        const int top = band->mapTo(mainWindow, QPoint(0, 0)).y();
+        positions[3 * idx] = top;
+        positions[3 * idx + 1] = top + band->height();
+        positions[3 * idx + 2] = -1;
+        for (int item = 1; item < layout->count(); ++item) {
+            const QWidget *content = layout->itemAt(item)->widget();
+            if (content != nullptr && content->isVisible()) {
+                positions[3 * idx + 2] = content->mapTo(mainWindow, QPoint(0, 0)).y();
+                break;
+            }
+        }
+    }
 }
 
 void bridge_status_message(char *text, size_t size) {

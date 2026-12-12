@@ -115,6 +115,15 @@ QLabel *addIndicator(QMainWindow *window) {
 // below the three columns, with its indicators (PLAT-017).
 void createStatusBar(QMainWindow *window) {
     window->setStatusBar(new StatusBar());
+    // The status bar shows permanently that TLS verification is disabled in
+    // the active environment, while it is (HTTP-013).
+    views.insecureIndicator = addIndicator(window);
+    views.insecureIndicator->setText(QCoreApplication::translate("MainWindow", "TLS verification disabled"));
+    views.insecureIndicator->setToolTip(QCoreApplication::translate("MainWindow", "The active environment accepts any server certificate."));
+    QPalette insecurePalette;
+    insecurePalette.setColor(QPalette::WindowText, errorColor());
+    views.insecureIndicator->setPalette(insecurePalette);
+    views.insecureIndicator->hide();
     views.responseStatus = addIndicator(window);
     views.memoryStatus = addIndicator(window);
     updateResponseStatus();

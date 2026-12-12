@@ -18,6 +18,7 @@
 #include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QStringListModel>
 #include <QStyle>
 #include <QStyledItemDelegate>
@@ -123,6 +124,10 @@ public:
     // setLanguage highlights the syntax of language below the template
     // expressions (HTTP-031).
     void setLanguage(Language language) {
+        // Highlighting again changes formats only, not the text, so it does
+        // not report a change of the text, which would mark the element
+        // modified (WS-006).
+        const QSignalBlocker blocker(this);
         highlighter->setLanguage(language);
     }
 
@@ -134,6 +139,8 @@ public:
     // references they may contain have changed.
     static void rehighlightAll() {
         for (TemplateEdit *edit : editors()) {
+            // See setLanguage.
+            const QSignalBlocker blocker(edit);
             edit->highlighter->rehighlight();
         }
     }

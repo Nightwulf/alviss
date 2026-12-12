@@ -281,6 +281,13 @@ void bridge_confirm(const char *text, size_t length, uintptr_t handle);
 // must hold count values each.
 void bridge_measure_main_window(int width, int height, int *sizes, int *minimums, int count);
 
+// bridge_measure_bands stores for each of the count columns of the main
+// window, in window coordinates, the top and the bottom of its top band and
+// the top of the first visible content below it, three ints per column, in
+// positions (PLAT-020). It exists for tests only and must be called on the
+// UI thread.
+void bridge_measure_bands(int *positions, int count);
+
 // bridge_exec runs the event loop until it is quit or the last window is
 // closed, and returns the exit code of the event loop. It must be called on
 // the UI thread. The returned value is copied.

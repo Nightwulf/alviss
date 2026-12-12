@@ -2,6 +2,7 @@
 #include "template_edit.h"
 
 #include <QAction>
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -80,6 +81,18 @@ void addRow(QTableWidget *table, const QString &name, const QString &value, bool
 }
 
 } // namespace
+
+QWidget *createBand(QBoxLayout *content) {
+    // The band fits a combo box as well as two lines of text, such as an
+    // error message of a send operation (RSP-029).
+    const QComboBox probe;
+    const int height = qMax(probe.sizeHint().height(), 2 * probe.fontMetrics().lineSpacing());
+    auto *band = new QWidget();
+    content->setContentsMargins(0, 0, 0, 0);
+    band->setLayout(content);
+    band->setFixedHeight(height);
+    return band;
+}
 
 QWidget *scrollable(QWidget *page) {
     auto *area = new QScrollArea();

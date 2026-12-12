@@ -13,7 +13,6 @@
 #include <QLabel>
 #include <QMainWindow>
 #include <QMenu>
-#include <QPalette>
 #include <QStandardItemModel>
 #include <QStyle>
 #include <QTreeView>
@@ -199,29 +198,22 @@ QWidget *createWorkspaceTree() {
 } // namespace
 
 // createWorkspaceColumn creates the left column: the environment selector of
-// the API owning the selected element (ENV-008) above the workspace tree.
+// the API owning the selected element (ENV-008) in the top band above the
+// workspace tree (PLAT-020).
 QWidget *createWorkspaceColumn() {
     auto *column = new QWidget();
     auto *layout = new QVBoxLayout(column);
     layout->setContentsMargins(0, 0, 0, 0);
     auto *selector = new QHBoxLayout();
     views.environmentRow = selector;
-    selector->addWidget(new QLabel(QCoreApplication::translate("Workspace", "Environment:")));
+    selector->addWidget(new QLabel(QCoreApplication::translate("Workspace", "Environment:")), 0, Qt::AlignVCenter);
     views.environmentSelector = new QComboBox();
     // Long environment names never widen the column (PLAT-016).
     views.environmentSelector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     views.environmentSelector->setMinimumContentsLength(8);
     views.environmentSelector->setEnabled(false);
-    selector->addWidget(views.environmentSelector, 1);
-    layout->addLayout(selector);
-    views.insecureIndicator = new QLabel(QCoreApplication::translate("MainWindow", "TLS verification disabled"));
-    views.insecureIndicator->setToolTip(QCoreApplication::translate("MainWindow", "The active environment accepts any server certificate."));
-    QPalette insecurePalette;
-    insecurePalette.setColor(QPalette::WindowText, errorColor());
-    views.insecureIndicator->setPalette(insecurePalette);
-    views.insecureIndicator->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    views.insecureIndicator->hide();
-    layout->addWidget(views.insecureIndicator);
+    selector->addWidget(views.environmentSelector, 1, Qt::AlignVCenter);
+    layout->addWidget(createBand(selector));
     layout->addWidget(createWorkspaceTree());
     QObject::connect(views.environmentSelector, QOverload<int>::of(&QComboBox::activated), column, [](int index) {
         sendCommand({{"command", "activate_environment"}, {"id", views.environmentAPI},

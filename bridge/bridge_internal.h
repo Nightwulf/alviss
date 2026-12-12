@@ -11,6 +11,7 @@
 #include <cstddef>
 
 class QAction;
+class QBoxLayout;
 class QCheckBox;
 class QComboBox;
 class QDialog;
@@ -178,8 +179,8 @@ struct Views {
     QLineEdit *tlsKeyFile = nullptr;
     QComboBox *tlsKeySecret = nullptr;
     QLabel *tlsInherited = nullptr;
-    // insecureIndicator shows that TLS verification is disabled in the
-    // active environment (HTTP-013).
+    // insecureIndicator shows in the status bar that TLS verification is
+    // disabled in the active environment (HTTP-013).
     QLabel *insecureIndicator = nullptr;
     QJsonObject secretStates;
     bool secretsAvailable = false;
@@ -300,6 +301,11 @@ void updateResponseStatus();
 
 // widgets.cpp
 QColor errorColor();
+// createBand returns the top band of a column with content, of the same
+// height in every column, so that the bands of the columns and the contents
+// below them begin at the same height (PLAT-020). Widgets of content are
+// added with Qt::AlignVCenter to be centered in the band.
+QWidget *createBand(QBoxLayout *content);
 // scrollable returns page in a scroll area without frame that fills its
 // width and scrolls only once page does not fit, so that a tall page does
 // not raise the minimum height of the main window (PLAT-017).

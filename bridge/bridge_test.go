@@ -276,6 +276,45 @@ func TestMainWindowLayout(t *testing.T) {
 			t.Errorf("no minimum width %v exceeds its share of %d pixels; the window is too large for this test", minimums, width)
 		}
 	})
+
+	// The views that could reach into the bands: the API editor with its
+	// title, an error message of two lines with a notice about the body, the
+	// warning about disabled TLS verification and the run list of a chain.
+	views := []struct {
+		name string
+		show func()
+	}{
+		{"an API", func() {
+			ShowAPI(`{"id":"a","name":"API","variables":[],"secrets":[],"environments":[]}`)
+			ShowResponse(`{"state":"none"}`, nil, 0)
+		}},
+		{"an error message of two lines and a notice", func() {
+			ShowResponse(`{"state":"error","error":"`+strings.Repeat("connection refused ", 40)+`","notice":"The charset latin-9 is not supported."}`, nil, 0)
+		}},
+		{"disabled TLS verification", func() {
+			SetEnvironments(`{"api":"a","environments":[{"id":"e","label":"live"}],"active":"e","insecure":true}`)
+		}},
+		{"the run list of a chain", func() {
+			ShowChain(`{"id":"c","name":"Booking","headers":[],"inherited":[],"auth":{"type":"inherit"},"requests":[],"actions":[]}`)
+			SetChainRun(`{"chain":"c","selected":0,"entries":[{"request":"r1","name":"region search","state":"done","status":200,"duration_us":120000}]}`)
+		}},
+	}
+	runOnUIThread(func() { showMainWindow() })
+	t.Cleanup(func() { runOnUIThread(func() { SetEnvironments(`{"api":"","environments":[]}`) }) })
+	for _, view := range views {
+		t.Run("PLAT-020/the bands of the columns are level with "+view.name, func(t *testing.T) {
+			var bands [3]columnBand
+			runOnUIThread(func() {
+				view.show()
+				bands = measureBands()
+			})
+			for idx, band := range bands {
+				if band != bands[0] || band.Content < band.Bottom {
+					t.Errorf("column %d: band %+v, left column %+v", idx, band, bands[0])
+				}
+			}
+		})
+	}
 }
 
 func TestDarkAppearance(t *testing.T) {
@@ -1666,6 +1705,48 @@ func TestPreferencesHighlightLimit(t *testing.T) {
 			t.Errorf("highlighted before, after raising and after lowering the limit = %v", highlighted)
 		}
 	})
+}
+
+func TestHighlightingIsNoChange(t *testing.T) {
+	var states []string
+	runOnUIThread(func() {
+		showMainWindow()
+		handlers.EditorChanged = func(state string) { states = append(states, state) }
+	})
+	t.Cleanup(func() { runOnUIThread(func() { handlers.EditorChanged = nil }) })
+	// The editor would report the body with \n instead of \r\n, which
+	// differs from the stored body.
+	show := func() {
+		ShowRequest(`{"id":"r","name":"request","method":"POST","url":"{{base}}/x","body":{"type":"json","text":"{\r\n  \"a\": \"{{value}}\"\r\n}"}}`)
+	}
+	changes := []struct {
+		name   string
+		change func()
+	}{
+		{"the environments change", func() {
+			SetEnvironments(`{"api":"a","environments":[{"id":"e","label":"live"}],"active":"e"}`)
+		}},
+		{"the size limit of highlighting changes", func() {
+			SetHighlightLimit(4)
+			SetHighlightLimit(2 << 20)
+		}},
+		{"the appearance changes", func() {
+			SetAppearance("light")
+			SetAppearance("dark")
+		}},
+	}
+	for _, change := range changes {
+		t.Run("WS-006/highlighting again when "+change.name+" does not report a change of the request", func(t *testing.T) {
+			runOnUIThread(func() {
+				show()
+				states = nil
+				change.change()
+			})
+			if len(states) != 0 {
+				t.Errorf("reported %d changes, the last %s", len(states), states[len(states)-1])
+			}
+		})
+	}
 }
 
 func TestRequestBodyHighlighting(t *testing.T) {

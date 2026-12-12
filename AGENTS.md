@@ -74,3 +74,15 @@ mandatory and take precedence over general conventions.
 - If a task seems to require anything outside this repository, ask first and
   name the exact source (local path or URL). Proceed only after explicit
   approval, and only for that source.
+- **Before every single action, without exception, check whether it could
+  change files outside this repository and `/tmp/claude`** on the local file
+  system. This includes files the action changes through a program it
+  starts, for example a test or Alviss itself writing the settings, state,
+  log or retained responses of the user.
+- If an action could change such files, do not perform it as it is. Either
+  find an alternative that keeps the changes inside this repository and
+  `/tmp/claude`, for example by pointing `HOME`, `XDG_CONFIG_HOME` and
+  `XDG_STATE_HOME` to `/tmp/claude`, or ask the user first.
+- Not affected are the caches and bookkeeping of the tools themselves, such
+  as the Go build and module caches, and `~/.claude`. Remote services such as
+  Gitea are not local files and are not covered by this rule.
