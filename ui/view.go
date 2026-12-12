@@ -62,18 +62,17 @@ type responseView struct {
 	Body     string        `json:"-"`
 	text     *responseText `json:"-"`
 	received []byte        `json:"-"`
-	// display identifies the response and keeps how the user left it, or is
-	// nil for views that are no response (RSP-032).
+	// display identifies the response, or is nil for views that are no
+	// response (RSP-035).
 	display *responseDisplay
 }
 
-// responseDisplay is how the user left a response in the response view, kept
-// in memory only while its workspace is open (RSP-032, RSP-033). Every send
-// operation creates a new one; showing the same response again shares it.
+// responseDisplay identifies a response shown in the response view, kept in
+// memory only while its workspace is open (RSP-033). Every send operation
+// creates a new one; showing the same response again shares it. How the user
+// left the response stays with its document in the bridge and goes with it
+// (RSP-038, RSP-039).
 type responseDisplay struct {
-	// state is the state returned by the bridge, see
-	// bridge_response_state in bridge.h, or empty.
-	state string
 	// request is the request the response belongs to.
 	request model.ULID
 	// key identifies the response for the bridge once it was shown, see

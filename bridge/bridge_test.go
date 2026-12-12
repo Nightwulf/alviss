@@ -398,11 +398,11 @@ func TestShowLargeResponse(t *testing.T) {
 			t.Errorf("the UI thread was blocked for %v while loading after %s, want at most %v", maxDelay, name, freezeLimit)
 		}
 	}
-	observe(t, "showing the response", func() { ShowResponse(view, &textSource{text: text, limit: limit}, "", 0) })
+	observe(t, "showing the response", func() { ShowResponse(view, &textSource{text: text, limit: limit}, 0) })
 	observe(t, "enabling view all", func() { setViewAll(true) })
-	observe(t, "showing another response", func() { ShowResponse(view, &textSource{text: text, limit: limit}, "", 0) })
+	observe(t, "showing another response", func() { ShowResponse(view, &textSource{text: text, limit: limit}, 0) })
 	// An empty response stops loading the large one.
-	runOnUIThread(func() { ShowResponse(view, nil, "", 0) })
+	runOnUIThread(func() { ShowResponse(view, nil, 0) })
 }
 
 func TestFolding(t *testing.T) {
@@ -429,7 +429,7 @@ func TestFolding(t *testing.T) {
 		t.Helper()
 		runOnUIThread(func() {
 			showMainWindow()
-			ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text), folds: folds}, "", 0)
+			ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text), folds: folds}, 0)
 		})
 		for loading := true; loading; {
 			runOnUIThread(func() { loading = responseLoading() })
@@ -627,7 +627,7 @@ func TestSearch(t *testing.T) {
 		runOnUIThread(func() {
 			showMainWindow()
 			searchFor("text", "", false)
-			ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text), folds: folds}, "", 0)
+			ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text), folds: folds}, 0)
 		})
 		for loading := true; loading; {
 			runOnUIThread(func() { loading = responseLoading() })
@@ -757,7 +757,7 @@ func TestSearch(t *testing.T) {
 		search(t, "text", "x")
 		commands = nil
 		runOnUIThread(func() {
-			ShowResponse(`{"state":"ok","language":"text"}`, &textSource{text: "x", limit: 1}, "", 0)
+			ShowResponse(`{"state":"ok","language":"text"}`, &textSource{text: "x", limit: 1}, 0)
 		})
 		if len(commands) != 1 || !strings.Contains(commands[0], `"search"`) {
 			t.Errorf("commands = %v", commands)
@@ -1037,7 +1037,7 @@ func TestStableColumns(t *testing.T) {
 	}
 	runOnUIThread(func() {
 		showMainWindow()
-		ShowResponse(`{"state":"none"}`, nil, "", 0)
+		ShowResponse(`{"state":"none"}`, nil, 0)
 		ShowRequest(`{"id":"r","name":"request","method":"GET","url":"/","body":{"type":"none"}}`)
 		SetEditorTitle("request", false)
 		SetEnvironments(`{"api":"a","active":"e","environments":[{"id":"e","label":"staging"}]}`)
@@ -1046,7 +1046,7 @@ func TestStableColumns(t *testing.T) {
 
 	t.Run("PLAT-016/a long error message, request name, URL and environment name leave the column widths unchanged", func(t *testing.T) {
 		runOnUIThread(func() {
-			ShowResponse(`{"state":"error","error":"`+long+`"}`, nil, "", 0)
+			ShowResponse(`{"state":"error","error":"`+long+`"}`, nil, 0)
 			SetEditorTitle(strings.Repeat("a very long request name ", 20), true)
 			SetComposedURL("https://example.org/"+strings.Repeat("segment/", 60), true)
 			SetEnvironments(`{"api":"a","active":"e","environments":[{"id":"e","label":"` + strings.Repeat("environment ", 20) + `"}]}`)
@@ -1077,21 +1077,21 @@ func TestStableColumns(t *testing.T) {
 		var lines []string
 		var opened bool
 		runOnUIThread(func() {
-			ShowResponse(`{"state":"error","error":"refused"}`, nil, "", 0)
+			ShowResponse(`{"state":"error","error":"refused"}`, nil, 0)
 			lines = statusLines()
 		})
 		if len(lines) != 1 || lines[0] != "Error: refused" {
 			t.Errorf("lines = %q", lines)
 		}
 		runOnUIThread(func() {
-			ShowResponse(`{"state":"cancelled"}`, nil, "", 0)
+			ShowResponse(`{"state":"cancelled"}`, nil, 0)
 			_, opened, _ = clickStatus()
 		})
 		if opened {
 			t.Error("a click on a status that is no error opened a popup")
 		}
 		runOnUIThread(func() {
-			ShowResponse(`{"state":"none"}`, nil, "", 0)
+			ShowResponse(`{"state":"none"}`, nil, 0)
 			lines = statusLines()
 		})
 		if lines != nil {
@@ -1344,7 +1344,7 @@ func TestActionMenus(t *testing.T) {
 	t.Run("CHN-012/Use as action source sends the position clicked in a JSON response", func(t *testing.T) {
 		runOnUIThread(func() {
 			showMainWindow()
-			ShowResponse(`{"state":"ok","language":"json","paths":true}`, &textSource{text: text, limit: len(text)}, "", 0)
+			ShowResponse(`{"state":"ok","language":"json","paths":true}`, &textSource{text: text, limit: len(text)}, 0)
 		})
 		for loading := true; loading; {
 			runOnUIThread(func() { loading = responseLoading() })
@@ -1358,7 +1358,7 @@ func TestActionMenus(t *testing.T) {
 			t.Errorf("enabled %v, commands = %q", enabled, commands)
 		}
 		runOnUIThread(func() {
-			ShowResponse(`{"state":"ok","language":"text"}`, &textSource{text: "plain", limit: 5}, "", 0)
+			ShowResponse(`{"state":"ok","language":"text"}`, &textSource{text: "plain", limit: 5}, 0)
 			enabled = responseMenu(0, 0, false)
 		})
 		if enabled {
@@ -1631,7 +1631,7 @@ func TestPreferencesHighlightLimit(t *testing.T) {
 		for idx, limit := range []int64{1 << 20, 4} {
 			runOnUIThread(func() {
 				SetHighlightLimit(limit)
-				ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text)}, "", 0)
+				ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text)}, 0)
 			})
 			for loading := true; loading; {
 				runOnUIThread(func() { loading = responseLoading() })
@@ -1642,6 +1642,29 @@ func TestPreferencesHighlightLimit(t *testing.T) {
 			t.Errorf("highlighted = %v", highlighted)
 		}
 		runOnUIThread(func() { SetHighlightLimit(2 << 20) })
+	})
+
+	t.Run("RSP-034/the response shown follows a changed limit at once", func(t *testing.T) {
+		text := `{"a": 1}`
+		runOnUIThread(func() {
+			SetHighlightLimit(4)
+			ShowResponse(`{"state":"ok","language":"json"}`, &textSource{text: text, limit: len(text)}, 0)
+		})
+		for loading := true; loading; {
+			runOnUIThread(func() { loading = responseLoading() })
+		}
+		var highlighted [3]bool
+		runOnUIThread(func() {
+			highlighted[0] = responseHighlighted()
+			SetHighlightLimit(2 << 20)
+			highlighted[1] = responseHighlighted()
+			SetHighlightLimit(4)
+			highlighted[2] = responseHighlighted()
+			SetHighlightLimit(2 << 20)
+		})
+		if highlighted != [3]bool{false, true, false} {
+			t.Errorf("highlighted before, after raising and after lowering the limit = %v", highlighted)
+		}
 	})
 }
 
@@ -1736,7 +1759,7 @@ func TestRequestBodyHighlighting(t *testing.T) {
 	})
 }
 
-func TestResponseRestore(t *testing.T) {
+func TestResponseFoldState(t *testing.T) {
 	// The fold regions of TestFolding, followed by 200 lines, so that the
 	// view can scroll.
 	lines := []string{`{`, `  "a": [`, `    {`, `      "b": 1`, `    },`, `    {`, `      "c": [`, `        2`, `      ]`, `    }`, `  ],`,
@@ -1747,31 +1770,32 @@ func TestResponseRestore(t *testing.T) {
 	text := strings.Join(lines, "\n")
 	folds := [][3]int64{{0, 14, 0}, {1, 10, 1}, {2, 4, 2}, {5, 9, 2}, {6, 8, 3}, {11, 13, 1}}
 	var commands []string
+	// The main window is shown once, because showing it again replaces the
+	// response view with its retained views.
 	runOnUIThread(func() {
+		showMainWindow()
 		handlers.Command = func(command string) { commands = append(commands, command) }
 	})
-	t.Cleanup(func() { runOnUIThread(func() { handlers.Command = nil }) })
-	type shownState struct {
-		All       bool
-		Collapsed []int
-		Top       int
+	// reset shows no response and discards all retained views, so that every
+	// case starts without them.
+	reset := func() {
+		runOnUIThread(func() {
+			ShowResponse(`{"state":"none"}`, nil, 0)
+			ForgetResponses(nil, true)
+		})
 	}
-	current := func() (shownState, string) {
-		var encoded string
-		runOnUIThread(func() { encoded = ResponseState() })
-		var decoded shownState
-		json.Unmarshal([]byte(encoded), &decoded)
-		return decoded, encoded
-	}
+	t.Cleanup(func() {
+		reset()
+		runOnUIThread(func() { handlers.Command = nil })
+	})
 	wait := func() {
 		for loading := true; loading; {
 			runOnUIThread(func() { loading = responseLoading() })
 		}
 	}
-	show := func(view, restore string) {
+	show := func(view string, key int64) {
 		runOnUIThread(func() {
-			showMainWindow()
-			ShowResponse(view, &textSource{text: text, limit: len(text), folds: folds}, restore, 0)
+			ShowResponse(view, &textSource{text: text, limit: len(text), folds: folds}, key)
 		})
 		wait()
 	}
@@ -1784,64 +1808,104 @@ func TestResponseRestore(t *testing.T) {
 		})
 		return shown.String()
 	}
-	const plain = `{"state":"ok","language":"json"}`
-
-	t.Run("RSP-031/a response shown for the first time starts expanded at its beginning", func(t *testing.T) {
-		show(plain, "")
-		if state, _ := current(); state.All || len(state.Collapsed) != 0 || state.Top != 0 || visible() != "+++++++++++++++" {
-			t.Errorf("state %+v, visible %s", state, visible())
-		}
-	})
-
-	t.Run("RSP-032/the state reports the collapsed fold regions and the top line", func(t *testing.T) {
-		show(plain, "")
+	allChecked := func() bool {
+		var all bool
+		runOnUIThread(func() { all = viewAllChecked() })
+		return all
+	}
+	// leave shows the response key with view all enabled and the fold
+	// regions at lines 1 and 11 collapsed.
+	leave := func(t *testing.T, key int64) {
+		t.Helper()
+		show(truncatedView, key)
+		runOnUIThread(func() { setViewAll(true) })
+		wait()
 		runOnUIThread(func() {
 			clickFold(11, false)
 			clickFold(1, false)
 		})
-		if state, _ := current(); !reflect.DeepEqual(state.Collapsed, []int{1, 11}) || state.Top != 0 {
-			t.Errorf("state %+v", state)
+		if got := visible(); got != "++---------+--+" || !allChecked() {
+			t.Fatalf("left with visible %s, view all %v", got, allChecked())
 		}
+	}
+	const plain = `{"state":"ok","language":"json"}`
+
+	t.Run("RSP-031/a response shown for the first time starts expanded with view all disabled", func(t *testing.T) {
+		show(truncatedView, 1)
+		if got := visible(); got != "+++++++++++++++" || allChecked() {
+			t.Errorf("visible %s, view all %v", got, allChecked())
+		}
+		reset()
 	})
 
-	t.Run("RSP-032/a response shown again gets its fold regions and its top line back", func(t *testing.T) {
-		const restore = `{"all":false,"collapsed":[1,11],"top":120}`
-		runOnUIThread(func() {
-			showMainWindow()
-			ShowResponse(plain, &textSource{text: text, limit: len(text), folds: folds}, restore, 0)
+	t.Run("RSP-038/a retained view is shown again with its fold regions and view all setting", func(t *testing.T) {
+		leave(t, 1)
+		show(plain, 2)
+		if got := visible(); got != "+++++++++++++++" || allChecked() {
+			t.Errorf("the other response is shown with visible %s, view all %v", got, allChecked())
+		}
+		show(truncatedView, 1)
+		if got := visible(); got != "++---------+--+" || !allChecked() {
+			t.Errorf("shown again with visible %s, view all %v", got, allChecked())
+		}
+		reset()
+	})
+
+	// Every way the bridge discards a retained view, while the response 2
+	// is shown.
+	discards := []struct {
+		name    string
+		discard func()
+	}{
+		{"the size of retained views is lowered", func() {
+			SetResponseCacheLimit(0)
+			SetResponseCacheLimit(32 << 20)
+		}},
+		{"the response gets a new one or its request is deleted", func() { ForgetResponses([]int64{1}, false) }},
+		{"the workspace is closed", func() { ForgetResponses(nil, true) }},
+		{"the appearance changes", func() {
+			SetAppearance("light")
+			SetAppearance("dark")
+		}},
+		{"the size limit of highlighting changes", func() {
+			SetHighlightLimit(1 << 20)
+			SetHighlightLimit(2 << 20)
+		}},
+	}
+	for _, discard := range discards {
+		t.Run("RSP-039/a view discarded because "+discard.name+" is shown again like for the first time", func(t *testing.T) {
+			leave(t, 1)
+			show(plain, 2)
+			runOnUIThread(discard.discard)
+			show(truncatedView, 1)
+			if got := visible(); got != "+++++++++++++++" || allChecked() {
+				t.Errorf("visible %s, view all %v", got, allChecked())
+			}
+			reset()
 		})
-		// While loading, the state still to be restored is reported.
-		if _, encoded := current(); encoded != restore {
-			t.Errorf("state while loading = %s", encoded)
+	}
+
+	t.Run("RSP-039/a view discarded while it is shown is shown again like for the first time", func(t *testing.T) {
+		leave(t, 1)
+		runOnUIThread(func() { ForgetResponses([]int64{1}, false) })
+		show(plain, 2)
+		show(truncatedView, 1)
+		if got := visible(); got != "+++++++++++++++" || allChecked() {
+			t.Errorf("visible %s, view all %v", got, allChecked())
 		}
-		wait()
-		state, _ := current()
-		if got := visible(); got != "++---------+--+" || !reflect.DeepEqual(state.Collapsed, []int{1, 11}) || state.Top != 120 {
-			t.Errorf("visible %s, state %+v", got, state)
-		}
+		reset()
 	})
 
-	t.Run("RSP-032/view all is restored where the body is shortened", func(t *testing.T) {
-		show(`{"state":"ok","language":"json","truncated":true}`, `{"all":true,"collapsed":[],"top":0}`)
-		var all bool
-		runOnUIThread(func() { all = viewAllChecked() })
-		if state, _ := current(); !all || !state.All {
-			t.Errorf("view all %v, state %+v", all, state)
-		}
-		show(plain, `{"all":true,"collapsed":[],"top":0}`)
-		if state, _ := current(); state.All {
-			t.Errorf("view all restored for a complete body: %+v", state)
-		}
-	})
-
-	t.Run("RSP-032/SRCH-009/a search keeps restored fold regions until the user changes it", func(t *testing.T) {
+	t.Run("RSP-038/SRCH-009/a search keeps the fold regions of a retained view until the user changes it", func(t *testing.T) {
+		runOnUIThread(func() { searchFor("text", "", false) })
+		show(plain, 1)
+		runOnUIThread(func() { clickFold(11, false) })
+		show(plain, 2)
 		runOnUIThread(func() {
-			showMainWindow()
 			searchFor("text", "e", false)
 			commands = nil
-			ShowResponse(plain, &textSource{text: text, limit: len(text), folds: folds}, `{"all":false,"collapsed":[11],"top":0}`, 0)
+			ShowResponse(plain, &textSource{text: text, limit: len(text), folds: folds}, 1)
 		})
-		wait()
 		serial := func() int {
 			var command struct{ State struct{ Serial int } }
 			json.Unmarshal([]byte(commands[len(commands)-1]), &command)
@@ -1859,12 +1923,10 @@ func TestResponseRestore(t *testing.T) {
 		if !kept || !expanded {
 			t.Errorf("kept on showing %v, expanded after changing the search %v", kept, expanded)
 		}
-	})
-
-	t.Run("RSP-032/nothing is reported while no text is shown", func(t *testing.T) {
-		runOnUIThread(func() { ShowResponse(`{"state":"none"}`, nil, "", 0) })
-		if _, encoded := current(); encoded != "" {
-			t.Errorf("state = %q", encoded)
-		}
+		reset()
 	})
 }
+
+// truncatedView describes a JSON response whose body is shortened, so that
+// view all is offered.
+const truncatedView = `{"state":"ok","language":"json","truncated":true}`

@@ -262,6 +262,11 @@ struct Views {
     QTableWidget *responseHeaders = nullptr;
     QTableWidget *metrics = nullptr;
     QPlainTextEdit *effectiveRequest = nullptr;
+    // The indicators of the status bar (PLAT-017): responseStatus shows the
+    // retained response views (PLAT-018), memoryStatus the resident memory
+    // of the process (PLAT-019).
+    QLabel *responseStatus = nullptr;
+    QLabel *memoryStatus = nullptr;
 };
 
 constexpr int requestPage = 0;
@@ -289,8 +294,16 @@ QList<Completion> templateCompletions(const QString &text, int position, int *st
 QTextCharFormat spanFormat(const TemplateSpan &span);
 Language languageFromName(const QString &name);
 
+// status_bar.cpp
+void createStatusBar(QMainWindow *window);
+void updateResponseStatus();
+
 // widgets.cpp
 QColor errorColor();
+// scrollable returns page in a scroll area without frame that fills its
+// width and scrolls only once page does not fit, so that a tall page does
+// not raise the minimum height of the main window (PLAT-017).
+QWidget *scrollable(QWidget *page);
 void markField(QWidget *widget, bool marked);
 bool fieldMarked(const QWidget *widget);
 QTableWidget *createRowTable();

@@ -367,10 +367,8 @@ func (presenter *Presenter) closeWorkspace() {
 	presenter.showWorkspace()
 }
 
-// forgetDisplays forgets how the user left the responses of the workspace
-// closed (RSP-033).
+// forgetDisplays forgets the responses of the workspace closed (RSP-033).
 func (presenter *Presenter) forgetDisplays() {
-	presenter.display = nil
 	presenter.displays = map[model.ULID]*responseDisplay{}
 	// The bridge discards the documents of all responses (RSP-037).
 	presenter.kept = map[int64]*responseDisplay{}

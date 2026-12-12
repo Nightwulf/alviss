@@ -85,7 +85,7 @@ func (presenter *Presenter) showRetained() {
 		return
 	}
 	// The retained response is the last response of the request; it keeps
-	// how the user left it (RSP-032).
+	// its key, so that the bridge shows a document it retains (RSP-038).
 	display := presenter.displays[request.ID]
 	if display != nil && display.view != nil {
 		// Its view is still kept, so it is shown at once, without waiting

@@ -340,7 +340,7 @@ QWidget *createRequestEditor() {
     tabs->addTab(createBodyEditor(), QCoreApplication::translate("RequestEditor", "Body"));
     views.requestAuth = new AuthEditor(true);
     views.requestAuth->changed = editorChanged;
-    tabs->addTab(views.requestAuth, QCoreApplication::translate("RequestEditor", "Auth"));
+    tabs->addTab(scrollable(views.requestAuth), QCoreApplication::translate("RequestEditor", "Auth"));
     layout->addWidget(tabs);
 
     views.url->returnPressed = requestSend;

@@ -28,8 +28,7 @@ import (
 type screen interface {
 	Dispatch(task func())
 	SetSending(sending bool)
-	ShowResponse(view responseView, encodedView, restore string, key int64)
-	ResponseState() string
+	ShowResponse(view responseView, encodedView string, key int64)
 	SetResponseCacheLimit(limit int64)
 	ForgetResponses(keys []int64, all bool)
 	SetResponsePath(path string)
@@ -110,12 +109,10 @@ type Presenter struct {
 	responses       *state.Responses
 	retainedRequest int
 	retainedFor     string
-	// display is how the response shown was left, or nil; displays holds
-	// that of the last response of every request of the open workspace
-	// (RSP-032, RSP-033). kept holds the responses whose views are kept
+	// displays identifies the last response of every request of the open
+	// workspace (RSP-033). kept holds the responses whose views are kept
 	// while the bridge keeps their documents, by key; lastKey is the key
 	// given last (RSP-035).
-	display  *responseDisplay
 	displays map[model.ULID]*responseDisplay
 	kept     map[int64]*responseDisplay
 	lastKey  int64
@@ -360,7 +357,7 @@ func (presenter *Presenter) send(workspace *model.Workspace, job sendJob, fetche
 		} else {
 			view = buildView(response, err, bridge.DecodeText, limit)
 		}
-		// Every send operation produces a new response (RSP-032).
+		// Every send operation produces a new response (RSP-037).
 		view.display = &responseDisplay{request: request.ID}
 		view.EffectiveRequest = maskSecrets(view.EffectiveRequest, masked, prepared.Replacements)
 		view.Error = maskSecrets(view.Error, masked, prepared.Replacements)
@@ -415,19 +412,14 @@ func (presenter *Presenter) finish(request model.ULID, view responseView, encode
 	presenter.retainedFor = retainedKey(presenter.workspace, request)
 }
 
-// show shows view in the response view, as the user left it if it was shown
-// before (RSP-032). Retained responses still being read are no longer shown.
+// show shows view in the response view, with the key of its response, so
+// that the bridge shows a document it retains as the user left it (RSP-035,
+// RSP-038). Retained responses still being read are no longer shown.
 func (presenter *Presenter) show(view responseView, encodedView string) {
 	presenter.retainedRequest++
 	presenter.retainedFor = ""
-	if presenter.display != nil {
-		presenter.display.state = presenter.screen.ResponseState()
-	}
-	presenter.display = view.display
-	restore := ""
 	var key int64
 	if display := view.display; display != nil {
-		restore = display.state
 		// The view is kept while the bridge keeps the document of the
 		// response, so that showing it again needs neither the retained
 		// response nor preparing it again (RSP-035).
@@ -443,7 +435,7 @@ func (presenter *Presenter) show(view responseView, encodedView string) {
 	presenter.shown = view.text
 	presenter.shownBody = view.received
 	presenter.shownGeneration++
-	presenter.screen.ShowResponse(view, encodedView, restore, key)
+	presenter.screen.ShowResponse(view, encodedView, key)
 }
 
 // forgetViews releases the kept views of the responses of requests but
@@ -573,15 +565,15 @@ func (bridgeScreen) Confirm(question string, answered func(bool)) {
 	bridge.Confirm(question, answered)
 }
 
-// ShowResponse shows view, whose JSON description is encodedView, as restore
-// describes, or the kept document of the response key.
-func (bridgeScreen) ShowResponse(view responseView, encodedView, restore string, key int64) {
+// ShowResponse shows view, whose JSON description is encodedView, or the kept
+// document of the response key.
+func (bridgeScreen) ShowResponse(view responseView, encodedView string, key int64) {
 	// not testable: forwards to the bridge, see above.
 	var source bridge.ResponseSource
 	if view.text != nil {
 		source = view.text
 	}
-	bridge.ShowResponse(encodedView, source, restore, key)
+	bridge.ShowResponse(encodedView, source, key)
 }
 
 func (bridgeScreen) SetResponseCacheLimit(limit int64) {
@@ -592,11 +584,6 @@ func (bridgeScreen) SetResponseCacheLimit(limit int64) {
 func (bridgeScreen) ForgetResponses(keys []int64, all bool) {
 	// not testable: forwards to the bridge, see above.
 	bridge.ForgetResponses(keys, all)
-}
-
-func (bridgeScreen) ResponseState() string {
-	// not testable: forwards to the bridge, see above.
-	return bridge.ResponseState()
 }
 
 func (bridgeScreen) SetResponsePath(path string) {

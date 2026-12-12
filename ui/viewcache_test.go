@@ -110,7 +110,7 @@ func TestKeptViews(t *testing.T) {
 	t.Run("RSP-037/sending a request again discards the views of its former responses only", func(t *testing.T) {
 		fixture := newDisplayFixture(t)
 		first, second, firstKey, secondKey := twoRequests(t, fixture)
-		fixture.leaveAs(t, "", first)
+		fixture.showAt(t, first)
 		formerDisplay := fixture.presenter.displays[first]
 		fixture.screen.forgotten = nil
 		fixture.send(t, "/a-again")

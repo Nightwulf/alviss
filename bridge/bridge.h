@@ -347,24 +347,20 @@ void bridge_set_sending(int sending);
 //   {"command": "response_path", "line": int, "column": int}
 // where column counts UTF-16 code units.
 //
-// restore holds restore_length bytes of JSON as returned by
-// bridge_response_state, or is empty. Empty shows the response from its
-// beginning with all fold regions expanded and view all disabled (RSP-031,
-// RSP-025). Otherwise the bridge enables view all as restored where the body
-// is truncated, and collapses the fold regions and scrolls to the top line
-// once the text is loaded; a search does not expand these fold regions until
-// the user changes it (RSP-032). restore belongs to the caller and is
-// copied.
-//
 // key identifies the response, or is 0 for a view without identity. The
 // bridge keeps the finished documents of responses shown before, up to the
 // size set with bridge_set_response_cache_limit (RSP-035, RSP-036). If it
-// still holds the document of key, it shows that document as the user left
-// it, ignores restore and releases source at once. Whenever the bridge
-// discards the document of a response, it reports
+// still holds the document of key, it shows that document with its fold
+// regions, scroll position and view all setting as the user left them and
+// releases source at once; a search does not expand its fold regions until
+// the user changes it (RSP-038). Otherwise it shows the response from its
+// beginning with all fold regions expanded and view all disabled (RSP-031,
+// RSP-025). The fold state of a response goes with its document: whenever
+// the bridge discards the document of a response, for whatever reason, it
+// keeps nothing of it (RSP-039) and reports
 //   {"command": "response_discarded", "key": int}
 // through the event loop. It must be called on the UI thread.
-void bridge_show_response(const char *view, size_t view_length, uintptr_t source, const char *restore, size_t restore_length, int64_t key);
+void bridge_show_response(const char *view, size_t view_length, uintptr_t source, int64_t key);
 
 // bridge_set_response_cache_limit sets the total length in bytes of the
 // displayed text of the responses whose documents the bridge keeps, not
@@ -378,15 +374,6 @@ void bridge_set_response_cache_limit(int64_t limit);
 // document of a response shown is discarded once another one is shown.
 // keys belongs to the caller. It must be called on the UI thread.
 void bridge_forget_responses(const int64_t *keys, size_t count, int all);
-
-// bridge_response_state returns how the user left the response shown, as
-// JSON {"all": bool, "collapsed": [int], "top": int}: view all, the first
-// lines of the collapsed fold regions and the line at the top of the view,
-// counted from 0. While loading, it returns the state still to be restored.
-// It is empty while no text is shown. The length is stored in length; the
-// result, allocated with malloc, belongs to the caller, who must release it
-// with free. It must be called on the UI thread.
-char *bridge_response_state(size_t *length);
 
 // bridge_set_response_path shows the JSONPath at the cursor of the response
 // view below it (RSP-027). path holds length bytes of UTF-8, belongs to the

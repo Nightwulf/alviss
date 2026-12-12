@@ -214,6 +214,8 @@ protected:
 QWidget *createEditorColumn() {
     auto *column = new QWidget();
     auto *layout = new QVBoxLayout(column);
+    // Like the other columns, without margins, so that their edges align.
+    layout->setContentsMargins(0, 0, 0, 0);
     views.editorTitle = new ElidedLabel(1);
     QFont titleFont = views.editorTitle->font();
     titleFont.setBold(true);
@@ -449,6 +451,9 @@ void alignEnvironmentSelector(QMainWindow *window) {
 }
 
 QMainWindow *createMainWindow(int width, int height) {
+    // The response view created with the columns reports its cache before
+    // the status bar of this window exists.
+    views.responseStatus = nullptr;
     auto *window = new MainWindow();
     window->setWindowTitle(QCoreApplication::translate("MainWindow", "Alviss"));
     auto *splitter = new QSplitter(Qt::Horizontal);
@@ -462,6 +467,7 @@ QMainWindow *createMainWindow(int width, int height) {
     splitter->setStretchFactor(1, 3);
     splitter->setStretchFactor(2, 3);
     window->setCentralWidget(splitter);
+    createStatusBar(window);
     window->resize(width, height);
     views.editor->setEnabled(false);
     createMenus(window);
@@ -709,6 +715,10 @@ void bridge_set_highlight_limit(int64_t limit) {
         views.responseView->clearCache();
     }
     highlightLimit = limit;
+    // The response shown follows the new limit at once (RSP-034).
+    if (views.responseView != nullptr) {
+        views.responseView->applyHighlightLimit();
+    }
     if (views.requestBody != nullptr) {
         updateBodyLanguage();
     }

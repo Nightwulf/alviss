@@ -328,16 +328,16 @@ func SetSending(sending bool) {
 
 // ShowResponse shows a response, described as JSON as at bridge_show_response
 // in bridge.h. source provides the displayed text, or is nil if the response
-// has no body. restore is a state returned by ResponseState for showing the
-// response as the user left it, or empty (RSP-031, RSP-032). key identifies
-// the response, or is 0; the bridge shows the kept document of key again
-// instead of loading source (RSP-035). It must be called on the UI thread.
-func ShowResponse(responseView string, source ResponseSource, restore string, key int64) {
+// has no body. key identifies the response, or is 0; the bridge shows the kept
+// document of key again as the user left it instead of loading source
+// (RSP-035, RSP-038), else the response expanded from its beginning (RSP-031,
+// RSP-039). It must be called on the UI thread.
+func ShowResponse(responseView string, source ResponseSource, key int64) {
 	var handle C.uintptr_t
 	if source != nil {
 		handle = C.uintptr_t(cgo.NewHandle(source))
 	}
-	C.bridge_show_response(stringData(responseView), C.size_t(len(responseView)), handle, stringData(restore), C.size_t(len(restore)), C.int64_t(key))
+	C.bridge_show_response(stringData(responseView), C.size_t(len(responseView)), handle, C.int64_t(key))
 }
 
 // SetResponseCacheLimit sets the total length in bytes of the displayed text
@@ -356,16 +356,6 @@ func ForgetResponses(keys []int64, all bool) {
 		first = (*C.int64_t)(unsafe.Pointer(&keys[0]))
 	}
 	C.bridge_forget_responses(first, C.size_t(len(keys)), boolValue(all))
-}
-
-// ResponseState returns how the user left the response shown, for showing
-// it again with ShowResponse (RSP-032), or "" while no text is shown. It must
-// be called on the UI thread.
-func ResponseState() string {
-	var length C.size_t
-	state := C.bridge_response_state(&length)
-	defer C.free(unsafe.Pointer(state))
-	return C.GoStringN(state, C.int(length))
 }
 
 // ShowSearch shows the result of a search in the response view, described by

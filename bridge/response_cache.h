@@ -41,16 +41,32 @@ struct CachedResponse {
 // ResponseCache keeps the documents of the responses shown before up to a
 // total length of displayed text and discards the least recently shown
 // ones first (RSP-036). The response shown is not in the cache. Entries
-// leaving the cache are passed to discard, which releases them.
+// leaving the cache are passed to discard, which releases them; changed is
+// called after every change of the entries or the limit (PLAT-018).
 class ResponseCache {
 public:
-    explicit ResponseCache(std::function<void(CachedResponse &)> discard) : discard(std::move(discard)) {}
+    ResponseCache(std::function<void(CachedResponse &)> discard, std::function<void()> changed) : discard(std::move(discard)), changed(std::move(changed)) {}
+
+    // count returns the number of entries, size the total length of their
+    // displayed text in bytes and maximum the limit of that length.
+    qint64 count() const {
+        return static_cast<qint64>(entries.size());
+    }
+
+    qint64 size() const {
+        return total;
+    }
+
+    qint64 maximum() const {
+        return limit;
+    }
 
     // setLimit sets the total length of displayed text in bytes and
     // discards entries at once if they exceed it.
     void setLimit(qint64 bytes) {
         limit = bytes;
         trim();
+        changed();
     }
 
     // put keeps entry as the most recently shown one.
@@ -58,6 +74,7 @@ public:
         total += entry.size;
         entries.push_front(std::move(entry));
         trim();
+        changed();
     }
 
     // take moves the entry of key out of the cache into entry, for showing
@@ -68,6 +85,7 @@ public:
                 total -= it->size;
                 *entry = std::move(*it);
                 entries.erase(it);
+                changed();
                 return true;
             }
         }
@@ -85,6 +103,7 @@ public:
             discard(*it);
             it = entries.erase(it);
         }
+        changed();
     }
 
     // clear discards all entries.
@@ -92,10 +111,12 @@ public:
         while (!entries.empty()) {
             dropLast();
         }
+        changed();
     }
 
     // takeAll removes all entries without discarding them, for releasing
-    // them when the view is destroyed.
+    // them when the view is destroyed; changed is not called, because the
+    // status bar may already be gone.
     std::list<CachedResponse> takeAll() {
         total = 0;
         return std::exchange(entries, {});
@@ -117,6 +138,7 @@ private:
     }
 
     std::function<void(CachedResponse &)> discard;
+    std::function<void()> changed;
     // entries are ordered from the most to the least recently shown.
     std::list<CachedResponse> entries;
     qint64 total = 0;

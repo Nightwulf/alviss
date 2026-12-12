@@ -385,7 +385,7 @@ QWidget *createAPIEditor() {
     tlsForm->addRow(QCoreApplication::translate("APIEditor", "Key password secret:"), views.tlsKeySecret);
     form->addWidget(tlsBox);
     environmentsLayout->addLayout(form, 2);
-    tabs->addTab(environments, QCoreApplication::translate("APIEditor", "Environments"));
+    tabs->addTab(scrollable(environments), QCoreApplication::translate("APIEditor", "Environments"));
 
     views.variableList = new QListWidget();
     auto *addVariable = new QPushButton(QCoreApplication::translate("APIEditor", "Add…"));
@@ -444,7 +444,7 @@ QWidget *createAPIEditor() {
     tabs->addTab(createRowEditor(views.apiHeaders), QCoreApplication::translate("APIEditor", "Headers"));
     views.apiAuth = new AuthEditor(false);
     views.apiAuth->changed = apiChanged;
-    tabs->addTab(views.apiAuth, QCoreApplication::translate("APIEditor", "Auth"));
+    tabs->addTab(scrollable(views.apiAuth), QCoreApplication::translate("APIEditor", "Auth"));
     auto *settings = new QWidget();
     auto *settingsForm = new QFormLayout(settings);
     settingsForm->setRowWrapPolicy(QFormLayout::WrapLongRows);

@@ -41,127 +41,108 @@ func (fixture *displayFixture) send(t *testing.T, path string) {
 	flush(t, fixture.presenter)
 }
 
-// leaveAs lets the response view report state for the response shown, as if
-// the user had folded and scrolled it so, and selects id. It returns the view
-// shown for id and the state restored with it.
-func (fixture *displayFixture) leaveAs(t *testing.T, state string, id model.ULID) (responseView, string) {
+// showAt selects id and returns the view shown for it and its key.
+func (fixture *displayFixture) showAt(t *testing.T, id model.ULID) (responseView, int64) {
 	t.Helper()
-	fixture.screen.responseState = state
 	before := len(fixture.screen.views)
 	fixture.presenter.Command(`{"command":"select","id":"` + string(id) + `"}`)
 	pump(t, fixture.screen, func() bool { return len(fixture.screen.views) > before })
 	last := len(fixture.screen.views) - 1
-	return fixture.screen.views[last], fixture.screen.restores[last]
-}
-
-// lastRestore returns the state restored with the last view shown.
-func (fixture *displayFixture) lastRestore() string {
-	return fixture.screen.restores[len(fixture.screen.restores)-1]
+	return fixture.screen.views[last], fixture.screen.keys[last]
 }
 
 func TestResponseDisplay(t *testing.T) {
-	// twoRequests sends a request to /a and one to /b; the response of b is
-	// shown.
-	twoRequests := func(t *testing.T, fixture *displayFixture) (model.ULID, model.ULID) {
+	// twoRequests sends a request to /a and one to /b and returns them with
+	// the keys of their responses; the response of b is shown.
+	twoRequests := func(t *testing.T, fixture *displayFixture) (model.ULID, model.ULID, int64, int64) {
 		t.Helper()
 		first := addRequest(t, fixture.presenter, "a")
 		fixture.send(t, "/a")
+		firstKey := fixture.lastKey()
 		second := addRequest(t, fixture.presenter, "b")
 		fixture.send(t, "/b")
-		return first, second
+		return first, second, firstKey, fixture.lastKey()
 	}
 
-	t.Run("RSP-031/RSP-032/switching between two responses keeps how each was left", func(t *testing.T) {
+	t.Run("RSP-038/switching between two responses shows each with the key of its response", func(t *testing.T) {
 		fixture := newDisplayFixture(t)
-		first, second := twoRequests(t, fixture)
-		if restore := fixture.lastRestore(); restore != "" {
-			t.Fatalf("a new response is restored as %q", restore)
-		}
-		// The response of a was shown fresh and left expanded.
-		view, restore := fixture.leaveAs(t, "b-1", first)
-		if !strings.Contains(view.Body, "/a") || restore != "" {
-			t.Errorf("a shown with %q: %s", restore, view.Body)
-		}
-		// Each step leaves the response shown with a state and expects the
-		// state the next response was left with before.
+		first, second, firstKey, secondKey := twoRequests(t, fixture)
+		// The bridge shows the retained view of a key as the user left it.
 		steps := []struct {
-			leave   string
-			show    model.ULID
-			path    string
-			restore string
+			show model.ULID
+			path string
+			key  int64
 		}{
-			{"a-1", second, "/b", "b-1"},
-			{"b-2", first, "/a", "a-1"},
-			{"a-2", second, "/b", "b-2"},
-			{"b-3", first, "/a", "a-2"},
+			{first, "/a", firstKey},
+			{second, "/b", secondKey},
+			{first, "/a", firstKey},
+			{second, "/b", secondKey},
 		}
 		for _, step := range steps {
-			if view, restore := fixture.leaveAs(t, step.leave, step.show); !strings.Contains(view.Body, step.path) || restore != step.restore {
-				t.Errorf("leaving as %s: %s shown with %q, want %q", step.leave, view.Body, restore, step.restore)
+			if view, key := fixture.showAt(t, step.show); !strings.Contains(view.Body, step.path) || key != step.key {
+				t.Errorf("%s shown with key %d, want %s with key %d", view.Body, key, step.path, step.key)
 			}
 		}
 	})
 
-	t.Run("RSP-032/sending a request again shows its new response expanded, the other keeps its state", func(t *testing.T) {
+	t.Run("RSP-031/RSP-039/sending a request again shows its new response with a new key, the other keeps its key", func(t *testing.T) {
 		fixture := newDisplayFixture(t)
-		first, second := twoRequests(t, fixture)
-		fixture.leaveAs(t, "b-folded", first)
-		fixture.screen.responseState = "a-old"
+		first, second, firstKey, secondKey := twoRequests(t, fixture)
+		fixture.showAt(t, first)
 		fixture.send(t, "/a-again")
-		if restore := fixture.lastRestore(); restore != "" {
-			t.Errorf("the new response of a is restored as %q", restore)
+		newKey := fixture.lastKey()
+		if newKey == firstKey || newKey == secondKey {
+			t.Errorf("the new response of a has the key %d", newKey)
 		}
-		if _, restore := fixture.leaveAs(t, "a-new", second); restore != "b-folded" {
-			t.Errorf("b shown with %q", restore)
+		if _, key := fixture.showAt(t, second); key != secondKey {
+			t.Errorf("b shown with key %d, want %d", key, secondKey)
 		}
-		if view, restore := fixture.leaveAs(t, "b-folded", first); restore != "a-new" || !strings.Contains(view.Body, "/a-again") {
-			t.Errorf("a shown with %q: %s", restore, view.Body)
+		if view, key := fixture.showAt(t, first); key != newKey || !strings.Contains(view.Body, "/a-again") {
+			t.Errorf("a shown with key %d: %s", key, view.Body)
 		}
 	})
 
-	t.Run("RSP-032/a failed send keeps the state of the last response", func(t *testing.T) {
+	t.Run("RSP-038/a failed send keeps the key of the last response", func(t *testing.T) {
 		fixture := newDisplayFixture(t)
-		first, second := twoRequests(t, fixture)
-		fixture.leaveAs(t, "b-folded", first)
-		fixture.screen.responseState = "a-folded"
+		first, second, firstKey, _ := twoRequests(t, fixture)
+		fixture.showAt(t, first)
 		before := len(fixture.screen.responses)
 		fixture.presenter.Send(editorJSON("GET", "http://127.0.0.1:1/unreachable", ""))
 		pump(t, fixture.screen, func() bool { return len(fixture.screen.responses) > before && fixture.presenter.cancel == nil })
 		if view := fixture.screen.responses[len(fixture.screen.responses)-1]; view.State != stateError {
 			t.Fatalf("view = %+v", view)
 		}
-		fixture.leaveAs(t, "error", second)
-		if view, restore := fixture.leaveAs(t, "b-folded", first); restore != "a-folded" || !strings.Contains(view.Body, "/a") {
-			t.Errorf("a shown with %q: %s", restore, view.Body)
+		fixture.showAt(t, second)
+		if view, key := fixture.showAt(t, first); key != firstKey || !strings.Contains(view.Body, "/a") {
+			t.Errorf("a shown with key %d, want %d: %s", key, firstKey, view.Body)
 		}
 	})
 
-	t.Run("RSP-033/closing or switching the workspace forgets the states", func(t *testing.T) {
+	t.Run("RSP-033/closing or switching the workspace forgets the responses shown", func(t *testing.T) {
 		fixture := newDisplayFixture(t)
-		first, second := twoRequests(t, fixture)
-		fixture.leaveAs(t, "b-folded", first)
-		fixture.leaveAs(t, "a-folded", second)
+		first, second, firstKey, secondKey := twoRequests(t, fixture)
+		fixture.showAt(t, first)
 		fixture.presenter.Command(`{"command":"save"}`)
 		flush(t, fixture.presenter)
 		other := filepath.Join(t.TempDir(), "other.json")
 		fixture.presenter.Command(`{"command":"new_workspace","path":"` + other + `"}`)
 		pump(t, fixture.screen, func() bool { return fixture.presenter.path == other && fixture.presenter.lock != nil })
 		openAndWait(t, fixture.presenter, fixture.screen, fixture.path)
-		for _, id := range []model.ULID{first, second} {
-			if view, restore := fixture.leaveAs(t, "", id); view.State != stateOK || restore != "" {
-				t.Errorf("%s shown with %q: %+v", id, restore, view)
+		// a is selected again on opening, so b is selected first.
+		for _, id := range []model.ULID{second, first} {
+			if view, key := fixture.showAt(t, id); view.State != stateOK || key == firstKey || key == secondKey {
+				t.Errorf("%s shown with the former key %d: %+v", id, key, view)
 			}
 		}
 		fixture.presenter.Command(`{"command":"close_workspace"}`)
-		if fixture.presenter.display != nil || len(fixture.presenter.displays) != 0 {
-			t.Errorf("display %v, displays %v", fixture.presenter.display, fixture.presenter.displays)
+		if len(fixture.presenter.displays) != 0 {
+			t.Errorf("displays %v", fixture.presenter.displays)
 		}
 	})
 
-	t.Run("RSP-033/after a restart, retained responses are shown expanded", func(t *testing.T) {
+	t.Run("RSP-033/after a restart, retained responses are shown again", func(t *testing.T) {
 		fixture := newDisplayFixture(t)
-		first, _ := twoRequests(t, fixture)
-		fixture.leaveAs(t, "b-folded", first)
+		first, _, _, _ := twoRequests(t, fixture)
 		fixture.presenter.Command(`{"command":"save"}`)
 		flush(t, fixture.presenter)
 		responses := fixture.presenter.responses
@@ -170,35 +151,36 @@ func TestResponseDisplay(t *testing.T) {
 		restarted.responses = responses
 		openAndWait(t, restarted, screen, fixture.path)
 		again := &displayFixture{presenter: restarted, screen: screen, path: fixture.path, server: fixture.server}
-		if view, restore := again.leaveAs(t, "", first); view.State != stateOK || restore != "" {
-			t.Errorf("a shown with %q: %+v", restore, view)
+		if view, key := again.showAt(t, first); view.State != stateOK || key == 0 {
+			t.Errorf("a shown with key %d: %+v", key, view)
 		}
 	})
 
-	t.Run("RSP-032/the responses of a chain run keep their states, also at their requests", func(t *testing.T) {
+	t.Run("RSP-038/the responses of a chain run keep their keys, also at their requests", func(t *testing.T) {
 		fixture := newBookingChain(t, bookingServer(t))
 		fixture.run(t, "run_chain")
 		screen, presenter := fixture.screen, fixture.presenter
-		selectEntry := func(state string, index int) string {
+		selectEntry := func(index int) int64 {
 			t.Helper()
-			screen.responseState = state
 			before := len(screen.views)
 			presenter.Command(`{"command":"select_run_entry","position":` + strconv.Itoa(index) + `}`)
 			pump(t, screen, func() bool { return len(screen.views) > before })
-			return screen.restores[len(screen.restores)-1]
+			return screen.keys[len(screen.keys)-1]
 		}
-		selectEntry("offer-folded", 0)
-		selectEntry("region-folded", 1)
-		if restore := selectEntry("hotel-folded", 0); restore != "region-folded" {
-			t.Errorf("region search shown with %q", restore)
+		region, hotel := selectEntry(0), selectEntry(1)
+		if region == 0 || hotel == 0 || region == hotel {
+			t.Fatalf("keys %d and %d", region, hotel)
 		}
-		if restore := selectEntry("region-folded", 1); restore != "hotel-folded" {
-			t.Errorf("hotel search shown with %q", restore)
+		if key := selectEntry(0); key != region {
+			t.Errorf("region search shown with key %d, want %d", key, region)
+		}
+		if key := selectEntry(1); key != hotel {
+			t.Errorf("hotel search shown with key %d, want %d", key, hotel)
 		}
 		// The response of a run is the last response of its request.
 		views := &displayFixture{presenter: presenter, screen: screen}
-		if view, restore := views.leaveAs(t, "hotel-folded-2", fixture.hotel); restore != "hotel-folded-2" || !strings.Contains(view.Body, "hotels") {
-			t.Errorf("hotel search shown with %q: %s", restore, view.Body)
+		if view, key := views.showAt(t, fixture.hotel); key != hotel || !strings.Contains(view.Body, "hotels") {
+			t.Errorf("hotel search shown with key %d: %s", key, view.Body)
 		}
 	})
 
@@ -207,7 +189,7 @@ func TestResponseDisplay(t *testing.T) {
 		fixture.run(t, "run_chain")
 		screen, presenter := fixture.screen, fixture.presenter
 		views := &displayFixture{presenter: presenter, screen: screen}
-		if view, _ := views.leaveAs(t, "", fixture.region); !strings.Contains(view.Body, "regions") {
+		if view, _ := views.showAt(t, fixture.region); !strings.Contains(view.Body, "regions") {
 			t.Fatalf("region search shows %s", view.Body)
 		}
 		presenter.Command(`{"command":"select","id":"` + string(fixture.chain.ID) + `"}`)
@@ -215,7 +197,7 @@ func TestResponseDisplay(t *testing.T) {
 		if view := screen.views[len(screen.views)-1]; !strings.Contains(view.Body, "query") {
 			t.Fatalf("the run shows %s", view.Body)
 		}
-		if view, _ := views.leaveAs(t, "", fixture.region); !strings.Contains(view.Body, "regions") {
+		if view, _ := views.showAt(t, fixture.region); !strings.Contains(view.Body, "regions") {
 			t.Errorf("region search shows %s", view.Body)
 		}
 	})

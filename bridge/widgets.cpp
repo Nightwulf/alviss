@@ -14,6 +14,7 @@
 #include <QMenu>
 #include <QPalette>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -79,6 +80,18 @@ void addRow(QTableWidget *table, const QString &name, const QString &value, bool
 }
 
 } // namespace
+
+QWidget *scrollable(QWidget *page) {
+    auto *area = new QScrollArea();
+    area->setFrameShape(QFrame::NoFrame);
+    area->setWidgetResizable(true);
+    area->setWidget(page);
+    // The page keeps the background of the tab instead of the one the
+    // scroll area gives it.
+    area->viewport()->setAutoFillBackground(false);
+    page->setAutoFillBackground(false);
+    return area;
+}
 
 QWidget *createRowEditor(QTableWidget *table) {
     auto *container = new QWidget();

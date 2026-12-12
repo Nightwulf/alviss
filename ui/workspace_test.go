@@ -57,10 +57,6 @@ type fakeScreen struct {
 	// views holds all views shown, responses those of responses.
 	views     []responseView
 	responses []responseView
-	// restores are the states to restore with the views shown;
-	// responseState is the state the response view returns.
-	restores      []string
-	responseState string
 	// keys are the keys of the responses shown; cacheLimits and forgotten
 	// record the limits of kept documents set and the documents discarded.
 	keys        []int64
@@ -341,9 +337,8 @@ func TestWorkspacePresenter(t *testing.T) {
 
 func (screen *fakeScreen) Dispatch(task func())    { screen.tasks <- task }
 func (screen *fakeScreen) SetSending(sending bool) {}
-func (screen *fakeScreen) ShowResponse(view responseView, encodedView, restore string, key int64) {
+func (screen *fakeScreen) ShowResponse(view responseView, encodedView string, key int64) {
 	screen.views = append(screen.views, view)
-	screen.restores = append(screen.restores, restore)
 	screen.keys = append(screen.keys, key)
 	if view.State != stateNone {
 		screen.responses = append(screen.responses, view)
@@ -354,9 +349,6 @@ func (screen *fakeScreen) SetResponseCacheLimit(limit int64) {
 }
 func (screen *fakeScreen) ForgetResponses(keys []int64, all bool) {
 	screen.forgotten = append(screen.forgotten, forgottenResponses{keys: keys, all: all})
-}
-func (screen *fakeScreen) ResponseState() string {
-	return screen.responseState
 }
 func (screen *fakeScreen) SetWorkspace(snapshot string) {
 	var decoded workspaceSnapshot

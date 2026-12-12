@@ -8,7 +8,6 @@
 #include <QContextMenuEvent>
 #include <QElapsedTimer>
 #include <QFontDatabase>
-#include <QJsonArray>
 #include <QJsonObject>
 #include <QMenu>
 #include <QMouseEvent>
@@ -26,7 +25,6 @@
 #include <QTextLayout>
 #include <QTimer>
 
-#include <algorithm>
 #include <cstdlib>
 #include <unordered_set>
 #include <utility>
@@ -126,14 +124,11 @@ public:
     // The response shown before goes into the cache. If the cache holds the
     // document of key, it is shown again as the user left it, without
     // loading or highlighting it again, and source is released (RSP-035).
-    // Otherwise the text of source, which may be 0, is loaded, completely if
-    // all holds: without restore with all fold regions expanded from the
-    // beginning (RSP-031), else with the collapsed fold regions of restore,
-    // as returned by state, applied while loading, and shown only once its
-    // top line is scrolled to; a search does not expand these fold regions
-    // until the user changes it (RSP-032). Ownership of source passes to the
-    // view.
-    bool show(uintptr_t source, Language language, bool all, const QJsonObject &restore, int64_t key) {
+    // Otherwise the text of source, which may be 0, is loaded like for the
+    // first time, with all fold regions expanded from the beginning and view
+    // all disabled (RSP-031, RSP-039), in portions starting at the size the
+    // previous loading reached. Ownership of source passes to the view.
+    bool show(uintptr_t source, Language language, int64_t key) {
         if (key != 0 && key == currentKey) {
             if (source != 0) {
                 bridgeResponseRelease(source);
@@ -152,15 +147,8 @@ public:
         currentKey = key;
         handle = source;
         currentLanguage = language;
-        load(all);
-        if (!restore.isEmpty()) {
-            pendingRestore = restore;
-            keepFolds = true;
-            // The portions start at the size the previous loading reached,
-            // and the text is shown once its top line is scrolled to.
-            chunkSize = lastChunkSize;
-            concealed = loading;
-        }
+        load(false);
+        chunkSize = lastChunkSize;
         return false;
     }
 
@@ -173,6 +161,21 @@ public:
     // which documents of responses are kept (RSP-036).
     void setCacheLimit(qint64 bytes) {
         cache.setLimit(bytes);
+    }
+
+    // cacheCount returns the number of documents kept, cacheSize the total
+    // length of their displayed text and cacheLimit the limit of that length
+    // in bytes (PLAT-018).
+    qint64 cacheCount() const {
+        return cache.count();
+    }
+
+    qint64 cacheSize() const {
+        return cache.size();
+    }
+
+    qint64 cacheLimit() const {
+        return cache.maximum();
     }
 
     // forget discards the documents of the responses keys, also the one
@@ -191,28 +194,8 @@ public:
         cache.clear();
     }
 
-    // state returns the collapsed fold regions, the top line and the view
-    // all setting as the user left them, or those still to be applied while
-    // loading, for showing the response again later (RSP-032). It is empty
-    // while no text is shown.
-    QJsonObject state() const {
-        if (!pendingRestore.isEmpty()) {
-            return pendingRestore;
-        }
-        if (handle == 0) {
-            return {};
-        }
-        std::vector<int> lines(collapsed.begin(), collapsed.end());
-        std::sort(lines.begin(), lines.end());
-        QJsonArray folded;
-        for (const int line : lines) {
-            folded.append(line);
-        }
-        return {{QStringLiteral("all"), viewAll}, {QStringLiteral("collapsed"), folded}, {QStringLiteral("top"), firstVisibleBlock().blockNumber()}};
-    }
-
-    // keepCollapsed decides whether a search may expand fold regions
-    // restored by show (RSP-032, SRCH-009, SRCH-010).
+    // keepCollapsed decides whether a search may expand the fold regions of
+    // a document shown again (RSP-038, SRCH-009, SRCH-010).
     void keepCollapsed(bool keep) {
         keepFolds = keep;
     }
@@ -222,9 +205,7 @@ public:
         ++generation;
         releaseSearch();
         viewAll = all;
-        pendingRestore = QJsonObject();
         keepFolds = false;
-        concealed = false;
         collapsed.clear();
         foldsReady = false;
         // Every document has a highlighter of its own, which stays with it
@@ -258,6 +239,19 @@ public:
 
     bool isLoading() const {
         return loading;
+    }
+
+    // applyHighlightLimit highlights the text shown or stops highlighting
+    // it after the size limit of highlighting changed (RSP-034).
+    void applyHighlightLimit() {
+        if (highlighter == nullptr) {
+            return;
+        }
+        QTextDocument *wanted = size <= highlightLimit ? document() : nullptr;
+        if (highlighter->document() != wanted) {
+            // Removing the document clears its formats.
+            highlighter->setDocument(wanted);
+        }
     }
 
     // rehighlight highlights the text again, for example after the colors
@@ -335,9 +329,6 @@ public:
     void paintMargin(QPaintEvent *event) {
         QPainter painter(margin);
         painter.fillRect(event->rect(), palette().color(QPalette::AlternateBase));
-        if (concealed) {
-            return;
-        }
         painter.setPen(palette().color(QPalette::PlaceholderText));
         const int numberWidth = margin->width() - 2 * spacing() - markerSize();
         QTextBlock block = firstVisibleBlock();
@@ -450,13 +441,6 @@ protected:
     // paintEvent paints the text and then the matches of the search on the
     // visible lines over it, so that only those are asked for.
     void paintEvent(QPaintEvent *event) override {
-        // A text loaded again is shown only once its top line is scrolled
-        // to (RSP-032).
-        if (concealed) {
-            QPainter painter(viewport());
-            painter.fillRect(event->rect(), palette().color(QPalette::Base));
-            return;
-        }
         QPlainTextEdit::paintEvent(event);
         if (searchHandle == 0) {
             return;
@@ -564,11 +548,9 @@ private:
         size_t length = 0;
         char *data = bridgeResponseRead(handle, position, chunkSize, &length);
         if (length > 0) {
-            const int loaded = document()->blockCount();
             QTextCursor cursor(document());
             cursor.movePosition(QTextCursor::End);
             cursor.insertText(QString::fromUtf8(data, static_cast<qsizetype>(length)));
-            collapseLoaded(loaded);
         }
         std::free(data);
         position += static_cast<qint64>(length);
@@ -585,11 +567,6 @@ private:
         loading = false;
         foldsReady = true;
         lastChunkSize = chunkSize;
-        applyRestore();
-        if (concealed) {
-            concealed = false;
-            viewport()->update();
-        }
         margin->update();
         if (pendingMatch >= 0) {
             goToMatch(pendingMatch);
@@ -637,80 +614,10 @@ private:
         QTimer::singleShot(0, this, [this, old, portion]() { dispose(old, portion); });
     }
 
-    // applyRestore collapses the fold regions of the state to restore and
-    // scrolls its top line to the top of the view (RSP-032).
-    void applyRestore() {
-        if (pendingRestore.isEmpty()) {
-            return;
-        }
-        const QJsonObject restore = pendingRestore;
-        pendingRestore = QJsonObject();
-        bool collapsedNow = false;
-        for (const QJsonValue &value : restore[QStringLiteral("collapsed")].toArray()) {
-            int last = 0;
-            int level = 0;
-            const int first = value.toInt();
-            if (!isCollapsed(first) && foldAt(first, &last, &level)) {
-                collapseRegion(first, last);
-                collapsedNow = true;
-            }
-        }
-        if (collapsedNow) {
-            refresh();
-        }
-        QTextBlock block = document()->findBlockByNumber(restore[QStringLiteral("top")].toInt());
-        while (block.isValid() && !block.isVisible()) {
-            block = block.previous();
-        }
-        if (!block.isValid()) {
-            return;
-        }
-        // Scrolling to the end first and then to the line puts it at the top.
-        setTextCursor(QTextCursor(block));
-        verticalScrollBar()->setValue(verticalScrollBar()->maximum());
-        ensureCursorVisible();
-    }
-
-    // collapseLoaded collapses the fold regions to restore in the lines
-    // loaded from line from on, while the text is still loading, so that
-    // the text does not jump once it is loaded (RSP-032).
-    void collapseLoaded(int from) {
-        if (pendingRestore.isEmpty()) {
-            return;
-        }
-        const int count = document()->blockCount();
-        int dirty = -1;
-        for (const QJsonValue &value : pendingRestore[QStringLiteral("collapsed")].toArray()) {
-            const int first = value.toInt();
-            int64_t end = 0;
-            int depth = 0;
-            if (first >= count || bridgeResponseFoldAt(handle, first, viewAll ? 1 : 0, &end, &depth) == 0) {
-                continue;
-            }
-            const int last = qMin(static_cast<int>(end), count - 1);
-            const int start = qMax(first + 1, from);
-            if (start > last) {
-                continue;
-            }
-            collapsed.insert(first);
-            QTextBlock block = document()->findBlockByNumber(start);
-            for (int line = start; block.isValid() && line <= last; ++line) {
-                block.setVisible(false);
-                block = block.next();
-            }
-            dirty = dirty < 0 ? start : qMin(dirty, start);
-        }
-        if (dirty >= 0) {
-            const int position = document()->findBlockByNumber(dirty).position();
-            document()->markContentsDirty(position, document()->characterCount() - position);
-        }
-    }
-
     // keep moves the response shown into the cache. A response still
     // loading or without identity or text is released instead (RSP-035).
     void keep() {
         ++generation;
-        concealed = false;
         if (currentKey == 0 || handle == 0 || loading) {
             if (currentKey != 0) {
                 notifyDiscarded(currentKey);
@@ -774,9 +681,9 @@ private:
         position = size;
         loading = false;
         foldsReady = true;
-        pendingRestore = QJsonObject();
+        // A search keeps the fold regions of the document shown again until
+        // the user changes it (RSP-038, SRCH-009, SRCH-010).
         keepFolds = !collapsed.empty();
-        concealed = false;
         updateMarginWidth();
         QTextCursor cursor(document());
         cursor.setPosition(qBound(0, entry.cursor, document()->characterCount() - 1));
@@ -878,20 +785,18 @@ private:
     qint64 chunkSize = initialChunkSize;
     // collapsed holds the first lines of the collapsed fold regions.
     std::unordered_set<int> collapsed;
-    // pendingRestore is the state to apply once loaded; keepFolds keeps a
-    // search from expanding the restored fold regions (RSP-032).
-    QJsonObject pendingRestore;
+    // keepFolds keeps a search from expanding the fold regions of a
+    // document shown again (RSP-038).
     bool keepFolds = false;
-    // concealed hides a text loaded again until its top line is scrolled to;
-    // lastChunkSize is the portion size the last loading reached (RSP-032).
-    bool concealed = false;
+    // lastChunkSize is the portion size the last loading reached, at which
+    // loading the next response starts (RSP-035).
     qint64 lastChunkSize = initialChunkSize;
     // currentKey identifies the response shown, currentLanguage its
     // language; cache keeps the documents of responses shown before
     // (RSP-035, RSP-036).
     int64_t currentKey = 0;
     Language currentLanguage = Language::Text;
-    ResponseCache cache{[this](CachedResponse &entry) { discardEntry(entry); }};
+    ResponseCache cache{[this](CachedResponse &entry) { discardEntry(entry); }, []() { updateResponseStatus(); }};
     // searchHandle references the search result shown, currentMatch the
     // selected match and pendingMatch a match to select once loaded.
     uintptr_t searchHandle = 0;

@@ -138,7 +138,8 @@ void startSearch() {
 }
 
 // searchChanged searches again after the user changed the search; only
-// then a search expands restored fold regions (RSP-032, SRCH-009, SRCH-010).
+// then a search expands the fold regions of a document shown again (RSP-038,
+// SRCH-009, SRCH-010).
 void searchChanged() {
     views.searchTimer->stop();
     views.responseView->keepCollapsed(false);
@@ -598,16 +599,6 @@ int bridge_view_all_checked(void) {
     return views.viewAll->isChecked();
 }
 
-char *bridge_response_state(size_t *length) {
-    const QJsonObject state = views.responseView->state();
-    const QByteArray data = state.isEmpty() ? QByteArray() : QJsonDocument(state).toJson(QJsonDocument::Compact);
-    *length = static_cast<size_t>(data.size());
-    auto *result = static_cast<char *>(std::malloc(data.size() + 1));
-    std::memcpy(result, data.constData(), static_cast<size_t>(data.size()));
-    result[data.size()] = '\0';
-    return result;
-}
-
 int bridge_response_highlighted(void) {
     return views.responseView->highlighted();
 }
@@ -624,9 +615,8 @@ void bridge_sending_overlay_cancel(void) {
     views.sendingOverlay->clickCancel();
 }
 
-void bridge_show_response(const char *view, size_t view_length, uintptr_t source, const char *restore, size_t restore_length, int64_t key) {
+void bridge_show_response(const char *view, size_t view_length, uintptr_t source, int64_t key) {
     const QJsonObject response = QJsonDocument::fromJson(QByteArray(view, static_cast<qsizetype>(view_length))).object();
-    const QJsonObject restored = QJsonDocument::fromJson(QByteArray(restore, static_cast<qsizetype>(restore_length))).object();
     const QString state = response[QStringLiteral("state")].toString();
     const QJsonObject metrics = response[QStringLiteral("metrics")].toObject();
 
@@ -657,14 +647,13 @@ void bridge_show_response(const char *view, size_t view_length, uintptr_t source
     views.notice->setText(notice);
     views.notice->setVisible(!notice.isEmpty());
 
-    // A new response is shown with view all disabled (RSP-025) and all fold
-    // regions expanded (RSP-031), a response shown before as the user left
-    // it (RSP-032).
+    // A response whose document is not retained is shown with view all
+    // disabled (RSP-025) and all fold regions expanded (RSP-031, RSP-039), a
+    // retained one as the user left it (RSP-038).
     const bool truncated = response[QStringLiteral("truncated")].toBool();
-    const bool all = truncated && restored[QStringLiteral("all")].toBool();
     {
         const QSignalBlocker blocker(views.viewAll);
-        views.viewAll->setChecked(all);
+        views.viewAll->setChecked(false);
     }
     views.viewAll->setVisible(truncated);
     views.paths = response[QStringLiteral("paths")].toBool();
@@ -678,7 +667,7 @@ void bridge_show_response(const char *view, size_t view_length, uintptr_t source
                                   .arg(response[QStringLiteral("media_type")].toString(), formatSize(response[QStringLiteral("body_size")].toInteger())));
     views.binaryBody->setVisible(binary);
     views.responseView->setVisible(!binary);
-    if (views.responseView->show(source, languageFromName(response[QStringLiteral("language")].toString()), all, restored, key)) {
+    if (views.responseView->show(source, languageFromName(response[QStringLiteral("language")].toString()), key)) {
         // A document shown again keeps its own view all setting (RSP-035).
         const QSignalBlocker blocker(views.viewAll);
         views.viewAll->setChecked(views.responseView->viewAllEnabled());
