@@ -60,7 +60,7 @@ These apply to every ticket in addition to its own criteria:
 | M4 – Environments & templates | Environments, variables and templates work. |
 | M5 – Secrets & authentication | Secrets are stored safely, all authentication types work. |
 | M5.5 – Foldable response view | After this milestone you can read every JSON or XML response pretty-printed in a single response view and fold it: a left click on a fold marker collapses or expands one fold region, a right click collapses or expands all fold regions of the same level. Bodies above 10 MiB show their beginning, and *view all* shows them completely. The cursor position shows its JSONPath. |
-| M6 – Extractions & chaining | Closed; extractions and chains moved to M8. |
+| M6 – Extractions & chaining | Closed; chains moved to M8, extractions to M10. |
 | M7 – Response view & search | Configurable size limit, binary bodies, JSONPath evaluator, search. |
 | M7.5 – Ready for daily work | After this milestone you can install Alviss as a Debian or Arch package, see the last response of every request when you select it, also after a restart, import your collections from Insomnia, Bruno and OpenAPI, and see the splash screen and the About dialog. |
 | M7.6 – Insomnia workspaces | After this milestone you can import a complete Insomnia workspace with its top-level folders as APIs, with base URLs separated from request paths, also when no workspace is open; OpenAPI documents can be imported without an open workspace as well. |
@@ -68,8 +68,8 @@ These apply to every ticket in addition to its own criteria:
 | M7.8 – Refinements from daily work | After this milestone you can rename the base environment of every API; it stays the fallback and cannot be deleted. |
 | M7.9 – Refinements from daily work | After this milestone a base URL entered without scheme is completed with `http://` or `https://` depending on the host, and requests without valid base URL are refused with a clear message instead of being sent to a bare path. |
 | M8 – HTTP completeness & persistence | After this milestone you can build chains of requests in an API, in which values from a response fill later requests, run them as a whole, use a chain as authentication of other requests and mark requests as *warn before execute*; imports put all requests directly into their API, and existing groups are dissolved into their API. Chains refer to the requests of their API without containing them. Also TLS options, proxy, redirects, cookies, logging, and a stable layout on long error messages. |
-| M9 – Import & export | Export and import of Alviss files. |
-| M10 – Platform integration & packaging | Native look, packages for Linux and macOS. |
+| M9 – Export & platform integration | After this milestone you can export a workspace, an API, a chain or a request and import it again, use Alviss with native look and shortcuts, and install it as a Linux package or on macOS through Homebrew. |
+| M10 – Extractions | To be replanned: extractions of values from responses, reworked together with the actions of chains. |
 
 ---
 
@@ -509,7 +509,7 @@ Order of work: T-12, T-13, T-14, T-16, T-17, T-52, T-18.
 
 ## M6 – Extractions & chaining
 
-Closed. Its tickets T-33 and T-38 moved to M8 together with chains; the former automatic chaining (T-34, T-35, T-36) stays deferred, see `TODO.md`.
+Closed. Its tickets T-33 and T-38 moved to M10 – Extractions; the former automatic chaining (T-34, T-35, T-36) stays deferred, see `TODO.md`.
 
 ---
 
@@ -806,32 +806,11 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 
 ---
 
-## M9 – Import & export
-
-### T-33 Extraction definitions
-
-- **Milestone:** M9 – Import & export
-- **Labels:** `area/ext`, `type/feature`
-- **Requirements:** EXT-001, EXT-002, EXT-003, EXT-004, EXT-005, EXT-006, EXT-007, EXT-008
-- **Depends on:** T-18, T-32
-- **Description:** Implement extractions per request with the sources body, header and status, the sensitive marking and lifetimes, and an editor for them.
-- **Acceptance criteria:**
-  - A lifetime taken from a response field is honored.
-  - Sensitive values are masked wherever they are displayed.
-
-### T-38 Create extraction from the response view
-
-- **Milestone:** M9 – Import & export
-- **Labels:** `area/rsp`, `type/feature`
-- **Requirements:** RSP-028
-- **Depends on:** T-33, T-56
-- **Description:** Offer *create extraction* in the context menu of the response view on JSON bodies. Create the extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference in display form to the clipboard.
-- **Acceptance criteria:**
-  - The created extraction yields exactly the value at the cursor.
+## M9 – Export & platform integration
 
 ### T-45 Export
 
-- **Milestone:** M9 – Import & export
+- **Milestone:** M9 – Export & platform integration
 - **Labels:** `area/xch`, `type/feature`
 - **Requirements:** XCH-032, XCH-033, XCH-004
 - **Depends on:** T-13, T-46
@@ -842,7 +821,7 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 
 ### T-69 Clearer wording of chain authentication
 
-- **Milestone:** M9 – Import & export
+- **Milestone:** M9 – Export & platform integration
 - **Labels:** `area/auth`, `area/chn`, `type/feature`
 - **Requirements:** AUTH-015
 - **Depends on:** T-67
@@ -850,13 +829,9 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 - **Acceptance criteria:**
   - The tooltip shows the new text.
 
----
-
-## M10 – Platform integration & packaging
-
 ### T-49 Native look and shortcuts
 
-- **Milestone:** M10 – Platform integration & packaging
+- **Milestone:** M9 – Export & platform integration
 - **Labels:** `area/plat`, `type/feature`
 - **Requirements:** PLAT-004, PLAT-007
 - **Depends on:** T-02
@@ -866,7 +841,7 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 
 ### T-50 Linux packaging
 
-- **Milestone:** M10 – Platform integration & packaging
+- **Milestone:** M9 – Export & platform integration
 - **Labels:** `area/build`, `area/plat`, `type/feature`
 - **Requirements:** PLAT-001, PLAT-002
 - **Depends on:** T-49, T-59
@@ -876,7 +851,7 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
 
 ### T-51 macOS bundle and Homebrew formula
 
-- **Milestone:** M10 – Platform integration & packaging
+- **Milestone:** M9 – Export & platform integration
 - **Labels:** `area/build`, `area/plat`, `type/feature`, `platform/macos`
 - **Requirements:** PLAT-003
 - **Depends on:** T-49
@@ -884,10 +859,37 @@ Order of work: T-59, T-43, T-46, T-47, T-57, T-48, T-58. After this milestone th
   - A GitHub workflow `.github/workflows/ci.yml` analogous to `.gitea/workflows/ci.yml` (gofmt check, build, vet, test), with one job for Linux and one additional job for the macOS build on Apple Silicon. Gitea keeps using `.gitea/workflows/` only.
   - A Homebrew formula `Formula/alviss.rb` in the Alviss repository itself, no separate tap repository. It builds Alviss from the source of a tagged release and creates the application bundle with bundle identifier `org.nightwulf.alviss`. The maintainer updates URL and checksum by hand for each release.
   - `README.md` contains only instructions for building and installing on Arch Linux (PKGBUILD), Debian/Ubuntu (`packaging/debian/build-deb.sh`) and macOS (`brew tap` with the repository URL, then `brew install alviss`).
-  - Open questions, to be settled when M10 starts: whether the macOS job also builds the formula, for example on tags only; and whether the README shows how to link the bundle into `/Applications`.
+  - Open questions, to be settled when M9 starts: whether the macOS job also builds the formula, for example on tags only; and whether the README shows how to link the bundle into `/Applications`.
 - **Acceptance criteria:**
   - `brew install` from the formula produces a working application on the two most recent major versions of macOS on arm64.
   - Both jobs of the GitHub workflow pass on the GitHub-hosted runners.
+
+---
+
+## M10 – Extractions
+
+To be replanned. The extraction tickets are kept here until their concept is reworked together with the actions of chains.
+
+### T-33 Extraction definitions
+
+- **Milestone:** M10 – Extractions
+- **Labels:** `area/ext`, `type/feature`
+- **Requirements:** EXT-001, EXT-002, EXT-003, EXT-004, EXT-005, EXT-006, EXT-007, EXT-008
+- **Depends on:** T-18, T-32
+- **Description:** Implement extractions per request with the sources body, header and status, the sensitive marking and lifetimes, and an editor for them.
+- **Acceptance criteria:**
+  - A lifetime taken from a response field is honored.
+  - Sensitive values are masked wherever they are displayed.
+
+### T-38 Create extraction from the response view
+
+- **Milestone:** M10 – Extractions
+- **Labels:** `area/rsp`, `type/feature`
+- **Requirements:** RSP-028
+- **Depends on:** T-33, T-56
+- **Description:** Offer *create extraction* in the context menu of the response view on JSON bodies. Create the extraction with the JSONPath of the innermost value at the cursor in the producing request and copy a reference in display form to the clipboard.
+- **Acceptance criteria:**
+  - The created extraction yields exactly the value at the cursor.
 
 ---
 
