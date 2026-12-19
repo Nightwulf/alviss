@@ -23,6 +23,24 @@ func TestResponseText(t *testing.T) {
 		}
 	})
 
+	t.Run("RSP-040/fold regions, the JSONPath at the cursor and the search work on the displayed text", func(t *testing.T) {
+		text := newResponseText(`{"\u00e4":{"html":"\u003cp\u003e\u0026"}}`, languageJSON, defaultDisplayLimit)
+		want := "{\n  \"ä\": {\n    \"html\": \"<p>&\"\n  }\n}"
+		if text.text != want || !reflect.DeepEqual(text.folds, []foldRegion{{0, 4, 0}, {1, 3, 1}}) {
+			t.Fatalf("text %q, folds %v", text.text, text.folds)
+		}
+		// The cursor stands on < in line 2.
+		if path, ok := text.pathAt(2, 13); !ok || path != "$['ä'].html" {
+			t.Errorf("pathAt = %q, %v", path, ok)
+		}
+		for _, query := range []searchQuery{{Mode: searchText, Expression: "<p>&"}, {Mode: searchJSONPath, Expression: "$.ä.html"}} {
+			result, summary := text.search(query)
+			if summary.Count != 1 || result.matches[0].start.line != 2 {
+				t.Errorf("%s: summary %+v", query.Expression, summary)
+			}
+		}
+	})
+
 	t.Run("RSP-016/XML is pretty-printed and divided into fold regions with levels", func(t *testing.T) {
 		text := newResponseText(`<a><b><c/></b><d>text</d><e><f><g/></f></e></a>`, languageXML, defaultDisplayLimit)
 		want := []foldRegion{{0, 10, 0}, {1, 3, 1}, {5, 9, 1}, {6, 8, 2}}
