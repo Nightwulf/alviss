@@ -12,15 +12,14 @@ import (
 // ErrLocked reports a workspace that another process has locked (WS-014).
 var ErrLocked = errors.New("the workspace is locked by another process")
 
-// Lock is the exclusive lock of a workspace, held through the file
-// <workspace file>.lock (WS-013).
+// Lock is the exclusive lock of a workspace file (WS-013).
 type Lock struct {
 	file *os.File
 	path string
 }
 
-// AcquireLock locks the workspace file at workspacePath. It returns ErrLocked
-// if another process holds the lock.
+// AcquireLock locks the workspace file at workspacePath, or returns
+// ErrLocked.
 func AcquireLock(workspacePath string) (*Lock, error) {
 	path := workspacePath + ".lock"
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)

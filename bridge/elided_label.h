@@ -16,14 +16,9 @@
 
 namespace bridge_internal {
 
-// FocusOutFilter calls entered when its widget gains the focus and left when
-// the user leaves it. Opening a completion popup or switching to another
-// window does not leave it.
-// ElidedLabel shows a text in at most maxLines lines of its width, shortened
-// with "…" at the end if it is longer. Its width never depends on the text,
-// so the columns of the main window keep their widths (PLAT-016). While
-// clickable, a click shows the complete text in a popup from which it can be
-// selected and copied (RSP-029, RSP-030).
+// ElidedLabel shows text in at most maxLines lines of a width independent of
+// the text, shortened with "…" (PLAT-016). While clickable, a click shows the
+// complete text in a popup (RSP-029, RSP-030).
 class ElidedLabel : public QWidget {
 public:
     explicit ElidedLabel(int maxLines, QWidget *parent = nullptr) : QWidget(parent), maxLines(maxLines) {
@@ -66,8 +61,7 @@ public:
         return popup;
     }
 
-    // clickText opens the popup with the complete text, as a click does. It
-    // returns the popup, or nullptr if the label is not clickable.
+    // clickText opens the popup like a click and returns it, or nullptr.
     QDialog *clickText() {
         if (!clickable) {
             return nullptr;
@@ -115,14 +109,13 @@ protected:
     }
 
 private:
-    // lineCount returns the number of lines the text takes, at most maxLines
-    // and at least one.
+    // lineCount returns the number of lines, from one to maxLines.
     int lineCount() const {
         return qBound(1, static_cast<int>(layoutLines(contentsRect().width()).size()), maxLines);
     }
 
-    // layoutLines breaks the text into at most maxLines lines of width and
-    // shortens the last one with "…" if text remains.
+    // layoutLines breaks the text into at most maxLines lines of width, the last
+    // shortened with "…".
     QStringList layoutLines(int width) const {
         QStringList lines;
         QString text = fullText;

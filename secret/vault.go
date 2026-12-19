@@ -30,38 +30,34 @@ const (
 
 	// VaultSuffix is appended to the workspace file name to name its vault.
 	VaultSuffix = ".vault"
-	// DefaultLockAfter is the default period of inactivity after which the
-	// vault locks (SEC-009).
+	// DefaultLockAfter is the default inactivity after which the vault locks
+	// (SEC-009).
 	DefaultLockAfter = 15 * time.Minute
 )
 
 var (
-	// ErrWrongPassword reports a master password that does not open the
-	// vault.
+	// ErrWrongPassword reports a master password that does not open the vault.
 	ErrWrongPassword = errors.New("the master password is wrong")
-	// ErrInvalidVault reports a vault file that does not conform to SPECS
-	// Appendix C.4.
+	// ErrInvalidVault reports a vault file not conforming to SPECS Appendix C.4.
 	ErrInvalidVault = errors.New("invalid vault file")
 
 	// defaultKDF holds the key derivation parameters of new vaults.
 	defaultKDF = vaultKDF{Algorithm: vaultAlgorithm, Time: 3, MemoryKiB: 65536, Parallelism: 4, KeyLength: 32}
 )
 
-// PasswordPrompt asks the user for the master password of the vault. create
-// is true for a new vault, whose password the user enters twice. retry is
-// true after a wrong password. It returns ErrCancelled if the user cancels.
+// PasswordPrompt asks for the master password, twice if create holds. retry
+// holds after a wrong password. It returns ErrCancelled on cancel.
 type PasswordPrompt func(ctx context.Context, create, retry bool) (string, error)
 
-// Vault keeps secret values encrypted in a file next to the workspace file
-// (SEC-005, SEC-007). It is safe for concurrent use.
+// Vault keeps secret values encrypted next to the workspace file (SEC-005,
+// SEC-007). It is safe for concurrent use.
 type Vault struct {
 	path      string
 	prompt    PasswordPrompt
 	lockAfter time.Duration
 
 	mutex sync.Mutex
-	// key is the derived key while the vault is unlocked, kdf its
-	// parameters.
+	// key is the derived key while unlocked, kdf its parameters.
 	key   []byte
 	kdf   vaultKDF
 	timer *time.Timer
@@ -85,9 +81,8 @@ type vaultKDF struct {
 	KeyLength   uint32 `json:"key_length"`
 }
 
-// NewVault returns the vault of the workspace file at workspacePath. It asks
-// for the master password through prompt and locks after lockAfter without
-// use; a lockAfter of zero never locks.
+// NewVault returns the vault of the workspace file at workspacePath, locking
+// after lockAfter without use unless it is zero.
 func NewVault(workspacePath string, prompt PasswordPrompt, lockAfter time.Duration) *Vault {
 	return &Vault{path: workspacePath + VaultSuffix, prompt: prompt, lockAfter: lockAfter}
 }
@@ -131,8 +126,7 @@ func (vault *Vault) Delete(ctx context.Context, address Address) error {
 	return vault.write(values)
 }
 
-// Lock overwrites and releases the key (SEC-009). The next access asks for
-// the master password again.
+// Lock overwrites and releases the key (SEC-009).
 func (vault *Vault) Lock() {
 	vault.mutex.Lock()
 	defer vault.mutex.Unlock()
@@ -154,9 +148,8 @@ func (vault *Vault) SetLockAfter(lockAfter time.Duration) {
 	vault.touch()
 }
 
-// open reads and decrypts the vault, unlocking it if necessary (SEC-008). A
-// missing vault yields nil values, unless create holds; then a new vault is
-// set up with a new master password.
+// open reads and decrypts the vault, unlocking it (SEC-008). A missing vault
+// yields nil values unless create holds.
 func (vault *Vault) open(ctx context.Context, create bool) (map[string]string, error) {
 	data, err := os.ReadFile(vault.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -205,8 +198,7 @@ func (vault *Vault) open(ctx context.Context, create bool) (map[string]string, e
 	}
 }
 
-// setUp asks for the master password of a new vault and derives its key with
-// a new salt.
+// setUp asks for a new master password and derives its key.
 func (vault *Vault) setUp(ctx context.Context) error {
 	password, err := vault.prompt(ctx, true, false)
 	if err != nil {
@@ -228,8 +220,7 @@ func (vault *Vault) setUp(ctx context.Context) error {
 	return nil
 }
 
-// write encrypts values with a fresh nonce and replaces the vault file
-// atomically.
+// write encrypts values with a fresh nonce and replaces the file atomically.
 func (vault *Vault) write(values map[string]string) error {
 	plaintext, err := json.Marshal(values)
 	if err != nil {
@@ -294,8 +285,7 @@ func (file vaultFile) check() error {
 	return nil
 }
 
-// decrypt returns the values of the vault. A key that does not open it
-// yields ErrWrongPassword.
+// decrypt returns the values of the vault, or ErrWrongPassword.
 func (file vaultFile) decrypt(key []byte) (map[string]string, error) {
 	nonce, err := base64.StdEncoding.DecodeString(file.Nonce)
 	if err != nil || len(nonce) != vaultNonceLength {

@@ -42,8 +42,7 @@ const (
 	errorInvalidSecret = "the Secret Service returned an invalid secret"
 )
 
-// dhPrime is the 1024-bit MODP group of RFC 2409, section 6.2, used by the
-// Secret Service API with generator 2.
+// dhPrime is the 1024-bit MODP group of RFC 2409, section 6.2.
 var dhPrime, _ = new(big.Int).SetString(
 	"FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DD"+
 		"EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED"+
@@ -52,23 +51,21 @@ var dhPrime, _ = new(big.Int).SetString(
 // bus is the part of a D-Bus connection the Secret Service backend uses.
 type bus interface {
 	Call(ctx context.Context, destination string, path dbus.ObjectPath, iface, member string, args ...any) ([]any, error)
-	// Subscribe returns the bodies of the signal member of iface sent by the
-	// object path and a function ending the subscription.
+	// Subscribe returns the bodies of the signal member of iface sent by path and
+	// a function ending the subscription.
 	Subscribe(ctx context.Context, path dbus.ObjectPath, iface, member string) (<-chan []any, func(), error)
 	Close() error
 }
 
-// SecretService keeps secret values in the Secret Service of the desktop,
-// such as KWallet or GNOME Keyring (SEC-004, SPECS Appendix C.2). It is safe
-// for concurrent use.
+// SecretService keeps secret values in the Secret Service of the desktop
+// (SEC-004, SPECS Appendix C.2). It is safe for concurrent use.
 type SecretService struct {
 	connect func() (bus, error)
 
 	mutex   sync.Mutex
 	conn    bus
 	session dbus.ObjectPath
-	// key encrypts secrets in a session negotiated with Diffie-Hellman; it is
-	// nil in a plain session.
+	// key encrypts secrets in a negotiated session; it is nil in a plain session.
 	key []byte
 }
 
@@ -77,8 +74,7 @@ type sessionBus struct {
 	*dbus.Conn
 }
 
-// NewSecretService returns a backend that connects to the Secret Service on
-// the session bus when it is first used.
+// NewSecretService returns a backend that connects on first use.
 func NewSecretService() *SecretService {
 	return &SecretService{connect: func() (bus, error) {
 		conn, err := dbus.SessionBus()
@@ -228,8 +224,7 @@ func (service *SecretService) open(ctx context.Context) error {
 	return nil
 }
 
-// search returns the unlocked items holding the value at address, unlocking
-// locked ones through the system prompt.
+// search returns the unlocked items holding the value at address.
 func (service *SecretService) search(ctx context.Context, address Address) ([]dbus.ObjectPath, error) {
 	reply, err := service.conn.Call(ctx, serviceName, servicePath, serviceInterface, "SearchItems", attributes(address))
 	if err != nil {
@@ -246,8 +241,7 @@ func (service *SecretService) search(ctx context.Context, address Address) ([]db
 	return items, nil
 }
 
-// collection returns the default collection, creating and unlocking it if
-// necessary.
+// collection returns the default collection, created and unlocked.
 func (service *SecretService) collection(ctx context.Context) (dbus.ObjectPath, error) {
 	reply, err := service.conn.Call(ctx, serviceName, servicePath, serviceInterface, "ReadAlias", defaultAlias)
 	if err != nil {
@@ -275,8 +269,8 @@ func (service *SecretService) collection(ctx context.Context) (dbus.ObjectPath, 
 	return collection, nil
 }
 
-// unlock unlocks objects, asking the user through the system prompt if
-// necessary, and returns the unlocked ones.
+// unlock unlocks objects, prompting if necessary, and returns the unlocked
+// ones.
 func (service *SecretService) unlock(ctx context.Context, objects []dbus.ObjectPath) ([]dbus.ObjectPath, error) {
 	reply, err := service.conn.Call(ctx, serviceName, servicePath, serviceInterface, "Unlock", objects)
 	if err != nil {
@@ -290,8 +284,7 @@ func (service *SecretService) unlock(ctx context.Context, objects []dbus.ObjectP
 	return append(unlocked, objectPaths(result.Value)...), nil
 }
 
-// prompt shows the prompt at path, unless it is "/", and waits until the user
-// completes it.
+// prompt shows the prompt at path unless it is "/" and waits for it.
 func (service *SecretService) prompt(ctx context.Context, value any) (dbus.Variant, error) {
 	path, _ := value.(dbus.ObjectPath)
 	if path == noPrompt || path == "" {
@@ -368,9 +361,7 @@ func (conn sessionBus) Subscribe(ctx context.Context, path dbus.ObjectPath, ifac
 	return subscription.C, func() { subscription.Cancel(context.Background()) }, nil
 }
 
-// sessionKey derives the AES key of a session from the shared
-// Diffie-Hellman secret, padded to the length of the prime, with HKDF-SHA256
-// without salt and info.
+// sessionKey derives the AES key of a session with HKDF-SHA256.
 func sessionKey(private, peer *big.Int) ([]byte, error) {
 	if peer.Cmp(big.NewInt(1)) <= 0 || peer.Cmp(new(big.Int).Sub(dhPrime, big.NewInt(1))) >= 0 {
 		return nil, errors.New("the Secret Service returned an invalid public key")

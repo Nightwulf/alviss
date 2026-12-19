@@ -13,14 +13,12 @@ import (
 // unnamed names elements without name.
 const unnamed = "Unnamed"
 
-// Secrets reports whether the variable named name of the API at position api
-// of the result becomes a secret (XCH-009). A nil Secrets turns no variable
-// into a secret.
+// Secrets reports whether the variable name of the API at position api
+// becomes a secret (XCH-009). Nil turns none into a secret.
 type Secrets func(api int, name string) bool
 
-// SecretValue is the value of a variable that became a secret, in an
-// environment of an API. It is stored in the secret store, never in the
-// workspace file (XCH-009, SEC-001).
+// SecretValue is the value of a variable that became a secret, kept in the
+// secret store (XCH-009, SEC-001).
 type SecretValue struct {
 	API         model.ULID
 	Environment model.ULID
@@ -28,8 +26,7 @@ type SecretValue struct {
 	Value       string
 }
 
-// builder builds the APIs of a result in a scratch workspace and collects
-// the problems.
+// builder builds the APIs of a result in a scratch workspace.
 type builder struct {
 	scratch *model.Workspace
 	secrets Secrets
@@ -38,14 +35,12 @@ type builder struct {
 	err error
 }
 
-// apiBuilder builds one API: its declarations, environment values and
-// elements.
+// apiBuilder builds one API.
 type apiBuilder struct {
 	parent *builder
 	index  int
 	api    *model.API
-	// declared maps variable names to their declarations, secret tells
-	// whether a name is a secret.
+	// declared maps variable names to declarations; secret marks the secrets.
 	declared map[string]*model.Declaration
 	secret   map[string]bool
 	values   map[*model.Environment][]model.Value
@@ -64,9 +59,7 @@ func newBuilder(secrets Secrets) (*builder, error) {
 	return &builder{scratch: scratch, secrets: secrets, result: &Result{}}, nil
 }
 
-// problem records an element that could not be converted. A problem already
-// recorded is not recorded again, as environments copied into several APIs
-// would repeat theirs.
+// problem records an element that could not be converted, once.
 func (build *builder) problem(element, reason string, arguments ...any) {
 	entry := Problem{Element: element, Reason: i18n.Tr(reason, arguments...)}
 	for _, recorded := range build.result.Problems {
@@ -77,8 +70,7 @@ func (build *builder) problem(element, reason string, arguments ...any) {
 	build.result.Problems = append(build.result.Problems, entry)
 }
 
-// fail records the first error of the model. Such errors occur only if no
-// ULID can be generated.
+// fail records the first error of the model.
 func (build *builder) fail(err error) {
 	// not testable: see above.
 	if build.err == nil {
@@ -86,8 +78,7 @@ func (build *builder) fail(err error) {
 	}
 }
 
-// addAPI adds an API named name, renamed if the name is already taken by
-// another API of the result.
+// addAPI adds an API named name, renamed if taken.
 func (build *builder) addAPI(name string) *apiBuilder {
 	name = uniqueName(nameOr(name), func(candidate string) bool {
 		for _, api := range build.scratch.APIs {
@@ -109,10 +100,8 @@ func (build *builder) addAPI(name string) *apiBuilder {
 		secret: map[string]bool{}, values: map[*model.Environment][]model.Value{}}
 }
 
-// finish commits the built values, so that they become saved values, and
-// returns the result or the first error. Folders converted into groups are
-// dissolved, so that every API contains its requests directly, with the
-// settings of the folders transferred into them (XCH-030, XCH-034).
+// finish commits the built values, dissolves the folder groups and returns
+// the result (XCH-030, XCH-034).
 func (build *builder) finish(apis []*apiBuilder) (*Result, error) {
 	if build.err != nil {
 		// not testable: see fail.
@@ -126,8 +115,7 @@ func (build *builder) finish(apis []*apiBuilder) (*Result, error) {
 	return build.result, nil
 }
 
-// group returns a new group named name for a folder. Groups are dissolved
-// when the import is finished (XCH-030, XCH-034).
+// group returns a new group for a folder (XCH-030, XCH-034).
 func (build *builder) group(name string) *model.Group {
 	id, err := model.NewULID()
 	if err != nil {
@@ -149,8 +137,7 @@ func (build *builder) request(name string) *model.Request {
 	return request
 }
 
-// environment adds a named environment, renamed if its name is taken, also
-// by the base environment.
+// environment adds a named environment, renamed if taken.
 func (api *apiBuilder) environment(name string) *model.Environment {
 	name = uniqueName(nameOr(name), func(candidate string) bool {
 		for _, environment := range api.api.AllEnvironments() {
@@ -170,8 +157,7 @@ func (api *apiBuilder) environment(name string) *model.Environment {
 	return environment
 }
 
-// declare declares the variable or, if the user marked it, the secret name,
-// which must not be empty, and returns its declaration.
+// declare declares the variable or secret name.
 func (api *apiBuilder) declare(name string) *model.Declaration {
 	if declaration := api.declared[name]; declaration != nil {
 		return declaration
@@ -192,9 +178,8 @@ func (api *apiBuilder) declare(name string) *model.Declaration {
 	return declaration
 }
 
-// setValue sets the value of the variable name in environment. Values of
-// secrets become secret values. A variable without name is reported for
-// element and skipped.
+// setValue sets the variable name in environment, as secret value for
+// secrets.
 func (api *apiBuilder) setValue(environment *model.Environment, element, name, value string) {
 	if strings.TrimSpace(name) == "" {
 		api.parent.problem(element, "A variable without name is skipped.")
@@ -216,8 +201,7 @@ func (api *apiBuilder) setValue(environment *model.Environment, element, name, v
 	api.values[environment] = append(values, model.Value{Variable: model.Reference{Name: name, ID: declaration.ID}, Value: value})
 }
 
-// reference returns the expression in storage form referencing the variable
-// or secret name, declaring it if necessary.
+// reference returns a reference to the variable or secret name, declaring it.
 func (api *apiBuilder) reference(name string) string {
 	declaration := api.declare(name)
 	namespace := template.Env
@@ -227,8 +211,8 @@ func (api *apiBuilder) reference(name string) string {
 	return "{{" + namespace + "." + template.FormatName(name) + "@" + string(declaration.ID) + "}}"
 }
 
-// uniqueRequestName returns name or a numbered variant of it that no request
-// of the API uses yet (ORG-006).
+// uniqueRequestName returns name or a numbered variant unused in the API
+// (ORG-006).
 func (api *apiBuilder) uniqueRequestName(name string) string {
 	taken := map[string]bool{}
 	walk(api.api.Items, func(request *model.Request) { taken[request.Name] = true })
@@ -246,10 +230,8 @@ func (api *apiBuilder) finish() {
 // expressionPattern matches a template expression of the foreign formats.
 var expressionPattern = regexp.MustCompile(`\{\{(.*?)\}\}`)
 
-// convertTemplate converts the template text of a foreign format into an
-// Alviss template in storage form. name returns the variable an expression
-// refers to, or false if the expression has no equivalent; such expressions
-// stay as literal text and are reported for element (XCH-008).
+// convertTemplate converts a foreign template into storage form; expressions
+// without equivalent stay text and are reported (XCH-008).
 func (api *apiBuilder) convertTemplate(text, element string, name func(expression string) (string, bool)) string {
 	var converted strings.Builder
 	last := 0
@@ -269,8 +251,7 @@ func (api *apiBuilder) convertTemplate(text, element string, name func(expressio
 	return converted.String()
 }
 
-// escapeText escapes the opening braces of text without expressions, so that
-// it is not taken for a template expression.
+// escapeText escapes the opening braces of literal text.
 func escapeText(text string) string {
 	return strings.ReplaceAll(text, "{{", `\{{`)
 }
@@ -286,8 +267,7 @@ func walk(items []model.Item, visit func(*model.Request)) {
 	}
 }
 
-// uniqueName returns name, or name followed by a number, so that taken
-// reports false.
+// uniqueName returns name, numbered until taken reports false.
 func uniqueName(name string, taken func(string) bool) string {
 	candidate := name
 	for number := 2; taken(candidate); number++ {

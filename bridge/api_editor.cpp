@@ -82,9 +82,8 @@ QJsonArray environmentValueRows() {
 
 constexpr char secretMaskText[] = "••••••••";
 
-// showEnvironmentSecrets fills the table of secret values of the shown
-// environment. Values are masked (SEC-010); only revealedSecret is shown with
-// revealedValue (SEC-011).
+// showEnvironmentSecrets shows the masked secret values of the environment
+// (SEC-010), revealedSecret with revealedValue (SEC-011).
 void showEnvironmentSecrets(const QString &revealedValue = QString()) {
     const QJsonObject states = views.secretStates[views.apiEnvironmentID].toObject();
     const QSignalBlocker blocker(views.environmentSecrets);
@@ -133,8 +132,7 @@ QString currentSecretID() {
     return item != nullptr ? item->data(Qt::UserRole).toString() : QString();
 }
 
-// SecretDelegate edits secret values without showing them. The value entered
-// goes to Go and is never kept in the table.
+// SecretDelegate edits secret values without showing or keeping them.
 class SecretDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -159,8 +157,8 @@ public:
     }
 };
 
-// showBaseURLProblem marks the base URL field and states problem, or removes
-// the mark if problem is empty (ENV-016, ENV-017).
+// showBaseURLProblem marks the base URL field with problem, or unmarks it
+// (ENV-016, ENV-017).
 void showBaseURLProblem(const QString &problem) {
     QPalette palette;
     palette.setColor(QPalette::WindowText, errorColor());
@@ -198,7 +196,6 @@ void loadEnvironment(int row) {
     views.tlsKeySecret->setCurrentIndex(qMax(0, views.tlsKeySecret->findData(tls[QStringLiteral("key_password_secret")].toString())));
     views.tlsInherited->setHidden(base || tls[QStringLiteral("own")].toBool());
     showBaseURLProblem(environment[QStringLiteral("base_url_problem")].toString());
-    // The base environment can be renamed but not deleted (ENV-013, ENV-014).
     views.renameEnvironment->setEnabled(!environment.isEmpty());
     views.deleteEnvironment->setEnabled(!base && !environment.isEmpty());
     views.environmentValues->setRowCount(0);
@@ -219,8 +216,7 @@ void loadEnvironment(int row) {
     views.loadingAPI = false;
 }
 
-// environmentChanged sends the edited environment to Go and keeps it for
-// showing it again.
+// environmentChanged sends the edited environment to Go and keeps it.
 void environmentChanged() {
     const int row = views.environmentList->currentRow();
     if (views.loadingAPI || row < 0 || row >= views.apiEnvironments.size()) {
@@ -310,13 +306,10 @@ QWidget *createAPIEditor() {
     views.environmentBaseURL->setPlaceholderText(QCoreApplication::translate("APIEditor", "https://api.example.org"));
     form->addWidget(views.environmentBaseURL);
     views.environmentBaseURLProblem = new QLabel();
-    // A single line that may be narrower than its text keeps the layout of
-    // the API editor; a wrapping label would shrink the environment list.
+    // A single line keeps the layout of the API editor.
     views.environmentBaseURLProblem->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     views.environmentBaseURLProblem->hide();
     form->addWidget(views.environmentBaseURLProblem);
-    // Leaving the base URL field or confirming it with Enter lets Go complete
-    // it (ENV-015).
     views.environmentBaseURL->returnPressed = [] {
         if (!views.apiEnvironmentID.isEmpty()) {
             sendCommand({{"command", "leave_base_url"}, {"id", views.apiEnvironmentID}});
@@ -433,7 +426,6 @@ QWidget *createAPIEditor() {
             sendCommand({{"command", "clear_secret"}, {"id", id}, {"environment", views.apiEnvironmentID}});
         }
     });
-    // Leaving the revealed value hides it again (SEC-011).
     QObject::connect(views.environmentSecrets, &QTableWidget::currentCellChanged, editor, [](int row, int, int previous, int) {
         if (row != previous) {
             hideSecret();
@@ -487,7 +479,6 @@ QWidget *createAPIEditor() {
         if (views.loadingAPI) {
             return;
         }
-        // Editing a value sets it.
         if (item->column() == 2) {
             views.loadingAPI = true;
             views.environmentValues->item(item->row(), 0)->setCheckState(Qt::Checked);
@@ -654,7 +645,6 @@ void bridge_set_environments(const char *data, size_t length) {
         views.environmentSelector->setEnabled(!views.environmentAPI.isEmpty());
         views.insecureIndicator->setVisible(selector[QStringLiteral("insecure")].toBool());
     }
-    // Whether references have a value depends on the active environment.
     TemplateEdit::rehighlightAll();
     for (QAbstractItemView *view : mainWindow->findChildren<QAbstractItemView *>()) {
         view->viewport()->update();

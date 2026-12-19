@@ -10,8 +10,8 @@ import (
 	"nightwulf.org/alviss/template"
 )
 
-// inlineWidth is the maximum line width, including indentation, up to which
-// an object whose members are all scalars is written on one line.
+// inlineWidth is the line width up to which an object of scalars is written
+// on one line.
 const inlineWidth = 100
 
 // object is a JSON object with members in serialization order.
@@ -27,13 +27,12 @@ type array []any
 
 // encoder serializes the elements of one workspace.
 type encoder struct {
-	// names maps the identifiers of all elements that references can point
-	// to onto their current names.
+	// names maps referenceable elements to their current names.
 	names map[model.ULID]string
 }
 
-// Encode serializes the saved state of workspace according to SPECS Appendix
-// A.2. Identical content always produces identical bytes (WS-003).
+// Encode serializes the saved state of workspace deterministically (SPECS
+// Appendix A.2, WS-003).
 func Encode(workspace *model.Workspace) []byte {
 	encode := encoder{names: currentNames(workspace)}
 	apis := array{}
@@ -56,8 +55,7 @@ func (members object) add(key string, value any) object {
 	return append(members, entry{key, value})
 }
 
-// addIf adds the member only if condition holds, which omits optional members
-// holding their default value.
+// addIf adds the member only if condition holds.
 func (members object) addIf(condition bool, key string, value any) object {
 	if condition {
 		return members.add(key, value)
@@ -156,8 +154,7 @@ func (encode encoder) items(items []model.Item) array {
 	return result
 }
 
-// chain encodes a chain with the requests it refers to and its actions (SPECS
-// Appendix A.6).
+// chain encodes a chain (SPECS Appendix A.6).
 func (encode encoder) chain(chain *model.Chain) object {
 	values := chain.Values.Saved()
 	requests := array{}
@@ -289,8 +286,7 @@ func encodeExtraction(extraction model.Extraction) object {
 	return result.addIf(extraction.RetryOn401, "retry_on_401", true)
 }
 
-// reference writes reference in storage form with the current name of the
-// referenced element (TPL-012).
+// reference writes reference in storage form with the current name (TPL-012).
 func (encode encoder) reference(reference model.Reference) string {
 	if name, ok := encode.names[reference.ID]; ok {
 		reference.Name = name
@@ -298,8 +294,7 @@ func (encode encoder) reference(reference model.Reference) string {
 	return reference.Name + "@" + string(reference.ID)
 }
 
-// text returns a template with the names stored in its references updated to
-// the current names (TPL-012).
+// text updates the names in the references of a template (TPL-012).
 func (encode encoder) text(value string) string {
 	return template.Rename(value, func(id model.ULID) (string, bool) {
 		name, ok := encode.names[id]
@@ -315,8 +310,7 @@ func (encode encoder) texts(values []string) array {
 	return result
 }
 
-// currentNames returns the names of all elements of workspace that
-// references can point to, from their saved state.
+// currentNames returns the saved names of all referenceable elements.
 func currentNames(workspace *model.Workspace) map[model.ULID]string {
 	names := map[model.ULID]string{}
 	for _, api := range workspace.APIs {
@@ -336,8 +330,8 @@ func currentNames(workspace *model.Workspace) map[model.ULID]string {
 	return names
 }
 
-// writeValue writes value at the given indentation. column is the width
-// already used on the current line, last tells whether a comma follows.
+// writeValue writes value at indent; column is the width used, last tells
+// whether no comma follows.
 func writeValue(output *strings.Builder, value any, indent, column int, last bool) {
 	switch typed := value.(type) {
 	case object:
@@ -393,8 +387,7 @@ func writeObject(output *strings.Builder, members object, indent, column int, la
 	output.WriteByte('}')
 }
 
-// inlineObject returns the one-line form of an object whose members are all
-// scalars.
+// inlineObject returns the one-line form of an object of scalars.
 func inlineObject(members object) (string, bool) {
 	parts := make([]string, 0, len(members))
 	for _, member := range members {
@@ -419,9 +412,8 @@ func scalar(value any) string {
 	panic(fmt.Sprintf("store: unsupported value %T", value))
 }
 
-// quote writes text as JSON string. Only the quotation mark, the backslash
-// and control characters are escaped; all other characters, including
-// non-ASCII ones, are written as UTF-8 (SPECS Appendix A.2).
+// quote writes text as JSON string, escaping only the quotation mark,
+// backslash and control characters (SPECS Appendix A.2).
 func quote(text string) string {
 	var quoted strings.Builder
 	quoted.WriteByte('"')

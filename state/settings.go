@@ -19,58 +19,42 @@ const (
 	SecretStoreSystem = "system"
 	SecretStoreVault  = "vault"
 
-	// DefaultHighlightLimitMiB is the default size in MiB up to which the
-	// response view highlights a body (RSP-003); MaxLimitMiB bounds the sizes
-	// that can be set.
+	// DefaultHighlightLimitMiB is the default highlighting limit (RSP-003);
+	// MaxLimitMiB bounds the sizes.
 	DefaultHighlightLimitMiB = 2
 	MaxLimitMiB              = 1024
-	// DefaultResponseCacheMiB is the default total size in MiB of the
-	// displayed text of the responses whose views are kept (RSP-036).
+	// DefaultResponseCacheMiB is the default size of retained views (RSP-036).
 	DefaultResponseCacheMiB = 32
 
-	// LogLevelInfo logs method, status and duration of each request;
-	// LogLevelDebug also its content, masked (PRIV-003).
+	// LogLevelDebug also logs the content, masked (PRIV-003).
 	LogLevelInfo  = "info"
 	LogLevelDebug = "debug"
 
-	// DefaultVaultLockMinutes is the default period of inactivity after which
-	// the vault locks (SEC-009).
+	// DefaultVaultLockMinutes is the default vault lock period (SEC-009).
 	DefaultVaultLockMinutes = 15
-	// DefaultDisplayLimitMiB is the default size above which the response
-	// view shows only the beginning of a body (RSP-023).
+	// DefaultDisplayLimitMiB is the default display limit (RSP-023).
 	DefaultDisplayLimitMiB = 10
 
 	settingsFileName = "settings.json"
 )
 
-// Settings are the preferences of the user, kept in the configuration
-// directory.
+// Settings are the preferences of the user.
 type Settings struct {
-	// Appearance is AppearanceLight, AppearanceDark or AppearanceSystem
-	// (PLAT-009).
+	// Appearance is one of the Appearance constants (PLAT-009).
 	Appearance string `json:"appearance"`
-	// VaultLockMinutes is the period of inactivity after which the vault
-	// locks (SEC-009).
+	// VaultLockMinutes is the inactivity after which the vault locks (SEC-009).
 	VaultLockMinutes int `json:"vault_lock_minutes"`
-	// SecretStore is SecretStoreSystem or SecretStoreVault (SEC-004,
-	// SEC-005).
+	// SecretStore is SecretStoreSystem or SecretStoreVault (SEC-004, SEC-005).
 	SecretStore string `json:"secret_store"`
-	// DisplayLimitMiB is the size in MiB above which the response view
-	// shows only the beginning of a body (RSP-023).
+	// DisplayLimitMiB is the display limit of the response view (RSP-023).
 	DisplayLimitMiB int `json:"display_limit_mib"`
-	// ShowSplash tells whether the splash screen is shown at start
-	// (PLAT-013).
+	// ShowSplash tells whether the splash screen is shown (PLAT-013).
 	ShowSplash bool `json:"show_splash"`
-	// HighlightLimitMiB is the size in MiB up to which the response view
-	// highlights the syntax of a body; larger bodies are shown without
-	// highlighting, so that slower computers stay responsive (RSP-003).
+	// HighlightLimitMiB is the size up to which bodies are highlighted (RSP-003).
 	HighlightLimitMiB int `json:"highlight_limit_mib"`
-	// ResponseCacheMiB is the total size in MiB of the displayed text of the
-	// responses shown before whose views are kept, so that they are shown
-	// again at once (RSP-036).
+	// ResponseCacheMiB is the total size of retained response views (RSP-036).
 	ResponseCacheMiB int `json:"response_cache_mib"`
-	// LogLevel is LogLevelInfo or LogLevelDebug, which writes request and
-	// response content, masked, to the log file (PRIV-003).
+	// LogLevel is LogLevelInfo or LogLevelDebug (PRIV-003).
 	LogLevel string `json:"log_level"`
 }
 
@@ -81,8 +65,7 @@ func DefaultSettings() Settings {
 		HighlightLimitMiB: DefaultHighlightLimitMiB, ResponseCacheMiB: DefaultResponseCacheMiB}
 }
 
-// Normalized returns the settings with invalid values replaced by their
-// defaults.
+// Normalized returns the settings with invalid values set to defaults.
 func (settings Settings) Normalized() Settings {
 	defaults := DefaultSettings()
 	switch settings.Appearance {
@@ -113,8 +96,7 @@ func (settings Settings) Normalized() Settings {
 	return settings
 }
 
-// LoadSettings reads the settings file. Missing settings take their default
-// values.
+// LoadSettings reads the settings file, with defaults for missing settings.
 func LoadSettings() (Settings, error) {
 	directory, err := ConfigDir()
 	if err != nil {

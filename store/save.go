@@ -11,11 +11,8 @@ var writeData = func(file *os.File, data []byte) error {
 	return err
 }
 
-// WriteFile replaces the file at path with data (WS-011). It writes a
-// temporary file in the same directory, flushes it to stable storage and
-// renames it over path, so that path always holds either the old or the new
-// content. The permissions of a replaced file are preserved (WS-012); a new
-// file gets mode.
+// WriteFile atomically replaces the file at path with data, keeping its
+// permissions or using mode (WS-011, WS-012).
 func WriteFile(path string, data []byte, mode os.FileMode) error {
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
@@ -55,8 +52,7 @@ func WriteFile(path string, data []byte, mode os.FileMode) error {
 	return nil
 }
 
-// syncDirectory flushes the directory entry of a renamed file. Errors are
-// ignored, because not every file system supports it.
+// syncDirectory flushes the directory entry, ignoring errors.
 func syncDirectory(directory string) {
 	if handle, err := os.Open(directory); err == nil {
 		handle.Sync()

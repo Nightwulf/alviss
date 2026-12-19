@@ -22,11 +22,9 @@ type ActionSource struct {
 	Body    []byte
 }
 
-// ApplyActions applies the actions of a chain run that target the request
-// to to prepared, at send time and without changing the stored request
-// (CHN-005, CHN-006). bodyType is the body type of the request, sources the
-// responses of the run by request. An action that cannot be applied stops
-// with an error naming the reason (CHN-007).
+// ApplyActions applies the actions of a chain run targeting the request to
+// to prepared, without changing the stored request (CHN-005 to CHN-007).
+// sources holds the responses of the run by request.
 func ApplyActions(prepared *Outgoing, actions []model.Action, to model.ULID, bodyType string, sources map[model.ULID]ActionSource) error {
 	for _, action := range actions {
 		if action.To != to {
@@ -59,17 +57,14 @@ func ApplyActions(prepared *Outgoing, actions []model.Action, to model.ULID, bod
 	return nil
 }
 
-// actionValue returns the value of the source of action in source as text
-// and as JSON. A JSON string yields its content as text, any other node its
-// compact serialization (EXT-006).
+// actionValue returns the value of the source of action as text and as JSON
+// (EXT-006).
 func actionValue(action model.Action, source ActionSource) (string, []byte, error) {
 	switch action.Source {
 	case model.SourceStatus:
 		text := strconv.Itoa(source.Status)
 		return text, []byte(text), nil
 	case model.SourceHeader:
-		// The first occurrence counts, names are compared case-insensitively
-		// (EXT-003, EXT-004).
 		values := source.Headers.Values(action.SourceExpression)
 		if len(values) == 0 {
 			return "", nil, errors.New(i18n.Tr("The response has no header %1.", action.SourceExpression))
@@ -93,9 +88,8 @@ func actionValue(action model.Action, source ActionSource) (string, []byte, erro
 	return compact.String(), compact.Bytes(), nil
 }
 
-// locate returns the offsets of the value at the singular path in the JSON
-// text, end exclusive, or an error with invalid if text is no JSON and
-// missing if the path selects no value.
+// locate returns the span of the value at the singular path in the JSON text,
+// or an error with invalid or missing.
 func locate(text []byte, path, invalid, missing string) (start, end int, err error) {
 	query, err := jsonpath.Parse(path)
 	if err != nil {
@@ -115,8 +109,8 @@ func locate(text []byte, path, invalid, missing string) (start, end int, err err
 	return start, end, nil
 }
 
-// setBodyValue replaces the value at path in the JSON body of prepared by
-// value, keeping the rest of the body as it is (CHN-006).
+// setBodyValue replaces the value at path in the JSON body of prepared
+// (CHN-006).
 func setBodyValue(prepared *Outgoing, path, bodyType string, value []byte) error {
 	if bodyType != model.BodyJSON {
 		return errors.New(i18n.Tr("The request has no JSON body."))
@@ -137,9 +131,8 @@ func setBodyValue(prepared *Outgoing, path, bodyType string, value []byte) error
 	return nil
 }
 
-// setQuery sets the query parameter name of address to value: the first
-// parameter of that name is replaced, otherwise one is appended. The other
-// parameters keep their order and encoding.
+// setQuery replaces the first query parameter name of address by value or
+// appends one.
 func setQuery(address, name, value string) string {
 	base, query, _ := strings.Cut(address, "?")
 	encoded := url.QueryEscape(name) + "=" + url.QueryEscape(value)
@@ -161,10 +154,8 @@ func setQuery(address, name, value string) string {
 }
 
 // setActionHeader sets the header name of prepared to text after its
-// authentication (CHN-019). In the headers Authorization and
-// Proxy-Authorization, only the credentials after the scheme of the value
-// the authentication sets are replaced (CHN-020); an access token that the
-// action replaces is not obtained.
+// authentication (CHN-019); in authorization headers only the credentials are
+// replaced (CHN-020).
 func setActionHeader(prepared *Outgoing, name, text string) {
 	if strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Proxy-Authorization") {
 		scheme := ""
@@ -189,8 +180,8 @@ func setActionHeader(prepared *Outgoing, name, text string) {
 	prepared.Request.Headers = setHeader(prepared.Request.Headers, name, text)
 }
 
-// setHeader sets the header name to value: the first header of that name,
-// compared case-insensitively, is replaced, otherwise one is appended.
+// setHeader replaces the first header name, case-insensitively, or appends
+// one.
 func setHeader(headers []transport.Header, name, value string) []transport.Header {
 	result := append([]transport.Header{}, headers...)
 	for idx := range result {
@@ -202,9 +193,8 @@ func setHeader(headers []transport.Header, name, value string) []transport.Heade
 	return append(result, transport.Header{Name: name, Value: value})
 }
 
-// ApplyChainToken applies the value of the chain authentication of prepared
-// as bearer token, header or query parameter, masked in the effective
-// request (AUTH-015, SEC-012).
+// ApplyChainToken applies the value of the chain authentication of prepared,
+// masked in the effective request (AUTH-015, SEC-012).
 func ApplyChainToken(prepared *Outgoing, value string) {
 	chain := prepared.Chain
 	if chain == nil {

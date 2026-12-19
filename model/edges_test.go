@@ -7,13 +7,10 @@ import (
 	"time"
 )
 
-// failingReader is a random source that fails.
 type failingReader struct{}
 
-// foreignItem is an item type the model does not know.
 type foreignItem struct{}
 
-// opaque encodes to JSON that cannot be decoded into it again.
 type opaque int
 
 func TestIdentifierFailures(t *testing.T) {
@@ -300,7 +297,6 @@ func TestPlainData(t *testing.T) {
 	})
 }
 
-// Read implements io.Reader.
 func (failingReader) Read([]byte) (int, error) {
 	return 0, errors.New("no randomness")
 }
@@ -309,13 +305,10 @@ func (foreignItem) ItemID() ULID     { return "" }
 func (foreignItem) ItemName() string { return "" }
 func (foreignItem) Modified() bool   { return false }
 
-// MarshalJSON encodes the value as a string, which cannot be decoded into an
-// int.
 func (value opaque) MarshalJSON() ([]byte, error) {
 	return []byte(`"opaque"`), nil
 }
 
-// failIDs makes generating ULIDs fail until the test ends.
 func failIDs(t *testing.T) {
 	t.Helper()
 	original := defaultGenerator
@@ -323,9 +316,6 @@ func failIDs(t *testing.T) {
 	t.Cleanup(func() { defaultGenerator = original })
 }
 
-// newEdgeWorkspace returns a workspace with the API "Shop", which declares
-// the variable "host" and the secret "password" and holds the group "auth"
-// with the request "login".
 func newEdgeWorkspace(t *testing.T) (*Workspace, *API, *Group, *Request) {
 	t.Helper()
 	workspace, err := NewWorkspace("edges")

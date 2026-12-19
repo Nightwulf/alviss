@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// selection is a case of a valid query: the document and the selected values
-// as a JSON array, in the order of selection.
 type selection struct {
 	query    string
 	document string
@@ -259,8 +257,6 @@ func TestDecode(t *testing.T) {
 	})
 }
 
-// encode returns the values of nodes as a JSON array, objects with their
-// members in order.
 func encode(t *testing.T, nodes []Node) string {
 	var text strings.Builder
 	text.WriteByte('[')

@@ -15,7 +15,6 @@ import (
 	"nightwulf.org/alviss/resolve"
 )
 
-// echoKeyServer answers with the API key it receives and a fixed body part.
 func echoKeyServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

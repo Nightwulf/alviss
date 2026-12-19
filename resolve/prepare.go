@@ -30,39 +30,33 @@ const (
 // textAuthenticationField names the authentication field %1 in messages.
 const textAuthenticationField = "the authentication field %1"
 
-// Outgoing is a request prepared on the UI thread. Its body is read in the
-// goroutine that sends it, because it may come from files.
+// Outgoing is a request prepared on the UI thread; its body is read when
+// sent.
 type Outgoing struct {
 	Request transport.Request
 	Body    func() ([]byte, error)
 	// OAuth is set if the request needs an OAuth 2.0 access token.
 	OAuth *auth.ClientCredentials
-	// Chain is set if the request takes its authentication from a chain;
-	// ApplyChainToken applies the value (AUTH-015).
+	// Chain is set if the request takes its authentication from a chain
+	// (AUTH-015).
 	Chain *auth.ChainAuth
-	// Sensitive holds further values to mask in the effective request, such
-	// as API keys (SEC-012).
+	// Sensitive holds further values to mask in the effective request (SEC-012).
 	Sensitive []string
-	// Replacements map text as sent to the text shown instead in the
-	// effective request (SEC-012).
+	// Replacements map text as sent to the masked text shown (SEC-012).
 	Replacements map[string]string
 }
 
 // preparation evaluates the templates of one request.
 type preparation struct {
 	refs *References
-	// directory is the directory of the workspace file, against which file
-	// paths are resolved (HTTP-005).
+	// directory is the directory of the workspace file (HTTP-005).
 	directory string
-	// markers is set when a URL is composed for display only. Secrets and
-	// references that cannot be resolved are then replaced by markers, which
-	// map to the text shown instead.
+	// markers is set when a URL is composed for display only and maps markers to
+	// the text shown for secrets and unresolved references.
 	markers map[string]string
 }
 
-// url composes the request URL from the base URL of the active environment
-// and the request path, unless the request URL is absolute (HTTP-002).
-// Enabled query parameters are appended.
+// url composes the request URL with its enabled query parameters (HTTP-002).
 func (work preparation) url(values model.RequestValues) (string, error) {
 	path, err := work.parse(values.URL, i18n.Tr("the URL"))
 	if err != nil {
@@ -121,8 +115,7 @@ func (work preparation) url(values model.RequestValues) (string, error) {
 	return appendQuery(address, parameters), nil
 }
 
-// headers evaluates the effective headers. A value containing CR or LF
-// after substitution is refused (TPL-007).
+// headers evaluates the effective headers, refusing CR and LF (TPL-007).
 func (work preparation) headers(effective []model.Header) ([]transport.Header, error) {
 	headers := make([]transport.Header, 0, len(effective))
 	for _, header := range effective {
@@ -138,8 +131,8 @@ func (work preparation) headers(effective []model.Header) ([]transport.Header, e
 	return headers, nil
 }
 
-// body evaluates the body and returns a function reading it, together with
-// the content type of its body type (HTTP-004, HTTP-006).
+// body evaluates the body and returns a reader and its content type
+// (HTTP-004, HTTP-006).
 func (work preparation) body(body model.Body) (func() ([]byte, error), string, error) {
 	fixed := func(data []byte) func() ([]byte, error) {
 		return func() ([]byte, error) { return data, nil }
@@ -183,8 +176,7 @@ func (work preparation) body(body model.Body) (func() ([]byte, error), string, e
 	return fixed(nil), "", nil
 }
 
-// multipart evaluates the text parts now and reads the file parts when the
-// body is read.
+// multipart evaluates the text parts now and reads the files when read.
 func (work preparation) multipart(parts []model.Part) (func() ([]byte, error), string, error) {
 	type preparedPart struct {
 		header textproto.MIMEHeader
@@ -250,8 +242,7 @@ func (work preparation) multipart(parts []model.Part) (func() ([]byte, error), s
 	return read, writer.FormDataContentType(), nil
 }
 
-// text parses and evaluates a stored template. what names the template for
-// error messages.
+// text parses and evaluates a stored template; what names it in errors.
 func (work preparation) text(stored, what string, context template.Context) (string, error) {
 	parsed, err := work.parse(stored, what)
 	if err != nil {
@@ -260,8 +251,7 @@ func (work preparation) text(stored, what string, context template.Context) (str
 	return work.evaluate(parsed, context)
 }
 
-// parse parses a stored template, which may still hold references in
-// display form (TPL-002, TPL-008).
+// parse parses a stored template (TPL-002, TPL-008).
 func (work preparation) parse(stored, what string) (*template.Template, error) {
 	parsed, errs := template.Scan(stored)
 	if len(errs) > 0 {
@@ -285,8 +275,7 @@ func (work preparation) evaluate(parsed *template.Template, context template.Con
 	})
 }
 
-// file resolves a path stored relative to the directory of the workspace
-// file (HTTP-005).
+// file resolves a path relative to the workspace file (HTTP-005).
 func (work preparation) file(path string) string {
 	if filepath.IsAbs(path) {
 		return path
@@ -345,11 +334,9 @@ func Prepare(workspace *model.Workspace, request *model.Request, refs *Reference
 	return prepared, nil
 }
 
-// ComposedURL returns the URL request is sent to, for display: the base URL
-// of the active environment joined with the request path, variables resolved
-// and secrets masked (HTTP-002). References that cannot be resolved are shown
-// as written. complete is false while the URL is not an absolute http or
-// https URL (HTTP-025).
+// ComposedURL returns the URL request is sent to, with secrets masked
+// (HTTP-002). complete is false unless it is an absolute http or https URL
+// (HTTP-025).
 func ComposedURL(request *model.Request, refs *References, workspacePath string) (address string, complete bool) {
 	values := request.Values.Working()
 	work := preparation{refs: refs, directory: filepath.Dir(workspacePath), markers: map[string]string{}}
@@ -357,7 +344,6 @@ func ComposedURL(request *model.Request, refs *References, workspacePath string)
 	if err != nil {
 		return refs.Display(values.URL), false
 	}
-	// An API key sent as query parameter is shown masked (SEC-012).
 	inheritance, _ := refs.Workspace.InheritedIn(request.ID, refs.Environment.ID)
 	authentication, _ := model.EffectiveAuth(inheritance, values.Auth, request.ID)
 	if authentication != nil && authentication.Type == model.AuthAPIKey && authentication.In == "query" {
@@ -373,8 +359,8 @@ func ComposedURL(request *model.Request, refs *References, workspacePath string)
 	return address, true
 }
 
-// RelativePath returns path relative to the directory of the workspace file,
-// or path itself if that is impossible (HTTP-005).
+// RelativePath returns path relative to the workspace file, if possible
+// (HTTP-005).
 func RelativePath(workspacePath, path string) string {
 	relative, err := filepath.Rel(filepath.Dir(workspacePath), path)
 	if err != nil {
@@ -383,8 +369,8 @@ func RelativePath(workspacePath, path string) string {
 	return filepath.ToSlash(relative)
 }
 
-// appendQuery appends the parameters to rawURL in their order, form-encoded
-// (TPL-004). A fragment of rawURL is dropped, because it is never sent.
+// appendQuery appends parameters to rawURL form-encoded, dropping its
+// fragment (TPL-004).
 func appendQuery(rawURL string, parameters []transport.Header) string {
 	base, _, _ := strings.Cut(rawURL, "#")
 	var encoded []string

@@ -1,6 +1,4 @@
-// Package auth applies the authentication types to requests: none, Basic,
-// Bearer token, API key, OAuth 2.0 Client Credentials with its token cache,
-// and the value of a chain with its expiry.
+// Package auth applies the authentication types to requests (AUTH-003 to AUTH-018).
 package auth
 
 import (
@@ -15,14 +13,12 @@ import (
 	"nightwulf.org/alviss/transport"
 )
 
-// Evaluate evaluates a stored template of an authentication field. what
-// names the field for error messages.
+// Evaluate evaluates the stored template of the authentication field what.
 type Evaluate func(stored, what string) (string, error)
 
 // Applied is what an authentication adds to a request.
 type Applied struct {
-	// Headers are added unless the request defines a header of the same
-	// name.
+	// Headers are added unless the request defines one of the same name.
 	Headers []transport.Header
 	// Query holds parameters appended to the request URL.
 	Query []transport.Header
@@ -31,18 +27,14 @@ type Applied struct {
 	// Chain is set if the request takes its authentication from a chain
 	// (AUTH-015).
 	Chain *ChainAuth
-	// Sensitive holds values to mask in the effective request, such as API
-	// keys (SEC-012).
+	// Sensitive holds values to mask in the effective request (SEC-012).
 	Sensitive []string
-	// Replacements map text as sent to the text shown instead in the
-	// effective request: Basic credentials made of secrets are shown decoded,
-	// with the secret parts masked (SEC-012).
+	// Replacements map text as sent to the masked text shown in the effective
+	// request (SEC-012).
 	Replacements map[string]string
 }
 
-// ChainAuth is an evaluated chain authentication: the chain, the JSONPath of
-// the value in the response of its last request, and how the value is
-// applied, with the name of the header or query parameter (AUTH-015).
+// ChainAuth is an evaluated chain authentication (AUTH-015).
 type ChainAuth struct {
 	Chain  model.ULID
 	Source string
@@ -50,8 +42,7 @@ type ChainAuth struct {
 	Name   string
 }
 
-// ClientCredentials is an evaluated OAuth 2.0 Client Credentials
-// configuration.
+// ClientCredentials is an evaluated OAuth 2.0 Client Credentials configuration.
 type ClientCredentials struct {
 	tokenURL     string
 	clientID     string
@@ -63,10 +54,8 @@ type ClientCredentials struct {
 	retryOn401   bool
 }
 
-// Apply evaluates the authentication applied to a request through evaluate
-// and returns what it adds to the request (AUTH-003 to AUTH-006). An OAuth
-// 2.0 configuration is returned for the goroutine that obtains the token. A
-// nil authentication adds nothing. mask is shown instead of secret values.
+// Apply evaluates authentication and returns what it adds to a request
+// (AUTH-003 to AUTH-006). mask is shown instead of secret values.
 func Apply(authentication *model.Auth, evaluate Evaluate, mask string) (Applied, error) {
 	applied := Applied{Replacements: map[string]string{}}
 	if authentication == nil {
@@ -103,7 +92,6 @@ func Apply(authentication *model.Auth, evaluate Evaluate, mask string) (Applied,
 		if name == "" {
 			return Applied{}, errors.New(i18n.Tr("The API key authentication has no name."))
 		}
-		// API keys are always masked in the effective request (SEC-012).
 		applied.Sensitive = append(applied.Sensitive, value)
 		if authentication.In == "query" {
 			applied.Query = append(applied.Query, transport.Header{Name: name, Value: value})
@@ -141,8 +129,6 @@ func Apply(authentication *model.Auth, evaluate Evaluate, mask string) (Applied,
 			return Applied{}, errors.New(i18n.Tr("The token URL %1 is not absolute.", credentials.tokenURL))
 		}
 		if credentials.clientAuth != "post" {
-			// The token request carries the client credentials as Basic
-			// credentials (AUTH-008).
 			encoded := base64.StdEncoding.EncodeToString([]byte(url.QueryEscape(credentials.clientID) + ":" + url.QueryEscape(credentials.clientSecret)))
 			applied.mask(encoded, authentication.ClientID, credentials.clientID, authentication.ClientSecret, credentials.clientSecret, mask)
 		}
@@ -164,10 +150,8 @@ func Apply(authentication *model.Auth, evaluate Evaluate, mask string) (Applied,
 	return applied, nil
 }
 
-// mask records that the Basic credentials encoded are shown decoded with the
-// parts taken from secrets masked, if any part is taken from a secret.
-// username and password are the stored templates, user and secret their
-// values.
+// mask shows the Basic credentials encoded decoded, with the parts taken from
+// secrets masked (SEC-012).
 func (applied Applied) mask(encoded, username, user, password, secret, mask string) {
 	if !usesSecret(username) && !usesSecret(password) {
 		return
@@ -181,9 +165,8 @@ func (applied Applied) mask(encoded, username, user, password, secret, mask stri
 	applied.Replacements[encoded] = user + ":" + secret
 }
 
-// Describe describes the authentication that applies to an element and the
-// level it comes from (AUTH-014). from is the element defining it, or empty;
-// self is the element described.
+// Describe describes the authentication of self and the element from that
+// defines it (AUTH-014).
 func Describe(workspace *model.Workspace, authentication *model.Auth, from, self model.ULID) string {
 	kind := i18n.Tr("No authentication")
 	if authentication != nil {

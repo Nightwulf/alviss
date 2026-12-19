@@ -35,10 +35,8 @@
 
 namespace bridge_internal {
 
-// TemplateHighlighter highlights the template expressions of an editor
-// (TPL-014). Where the editor holds a JSON or XML body, it applies the syntax
-// colors first and the expressions over them (HTTP-031); two highlighters on
-// one document would overwrite each other.
+// TemplateHighlighter highlights template expressions over the JSON or XML
+// syntax colors (TPL-014, HTTP-031).
 class TemplateHighlighter : public QSyntaxHighlighter {
 public:
     using QSyntaxHighlighter::QSyntaxHighlighter;
@@ -72,10 +70,8 @@ private:
     Language currentLanguage = Language::Text;
 };
 
-// TemplateEdit edits a template. It highlights expressions, shows their
-// values when the user points at them and completes namespaces and names
-// after an opening (TPL-014 to TPL-016). A single-line TemplateEdit behaves
-// like a line edit.
+// TemplateEdit edits a template with highlighting, value previews and
+// completions (TPL-014 to TPL-016). Single-line, it behaves like a line edit.
 class TemplateEdit : public QPlainTextEdit {
 public:
     explicit TemplateEdit(bool singleLine, QWidget *parent = nullptr) : QPlainTextEdit(parent), singleLine(singleLine) {
@@ -121,12 +117,9 @@ public:
         setMaximumHeight(QWIDGETSIZE_MAX);
     }
 
-    // setLanguage highlights the syntax of language below the template
-    // expressions (HTTP-031).
+    // setLanguage highlights language below the expressions (HTTP-031).
     void setLanguage(Language language) {
-        // Highlighting again changes formats only, not the text, so it does
-        // not report a change of the text, which would mark the element
-        // modified (WS-006).
+        // Highlighting is no change of the text (WS-006).
         const QSignalBlocker blocker(this);
         highlighter->setLanguage(language);
     }
@@ -135,18 +128,15 @@ public:
         return highlighter->language();
     }
 
-    // rehighlightAll highlights all template editors again, after the
-    // references they may contain have changed.
+    // rehighlightAll highlights all template editors again.
     static void rehighlightAll() {
         for (TemplateEdit *edit : editors()) {
-            // See setLanguage.
             const QSignalBlocker blocker(edit);
             edit->highlighter->rehighlight();
         }
     }
 
-    // returnPressed is called when the user presses Return in a single-line
-    // edit.
+    // returnPressed is called on Return in a single-line edit.
     std::function<void()> returnPressed;
     // extendMenu adds entries to the context menu for a click at a position.
     std::function<void(QMenu *, const QPoint &)> extendMenu;

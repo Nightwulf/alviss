@@ -10,8 +10,6 @@ import (
 	"nightwulf.org/alviss/model"
 )
 
-// cookieServer sets the cookie session to the query parameter set and
-// answers with the session cookie it receives; /redirect redirects to /.
 func cookieServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

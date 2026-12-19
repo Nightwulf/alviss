@@ -7,9 +7,7 @@ import (
 	"time"
 )
 
-// Watcher detects modifications of a file by other processes (WS-015). It
-// compares the content of the file with the content this process last read
-// or wrote, so that its own saves are not reported.
+// Watcher detects modifications of a file by other processes (WS-015).
 type Watcher struct {
 	path     string
 	onChange func()
@@ -25,9 +23,8 @@ type fileStamp struct {
 	modTime time.Time
 }
 
-// NewWatcher starts watching the file at path, whose current content is
-// content. It checks the file every interval and calls onChange from its own
-// goroutine whenever the file holds content other than the expected one.
+// NewWatcher checks the file at path every interval and calls onChange from
+// its goroutine when it no longer holds content.
 func NewWatcher(path string, content []byte, interval time.Duration, onChange func()) *Watcher {
 	watcher := &Watcher{
 		path:     path,
@@ -70,8 +67,7 @@ func (watcher *Watcher) run(interval time.Duration) {
 	}
 }
 
-// check reports whether the file changed to unexpected content since the
-// last check.
+// check reports whether the file changed unexpectedly.
 func (watcher *Watcher) check() bool {
 	stamp := stampOf(watcher.path)
 	if stamp == watcher.stamp {

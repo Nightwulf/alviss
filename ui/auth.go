@@ -7,14 +7,11 @@ import (
 	"nightwulf.org/alviss/resolve"
 )
 
-// authInherit is the type of the authentication editor for an element that
-// inherits its authentication.
+// authInherit is the editor type of an inherited authentication.
 const authInherit = "inherit"
 
-// authState is an authentication configuration in an editor, with
-// templates in display form (SPECS Appendix A.8). Applied describes the
-// configuration that applies and where it comes from (AUTH-014); it is only
-// shown.
+// authState is an authentication in an editor, templates in display form
+// (SPECS Appendix A.8). Applied is shown only (AUTH-014).
 type authState struct {
 	Type          string      `json:"type"`
 	Username      string      `json:"username,omitempty"`
@@ -40,8 +37,7 @@ type authState struct {
 	Applied string            `json:"applied,omitempty"`
 }
 
-// chainChoices returns the chains of api for the type chain of the
-// authentication editor (AUTH-015).
+// chainChoices returns the chains of api for the type chain (AUTH-015).
 func chainChoices(api *model.API) []declarationView {
 	choices := []declarationView{}
 	for _, item := range api.Items {
@@ -52,8 +48,7 @@ func chainChoices(api *model.API) []declarationView {
 	return choices
 }
 
-// authView returns auth for an editor. inherited tells whether nil means
-// inheriting rather than no authentication.
+// authView returns auth for an editor; inherited tells whether nil inherits.
 func authView(auth *model.Auth, inherited bool, refs *resolve.References) authState {
 	if auth == nil {
 		if inherited {
@@ -85,8 +80,7 @@ func authView(auth *model.Auth, inherited bool, refs *resolve.References) authSt
 }
 
 // applyAuthState converts an edited authentication into the stored one,
-// keeping the stored form of unchanged templates. At API level, where
-// inheriting is impossible, no authentication is stored as nil.
+// keeping the stored form of unchanged templates.
 func applyAuthState(state authState, previous *model.Auth, apiLevel bool, refs *resolve.References) *model.Auth {
 	switch state.Type {
 	case model.AuthBasic, model.AuthBearer, model.AuthAPIKey, model.AuthOAuth2ClientCredentials, model.AuthChain:

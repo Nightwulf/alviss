@@ -25,29 +25,23 @@ var timestampLayouts = []string{time.RFC3339Nano, "2006-01-02T15:04:05Z0700", "2
 // than seconds.
 const millisecondsFrom = 1e12
 
-// ChainToken is the value of a chain authentication in the response of the
-// last request of the chain, with its expiry if one can be determined
+// ChainToken is the value of a chain authentication with its expiry
 // (AUTH-015, AUTH-021).
 type ChainToken struct {
 	Value string
-	// Expiry is the time the value expires; Expires reports whether it
-	// could be determined.
+	// Expires reports whether Expiry could be determined.
 	Expiry  time.Time
 	Expires bool
 }
 
-// Valid reports whether the token is valid at now: its expiry is known and
-// has not passed (AUTH-019).
+// Valid reports whether the token has a known expiry after now (AUTH-019).
 func (token ChainToken) Valid(now time.Time) bool {
 	return token.Expires && now.Before(token.Expiry)
 }
 
-// ReadChainToken reads the value at path in the JSON body of a response
-// received at received. A JSON string yields its content, any other node its
-// compact serialization. The expiry comes, in this order, from the field
-// expires_in in seconds counted from receipt, from an absolute expiry field
-// as ISO 8601 timestamp or Unix time, and from the claim exp of the value if
-// it is a JWT (AUTH-021).
+// ReadChainToken reads the value at path in a JSON body received at received,
+// with its expiry from expires_in, an absolute expiry field or the claim exp
+// of a JWT (AUTH-021).
 func ReadChainToken(body []byte, path string, received time.Time) (ChainToken, error) {
 	query, err := jsonpath.Parse(path)
 	if err != nil {
@@ -92,8 +86,8 @@ func nodeText(value any) string {
 	return string(encoded)
 }
 
-// toPlain converts a value of jsonpath.Decode into values encoding/json
-// serializes in the same member order.
+// toPlain converts a value of jsonpath.Decode for encoding/json, keeping the
+// member order.
 func toPlain(value any) any {
 	switch typed := value.(type) {
 	case *jsonpath.Object:
@@ -136,8 +130,8 @@ func number(value any) (float64, bool) {
 	return parsed, err == nil && !math.IsInf(parsed, 0) && !math.IsNaN(parsed)
 }
 
-// timestamp returns an absolute expiry given as ISO 8601 timestamp or as Unix
-// time in seconds or, from millisecondsFrom on, in milliseconds.
+// timestamp returns an absolute expiry given as ISO 8601 or as Unix time in
+// seconds or, from millisecondsFrom on, milliseconds.
 func timestamp(value any) (time.Time, bool) {
 	if text, ok := value.(string); ok {
 		for _, layout := range timestampLayouts {
@@ -156,8 +150,7 @@ func timestamp(value any) (time.Time, bool) {
 	return time.Unix(int64(unix), 0), true
 }
 
-// jwtExpiry returns the claim exp of value if it is a JWT. The signature is
-// not checked.
+// jwtExpiry returns the unverified claim exp of value if it is a JWT.
 func jwtExpiry(value string) (time.Time, bool) {
 	parts := strings.Split(value, ".")
 	if len(parts) != 3 {

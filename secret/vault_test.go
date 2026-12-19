@@ -14,8 +14,6 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// passwords answers prompts with the given passwords in order and then
-// cancels. It records the prompts.
 type passwords struct {
 	answers []string
 	prompts []string

@@ -44,34 +44,29 @@ type Request struct {
 	URL     string
 	Headers []Header
 	Body    []byte
-	// Timeout limits each hop including reading the body. Zero means
-	// DefaultTimeout.
+	// Timeout limits each hop including the body; zero means DefaultTimeout.
 	Timeout time.Duration
 	Options Options
 }
 
 // Options configure how a request is executed (HTTP-011 to HTTP-017).
 type Options struct {
-	// RootCAs holds additional CA certificates in PEM format trusted besides
-	// the system trust store (HTTP-012). Insecure skips the verification of
-	// server certificates (HTTP-013). Certificate is presented as client
-	// certificate (HTTP-014).
+	// RootCAs are additional trusted CA certificates in PEM (HTTP-012), Insecure
+	// skips verification (HTTP-013) and Certificate is the client certificate
+	// (HTTP-014).
 	RootCAs     [][]byte
 	Insecure    bool
 	Certificate *tls.Certificate
-	// Proxy is the URL of the proxy; empty uses the environment variables
-	// HTTP_PROXY, HTTPS_PROXY and NO_PROXY (HTTP-015).
+	// Proxy is the proxy URL; empty uses the environment (HTTP-015).
 	Proxy string
 	// FollowRedirects follows up to MaxRedirects redirects (HTTP-011).
 	FollowRedirects bool
 	MaxRedirects    int
-	// Jar stores and sends cookies; nil neither stores nor sends any
-	// (HTTP-016, HTTP-017).
+	// Jar stores and sends cookies, unless nil (HTTP-016, HTTP-017).
 	Jar http.CookieJar
 }
 
-// Hop is a response of a redirect chain that was followed (HTTP-011,
-// MET-006).
+// Hop is a followed redirect (HTTP-011, MET-006).
 type Hop struct {
 	URL        string
 	StatusCode int
@@ -87,8 +82,8 @@ type Response struct {
 	Headers    http.Header
 	// Body is the response body, decoded according to its Content-Encoding.
 	Body []byte
-	// Decoded reports whether every Content-Encoding of the body could be
-	// decoded. If not, Body holds the body as transferred.
+	// Decoded reports whether all content encodings were decoded; else Body is
+	// as transferred.
 	Decoded bool
 	Metrics Metrics
 	// Hops are the redirects followed before this response, in order.
@@ -102,24 +97,21 @@ type Metrics struct {
 	DNS     time.Duration
 	Connect time.Duration
 	TLS     time.Duration
-	// TimeToFirstByte lasts from obtaining the connection, including writing
-	// the request, to the first byte of the response.
+	// TimeToFirstByte lasts from obtaining the connection to the first byte.
 	TimeToFirstByte time.Duration
-	// Download lasts from the first byte of the response to the end of the
-	// body.
+	// Download lasts from the first byte to the end of the body.
 	Download time.Duration
 	Reused   bool
 
 	RequestHeaderSize  int64
 	RequestBodySize    int64
 	ResponseHeaderSize int64
-	// ResponseBodyTransferredSize is the size of the body before content
-	// decoding, ResponseBodyDecodedSize the size after.
+	// ResponseBodyTransferredSize and ResponseBodyDecodedSize are the sizes before
+	// and after content decoding.
 	ResponseBodyTransferredSize int64
 	ResponseBodyDecodedSize     int64
 
-	// EffectiveRequest holds the bytes of the request exactly as written to
-	// the connection, before encryption.
+	// EffectiveRequest holds the request bytes as written, before encryption.
 	EffectiveRequest []byte
 }
 
@@ -131,8 +123,7 @@ type Client struct {
 	// getenv reads the environment variables of the proxy.
 	getenv func(string) string
 	mutex  sync.Mutex
-	// clients holds an HTTP client per combination of TLS options and
-	// proxy, so that connections are reused only where they fit.
+	// clients holds an HTTP client per TLS options and proxy.
 	clients map[string]*http.Client
 }
 
@@ -141,8 +132,7 @@ type recorder struct {
 	buffer bytes.Buffer
 }
 
-// recordingConn copies everything written to the connection into the
-// recorder of the request currently using it.
+// recordingConn copies writes to the recorder of the current request.
 type recordingConn struct {
 	net.Conn
 	recorder atomic.Pointer[recorder]
@@ -167,14 +157,12 @@ func NewClient(version string) *Client {
 	return newClient(version, nil)
 }
 
-// newClient returns a client that verifies server certificates against roots,
-// or against the system trust store if roots is nil.
+// newClient returns a client trusting roots, or the system trust store if nil.
 func newClient(version string, roots *x509.CertPool) *Client {
 	return &Client{userAgent: "Alviss/" + version, roots: roots, getenv: os.Getenv, clients: map[string]*http.Client{}}
 }
 
-// httpClient returns the HTTP client for the TLS options and the proxy of
-// options.
+// httpClient returns the HTTP client for the TLS options and proxy.
 func (client *Client) httpClient(options Options) (*http.Client, error) {
 	key := sha256.New()
 	for _, pem := range options.RootCAs {
@@ -224,7 +212,6 @@ func (client *Client) httpClient(options Options) (*http.Client, error) {
 		DialTLSContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			return dialTLS(ctx, dialer, config, network, address)
 		},
-		// Through a proxy, the transport performs the handshake itself.
 		TLSClientConfig:    config,
 		Protocols:          protocols,
 		DisableCompression: true,
@@ -240,9 +227,7 @@ func (client *Client) httpClient(options Options) (*http.Client, error) {
 	return created, nil
 }
 
-// tlsConfig returns the TLS configuration for options: the trust store with
-// the additional CA certificates, optionally without verification, and the
-// client certificate (HTTP-012 to HTTP-014).
+// tlsConfig returns the TLS configuration for options (HTTP-012 to HTTP-014).
 func (client *Client) tlsConfig(options Options) (*tls.Config, error) {
 	roots := client.roots
 	if len(options.RootCAs) > 0 {
@@ -273,10 +258,8 @@ func (client *Client) tlsConfig(options Options) (*tls.Config, error) {
 	return config, nil
 }
 
-// Do executes request and reads the whole response body. Where following
-// redirects is enabled, it follows up to the configured maximum and records
-// every hop with its metrics (HTTP-011, MET-006). Cancelling ctx aborts the
-// request.
+// Do executes request, following redirects if enabled and recording every hop
+// (HTTP-011, MET-006).
 func (client *Client) Do(ctx context.Context, request Request) (*Response, error) {
 	var hops []Hop
 	current := request
@@ -296,11 +279,8 @@ func (client *Client) Do(ctx context.Context, request Request) (*Response, error
 	}
 }
 
-// redirect returns the request that follows a response with status and
-// location to request, and whether the response is a redirect to follow.
-// See RFC 9110, section 15.4: 303, and 301 and 302 after POST, continue with
-// GET without body; 307 and 308 repeat the request. Credentials and cookies
-// set by the user are not sent to another host.
+// redirect returns the request following a redirect, and whether to follow it
+// (RFC 9110, section 15.4).
 func redirect(request Request, status int, location string) (Request, bool) {
 	switch status {
 	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
@@ -337,8 +317,7 @@ func redirect(request Request, status int, location string) (Request, bool) {
 	return next, true
 }
 
-// do executes request without following redirects and reads the whole
-// response body.
+// do executes request without following redirects.
 func (client *Client) do(ctx context.Context, request Request) (*Response, error) {
 	timeout := request.Timeout
 	if timeout <= 0 {
@@ -401,8 +380,7 @@ func (client *Client) do(ctx context.Context, request Request) (*Response, error
 	metrics := events.metrics(end)
 	metrics.EffectiveRequest = record.bytes()
 	if len(metrics.EffectiveRequest) == 0 {
-		// Through a proxy, an HTTPS request is encrypted before it reaches
-		// the recording connection, so it is reconstructed.
+		// Through a proxy, HTTPS requests are encrypted before recording.
 		metrics.EffectiveRequest = reconstruct(httpRequest, request.Body)
 	}
 	metrics.RequestHeaderSize, metrics.RequestBodySize = splitSizes(metrics.EffectiveRequest)
@@ -513,8 +491,7 @@ func reconstruct(request *http.Request, body []byte) []byte {
 	return buffer.Bytes()
 }
 
-// dialTLS establishes a TLS connection with config, which offers only
-// HTTP/1.1, and reports the handshake to the client trace of ctx.
+// dialTLS establishes an HTTP/1.1 TLS connection and reports the handshake.
 func dialTLS(ctx context.Context, dialer *net.Dialer, config *tls.Config, network, address string) (net.Conn, error) {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
@@ -549,8 +526,7 @@ func between(from, to time.Time) time.Duration {
 	return to.Sub(from)
 }
 
-// decodeBody reverses the content encodings in the order they were applied.
-// It returns body unchanged and false if an encoding is unknown or invalid.
+// decodeBody reverses the content encodings, or returns body and false.
 func decodeBody(body []byte, encodingHeaders []string) ([]byte, bool) {
 	var encodings []string
 	for _, header := range encodingHeaders {
@@ -588,8 +564,7 @@ func gunzip(data []byte) ([]byte, error) {
 	return io.ReadAll(reader)
 }
 
-// inflate accepts the zlib format required for "deflate" as well as the raw
-// deflate format some servers send instead.
+// inflate accepts zlib as well as raw deflate.
 func inflate(data []byte) ([]byte, error) {
 	if reader, err := zlib.NewReader(bytes.NewReader(data)); err == nil {
 		defer reader.Close()
@@ -611,8 +586,8 @@ func splitSizes(request []byte) (headerSize, bodySize int64) {
 	return headerSize, int64(len(request)) - headerSize
 }
 
-// responseHeaderSize computes the size of the status line and header fields
-// as transferred, assuming the usual separators ": " and CRLF.
+// responseHeaderSize computes the size of the status line and headers as
+// transferred.
 func responseHeaderSize(response *http.Response) int64 {
 	size := len(response.Proto) + 1 + len(response.Status) + 2
 	for name, values := range response.Header {
@@ -626,8 +601,7 @@ func responseHeaderSize(response *http.Response) int64 {
 	return int64(size + 2)
 }
 
-// HasHeader reports whether headers hold a header named name, compared
-// case-insensitively.
+// HasHeader reports whether headers hold name, case-insensitively.
 func HasHeader(headers []Header, name string) bool {
 	for _, header := range headers {
 		if strings.EqualFold(header.Name, name) {
@@ -637,8 +611,7 @@ func HasHeader(headers []Header, name string) bool {
 	return false
 }
 
-// IsAbsolute reports whether address is an absolute URL with scheme and
-// host.
+// IsAbsolute reports whether address has scheme and host.
 func IsAbsolute(address string) bool {
 	parsed, err := url.Parse(address)
 	return err == nil && parsed.Scheme != "" && parsed.Host != ""

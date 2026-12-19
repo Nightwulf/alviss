@@ -112,7 +112,6 @@ func TestImportConflicts(t *testing.T) {
 	})
 }
 
-// previewNames returns the API names of the last preview.
 func previewNames(screen *fakeScreen) []string {
 	var names []string
 	for _, api := range screen.previews[len(screen.previews)-1].APIs {
@@ -121,15 +120,11 @@ func previewNames(screen *fakeScreen) []string {
 	return names
 }
 
-// accept answers the preview with names.
 func accept(presenter *Presenter, names ...string) {
 	state, _ := json.Marshal(importAnswer{Names: names})
 	presenter.Command(`{"command":"import_accept","state":` + string(state) + `}`)
 }
 
-// newImportResult returns the result of an import of one API named name with
-// a group "orders" holding the request "list", the request "health", the
-// environment "staging" and the variable "host", and one problem.
 func newImportResult(t *testing.T, name string) *importer.Result {
 	t.Helper()
 	scratch, err := model.NewWorkspace("scratch")

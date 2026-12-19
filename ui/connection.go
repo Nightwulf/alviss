@@ -14,8 +14,8 @@ type jarKey struct {
 	api, environment model.ULID
 }
 
-// settingsState is the settings of an API as shown and edited in the API
-// editor (HTTP-010, HTTP-011, HTTP-015, HTTP-017).
+// settingsState is the settings of an API in the API editor (HTTP-010,
+// HTTP-011, HTTP-015, HTTP-017).
 type settingsState struct {
 	TimeoutMS       int    `json:"timeout_ms"`
 	FollowRedirects bool   `json:"follow_redirects"`
@@ -24,9 +24,8 @@ type settingsState struct {
 	Proxy           string `json:"proxy"`
 }
 
-// tlsState is the TLS settings of an environment as shown and edited in the
-// API editor (HTTP-012 to HTTP-014). Own reports whether the environment
-// defines them; otherwise those of the base environment apply.
+// tlsState is the TLS settings of an environment in the API editor (HTTP-012
+// to HTTP-014); Own reports own settings.
 type tlsState struct {
 	Own               bool     `json:"own,omitempty"`
 	Verify            bool     `json:"verify"`
@@ -36,8 +35,8 @@ type tlsState struct {
 	KeyPasswordSecret string   `json:"key_password_secret"`
 }
 
-// cookieJar returns the cookie jar of api in environment, or nil if cookie
-// handling is disabled for api (HTTP-016, HTTP-017).
+// cookieJar returns the cookie jar of api in environment, or nil (HTTP-016,
+// HTTP-017).
 func (presenter *Presenter) cookieJar(api *model.API, environment *model.Environment) *cookiejar.Jar {
 	if !api.Values.Working().Settings.Cookies {
 		return nil
@@ -51,8 +50,7 @@ func (presenter *Presenter) cookieJar(api *model.API, environment *model.Environ
 	return jar
 }
 
-// clearCookies discards the cookies of the API id in its active environment
-// (HTTP-018).
+// clearCookies discards the cookies of the API id (HTTP-018).
 func (presenter *Presenter) clearCookies(id model.ULID) {
 	if presenter.workspace == nil {
 		return
@@ -91,8 +89,7 @@ func toTLSState(settings *model.TLS) tlsState {
 	return state
 }
 
-// applyTLSState converts edited TLS settings. Settings that change nothing
-// are stored as none, so that the base environment applies.
+// applyTLSState converts edited TLS settings, nil if they change nothing.
 func applyTLSState(state tlsState, api *model.API) *model.TLS {
 	settings := &model.TLS{Verify: state.Verify}
 	for _, path := range state.CAFiles {
@@ -115,8 +112,8 @@ func applyTLSState(state tlsState, api *model.API) *model.TLS {
 	return settings
 }
 
-// insecure reports whether TLS verification is disabled in the active
-// environment of api (HTTP-013).
+// insecure reports disabled TLS verification in the active environment
+// (HTTP-013).
 func (presenter *Presenter) insecure(api *model.API) bool {
 	settings := resolve.EffectiveTLS(api, presenter.activeEnvironment(api))
 	return settings != nil && !settings.Verify

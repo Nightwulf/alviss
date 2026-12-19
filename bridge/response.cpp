@@ -70,8 +70,8 @@ void FoldMargin::mousePressEvent(QMouseEvent *event) {
 
 namespace {
 
-// markSearchError underlines the character of the search field at offset,
-// or removes the mark if offset is negative (SRCH-004).
+// markSearchError marks the character at offset, or none if negative
+// (SRCH-004).
 void markSearchError(int offset) {
     QList<QInputMethodEvent::Attribute> attributes;
     if (offset >= 0 && !views.searchField->text().isEmpty()) {
@@ -86,8 +86,8 @@ void markSearchError(int offset) {
     QCoreApplication::sendEvent(views.searchField, &event);
 }
 
-// updateSearchStatus shows the number of matches and the selected one
-// (SRCH-008, SRCH-011).
+// updateSearchStatus shows the matches and the selected one (SRCH-008,
+// SRCH-011).
 void updateSearchStatus() {
     QString status;
     if (views.searchCount < 0) {
@@ -110,8 +110,7 @@ void updateSearchStatus() {
     views.nextMatch->setEnabled(views.searchCount > 0);
 }
 
-// startSearch searches the shown response with the state of the search bar,
-// or removes the highlighting if the search field is empty.
+// startSearch searches the shown response, or clears the highlighting.
 void startSearch() {
     views.searchTimer->stop();
     ++views.searchSerial;
@@ -137,9 +136,8 @@ void startSearch() {
                                        {"serial", views.searchSerial}}}});
 }
 
-// searchChanged searches again after the user changed the search; only
-// then a search expands the fold regions of a document shown again (RSP-038,
-// SRCH-009, SRCH-010).
+// searchChanged searches again after a change by the user, which may expand
+// restored fold regions (RSP-038, SRCH-009, SRCH-010).
 void searchChanged() {
     views.searchTimer->stop();
     views.responseView->keepCollapsed(false);
@@ -148,8 +146,8 @@ void searchChanged() {
 
 } // namespace
 
-// moveToMatch selects the next match, or the previous one if backwards is
-// set, and returns its line, or -1 (SRCH-008).
+// moveToMatch selects the next or previous match and returns its line, or -1
+// (SRCH-008).
 int moveToMatch(bool backwards) {
     if (views.searchCount <= 0) {
         return -1;
@@ -213,8 +211,7 @@ QHBoxLayout *createSearchBar(QWidget *parent) {
 
 } // namespace
 
-// saveResponseBody asks for a file and lets Go save the received body there
-// (RSP-014).
+// saveResponseBody lets Go save the received body (RSP-014).
 void saveResponseBody() {
     if (!views.hasBody) {
         return;
@@ -228,17 +225,13 @@ void saveResponseBody() {
 
 namespace {
 
-// sendingOverlayDelay is how long a send operation runs before the overlay
-// appears; a counter shown for a moment only could not be read.
+// sendingOverlayDelay is how long sending runs before the overlay appears.
 constexpr int sendingOverlayDelay = 2000;
 
 } // namespace
 
-// SendingOverlay lies over the response column while a send operation runs
-// longer than sendingOverlayDelay. It dims the previous response and shows
-// the time elapsed since sending in large type, updated by a timer of the UI
-// thread, and a Cancel button that acts like Cancel in the request row
-// (MET-013, HTTP-009).
+// SendingOverlay dims the response column while sending lasts and shows the
+// elapsed time and Cancel (MET-013, HTTP-009).
 class SendingOverlay : public QWidget {
 public:
     explicit SendingOverlay(QWidget *parent) : QWidget(parent) {
@@ -250,7 +243,6 @@ public:
         font.setBold(true);
         elapsed->setFont(font);
         elapsed->setAlignment(Qt::AlignCenter);
-        // A fixed width keeps the text in place while it counts.
         elapsed->setMinimumWidth(QFontMetrics(font).horizontalAdvance(text(999.9)));
         layout->addWidget(elapsed, 0, Qt::AlignHCenter);
         cancel = new QPushButton(QCoreApplication::translate("ResponseView", "Cancel"));
@@ -350,12 +342,11 @@ private:
 
 namespace {
 
-// responseCacheLimit is the size of the kept documents of responses, set
-// before the response view may exist (RSP-036).
+// responseCacheLimit is the retained document size, set before the view may
+// exist (RSP-036).
 qint64 responseCacheLimit = 32 * 1024 * 1024;
 
-// createResponseSummary creates the top band of the right column with
-// status, the date and time of receipt, duration and size (PLAT-020).
+// createResponseSummary creates the top band of the right column (PLAT-020).
 QWidget *createResponseSummary() {
     auto *summary = new QHBoxLayout();
     views.status = new ElidedLabel(2);
@@ -370,9 +361,7 @@ QWidget *createResponseSummary() {
     return createBand(summary);
 }
 
-// createResponseView creates the tabs of the response. A notice about the
-// decoding of the body lies at the top of the body tab, so that it does not
-// move the tabs (PLAT-020).
+// createResponseView creates the response tabs (PLAT-020).
 QWidget *createResponseView() {
     auto *view = new QWidget();
     auto *layout = new QVBoxLayout(view);
@@ -487,8 +476,8 @@ QList<QStringList> metricRows(const QJsonObject &metrics) {
     };
 }
 
-// allMetricRows returns the metric rows of the response followed by those
-// of every redirect followed before it (MET-006).
+// allMetricRows returns the metric rows of the response and its redirects
+// (MET-006).
 QList<QStringList> allMetricRows(const QJsonObject &metrics) {
     QList<QStringList> rows = metricRows(metrics);
     const QJsonArray hops = metrics[QStringLiteral("hops")].toArray();
@@ -508,9 +497,7 @@ QList<QStringList> allMetricRows(const QJsonObject &metrics) {
 
 } // namespace
 
-// createResponseColumn creates the right column: the summary of the response
-// in the top band (PLAT-020), below it the list of the last run of the
-// selected chain (CHN-009), shown only for a chain, and the response view.
+// createResponseColumn creates the right column (PLAT-020, CHN-009).
 QWidget *createResponseColumn() {
     auto *column = new QWidget();
     auto *layout = new QVBoxLayout(column);
@@ -658,9 +645,6 @@ void bridge_show_response(const char *view, size_t view_length, uintptr_t source
     views.notice->setText(notice);
     views.notice->setVisible(!notice.isEmpty());
 
-    // A response whose document is not retained is shown with view all
-    // disabled (RSP-025) and all fold regions expanded (RSP-031, RSP-039), a
-    // retained one as the user left it (RSP-038).
     const bool truncated = response[QStringLiteral("truncated")].toBool();
     {
         const QSignalBlocker blocker(views.viewAll);
@@ -679,7 +663,6 @@ void bridge_show_response(const char *view, size_t view_length, uintptr_t source
     views.binaryBody->setVisible(binary);
     views.responseView->setVisible(!binary);
     if (views.responseView->show(source, languageFromName(response[QStringLiteral("language")].toString()), key)) {
-        // A document shown again keeps its own view all setting (RSP-035).
         const QSignalBlocker blocker(views.viewAll);
         views.viewAll->setChecked(views.responseView->viewAllEnabled());
     }

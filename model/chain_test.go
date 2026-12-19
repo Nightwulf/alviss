@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// chainFixture is a chain that refers to three requests of its API.
 type chainFixture struct {
 	workspace           *Workspace
 	api                 *API
@@ -240,7 +239,6 @@ func TestChainActions(t *testing.T) {
 		first, _ := fixture.workspace.SetAction(fixture.chain.ID, fixture.action(SourceStatus, "", TargetQuery, "status"))
 		second, _ := fixture.workspace.SetAction(fixture.chain.ID, Action{From: fixture.first.ID, To: fixture.last.ID,
 			Source: SourceStatus, Target: TargetQuery, TargetExpression: "status"})
-		// hotel search moves to the front: hotel search, region search, offer search.
 		mustSucceed(t, fixture.workspace.MoveInChain(fixture.chain.ID, fixture.second.ID, 0))
 		if invalid := fixture.chain.InvalidActions(); !reflect.DeepEqual(invalid, []ULID{first.ID}) {
 			t.Errorf("invalid = %v, want only %s", invalid, first.ID)

@@ -425,7 +425,6 @@ func TestInsomniaRefused(t *testing.T) {
 	})
 }
 
-// apiNamed returns the API named name of result.
 func apiNamed(t *testing.T, result *Result, name string) *model.API {
 	t.Helper()
 	for _, api := range result.APIs {
@@ -437,7 +436,6 @@ func apiNamed(t *testing.T, result *Result, name string) *model.API {
 	return nil
 }
 
-// savedValues returns the saved variable values of environment by name.
 func savedValues(environment *model.Environment) map[string]string {
 	values := map[string]string{}
 	for _, value := range environment.Values.Saved().Values {
@@ -446,8 +444,6 @@ func savedValues(environment *model.Environment) map[string]string {
 	return values
 }
 
-// baseURLs returns the saved base URLs of the base environment and the
-// environments of api.
 func baseURLs(api *model.API) []string {
 	var urls []string
 	for _, environment := range api.AllEnvironments() {
@@ -456,7 +452,6 @@ func baseURLs(api *model.API) []string {
 	return urls
 }
 
-// reported reports whether a problem of element contains part.
 func reported(result *Result, element, part string) bool {
 	for _, problem := range result.Problems {
 		if problem.Element == element && strings.Contains(problem.Reason, part) {
@@ -466,7 +461,6 @@ func reported(result *Result, element, part string) bool {
 	return false
 }
 
-// find returns the request named name of api.
 func find(api *model.API, name string) *model.Request {
 	var found *model.Request
 	walk(api.Items, func(request *model.Request) {
@@ -477,8 +471,6 @@ func find(api *model.API, name string) *model.Request {
 	return found
 }
 
-// displayForm returns a function converting templates of api into display
-// form.
 func displayForm(api *model.API) func(string) string {
 	names := map[model.ULID]string{}
 	for _, declaration := range append(append([]*model.Declaration{}, api.Variables...), api.Secrets...) {
@@ -492,8 +484,6 @@ func displayForm(api *model.API) func(string) string {
 	}
 }
 
-// assertSavable checks that the APIs of result can be written and read
-// again as a workspace file.
 func assertSavable(t *testing.T, result *Result) {
 	t.Helper()
 	workspace, err := model.NewWorkspace("check")

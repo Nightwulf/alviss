@@ -29,7 +29,6 @@ func TestResponseText(t *testing.T) {
 		if text.text != want || !reflect.DeepEqual(text.folds, []foldRegion{{0, 4, 0}, {1, 3, 1}}) {
 			t.Fatalf("text %q, folds %v", text.text, text.folds)
 		}
-		// The cursor stands on < in line 2.
 		if path, ok := text.pathAt(2, 13); !ok || path != "$['ä'].html" {
 			t.Errorf("pathAt = %q, %v", path, ok)
 		}
@@ -208,7 +207,6 @@ func TestResponseTextEdges(t *testing.T) {
 	})
 
 	t.Run("RSP-027/a closing bracket belongs to its container", func(t *testing.T) {
-		// The pretty-printed text has the lines {, "a": {, "b": 1, } and }.
 		text := newResponseText(`{"a":{"b":1}}`, languageJSON, defaultDisplayLimit)
 		if path, ok := text.pathAt(3, 2); !ok || path != "$.a" {
 			t.Errorf("pathAt(3, 2) = %q, %v", path, ok)

@@ -13,20 +13,19 @@ type chainRequestView struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Method string `json:"method"`
-	// Warn marks a request that requires confirmation before every sending
-	// (HTTP-026).
+	// Warn marks a request requiring confirmation (HTTP-026).
 	Warn bool `json:"warn,omitempty"`
 }
 
-// actionView is an action of a chain as shown in the chain editor, see
-// bridge_show_chain in bridge.h.
+// actionView is an action in the chain editor, see bridge_show_chain in
+// bridge.h.
 type actionView struct {
 	actionState
 	ID string `json:"id"`
 	// Label describes the action in one line.
 	Label string `json:"label"`
-	// Invalid marks an action whose source request no longer precedes its
-	// target request (CHN-018).
+	// Invalid marks an action whose source no longer precedes its target
+	// (CHN-018).
 	Invalid bool `json:"invalid,omitempty"`
 }
 
@@ -52,8 +51,8 @@ func chainRequests(workspace *model.Workspace, chain *model.Chain) []chainReques
 	return requests
 }
 
-// chainActions returns the working actions of chain for the chain editor,
-// each marked if invalid (CHN-013).
+// chainActions returns the working actions of chain, marked if invalid
+// (CHN-013).
 func chainActions(chain *model.Chain) []actionView {
 	invalid := map[model.ULID]bool{}
 	for _, id := range chain.InvalidActions() {
@@ -72,8 +71,7 @@ func chainActions(chain *model.Chain) []actionView {
 	return actions
 }
 
-// actionLabel describes action in one line, such as
-// "$.regions[0].id → body $.regionId".
+// actionLabel describes action in one line.
 func actionLabel(action model.Action) string {
 	var source string
 	switch action.Source {
@@ -99,9 +97,8 @@ func actionLabel(action model.Action) string {
 	return i18n.Tr("%1 → %2", source, target)
 }
 
-// setAction stores the action edited in the action dialog in the chain id
-// and closes the dialog, or keeps it open with the reason why the action
-// cannot be saved (CHN-003, CHN-004).
+// setAction stores the action of the action dialog in the chain id or keeps
+// the dialog open with the reason (CHN-003, CHN-004).
 func (presenter *Presenter) setAction(id, actionID model.ULID, encoded json.RawMessage) {
 	if presenter.workspace == nil || !presenter.writable() {
 		return
@@ -143,8 +140,7 @@ func (presenter *Presenter) deleteAction(id, actionID model.ULID) {
 	}
 }
 
-// chainChanged shows the changed actions of chain and a change of its
-// modified state.
+// chainChanged shows the changed actions and modified state of chain.
 func (presenter *Presenter) chainChanged(chain *model.Chain, wasModified bool) {
 	if chain.Modified() != wasModified {
 		presenter.showTitle()

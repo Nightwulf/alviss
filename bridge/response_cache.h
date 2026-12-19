@@ -15,10 +15,8 @@ namespace bridge_internal {
 
 class SyntaxHighlighter;
 
-// CachedResponse is the finished document of a response shown before,
-// together with everything the response view needs to show it again
-// without loading or highlighting it again: its highlighter, its fold
-// regions and its scroll position (RSP-035).
+// CachedResponse is the retained document of a response with its highlighter,
+// fold regions and scroll position (RSP-035).
 struct CachedResponse {
     // key identifies the response, see bridge_show_response in bridge.h.
     int64_t key = 0;
@@ -29,8 +27,7 @@ struct CachedResponse {
     Language language = Language::Text;
     bool viewAll = false;
     std::unordered_set<int> collapsed;
-    // size is the length of the displayed text in bytes, lines its number
-    // of lines.
+    // size and lines are the length and number of lines of the displayed text.
     qint64 size = 0;
     qint64 lines = 1;
     int vertical = 0;
@@ -38,17 +35,14 @@ struct CachedResponse {
     int cursor = 0;
 };
 
-// ResponseCache keeps the documents of the responses shown before up to a
-// total length of displayed text and discards the least recently shown
-// ones first (RSP-036). The response shown is not in the cache. Entries
-// leaving the cache are passed to discard, which releases them; changed is
-// called after every change of the entries or the limit (PLAT-018).
+// ResponseCache retains documents up to a total text length, discarding the
+// least recently shown first (RSP-036). discard releases leaving entries;
+// changed is called after every change (PLAT-018).
 class ResponseCache {
 public:
     ResponseCache(std::function<void(CachedResponse &)> discard, std::function<void()> changed) : discard(std::move(discard)), changed(std::move(changed)) {}
 
-    // count returns the number of entries, size the total length of their
-    // displayed text in bytes and maximum the limit of that length.
+    // count, size and maximum describe the entries and their limit.
     qint64 count() const {
         return static_cast<qint64>(entries.size());
     }
@@ -61,8 +55,7 @@ public:
         return limit;
     }
 
-    // setLimit sets the total length of displayed text in bytes and
-    // discards entries at once if they exceed it.
+    // setLimit sets the total text length and trims at once.
     void setLimit(qint64 bytes) {
         limit = bytes;
         trim();
@@ -77,8 +70,7 @@ public:
         changed();
     }
 
-    // take moves the entry of key out of the cache into entry, for showing
-    // it, and reports whether there was one.
+    // take moves the entry of key into entry and reports whether there was one.
     bool take(int64_t key, CachedResponse *entry) {
         for (auto it = entries.begin(); it != entries.end(); ++it) {
             if (it->key == key) {
@@ -114,17 +106,14 @@ public:
         changed();
     }
 
-    // takeAll removes all entries without discarding them, for releasing
-    // them when the view is destroyed; changed is not called, because the
-    // status bar may already be gone.
+    // takeAll removes all entries for destruction, without calling changed.
     std::list<CachedResponse> takeAll() {
         total = 0;
         return std::exchange(entries, {});
     }
 
 private:
-    // trim discards the least recently shown entries while the total
-    // exceeds the limit.
+    // trim discards the least recently shown entries beyond the limit.
     void trim() {
         while (total > limit && !entries.empty()) {
             dropLast();

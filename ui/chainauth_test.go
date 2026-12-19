@@ -14,9 +14,6 @@ import (
 	"nightwulf.org/alviss/model"
 )
 
-// chainTokenServer answers /token with a configurable body and status and counts
-// the calls; every other path echoes the method and the header
-// Authorization.
 type chainTokenServer struct {
 	*httptest.Server
 	mutex  sync.Mutex
@@ -55,8 +52,6 @@ func (server *chainTokenServer) count() int {
 	return server.calls
 }
 
-// chainAuthFixture is an API with the chain Login of the request token and the
-// request orders, which takes its authentication from Login.
 type chainAuthFixture struct {
 	presenter     *Presenter
 	screen        *fakeScreen
@@ -88,7 +83,6 @@ func (fixture *chainAuthFixture) setAuth(authentication *model.Auth) {
 		Body: model.Body{Type: model.BodyNone}, Auth: authentication})
 }
 
-// send sends orders and returns the response shown.
 func (fixture *chainAuthFixture) send(t *testing.T) responseView {
 	t.Helper()
 	fixture.presenter.Command(`{"command":"select","id":"` + string(fixture.orders) + `"}`)
@@ -98,8 +92,6 @@ func (fixture *chainAuthFixture) send(t *testing.T) responseView {
 	return fixture.screen.responses[len(fixture.screen.responses)-1]
 }
 
-// editorJSONWithAuth returns the editor state of request with its stored
-// values, as the bridge sends it.
 func editorJSONWithAuth(request *model.Request) string {
 	values := request.Values.Working()
 	state := editorState{Method: values.Method, URL: values.URL, Body: bodyState{Type: model.BodyNone}}

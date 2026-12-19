@@ -8,8 +8,6 @@ import (
 	"nightwulf.org/alviss/resolve"
 )
 
-// editorFixture is a workspace with an API, a named environment and a
-// request.
 type editorFixture struct {
 	workspace   *model.Workspace
 	api         *model.API

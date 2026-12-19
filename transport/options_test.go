@@ -20,9 +20,6 @@ import (
 	"time"
 )
 
-// redirectServer redirects /a to /b to /c, which echoes the method, the
-// body and the header Authorization; /loop redirects to itself and /cross
-// redirects to the URL in the query parameter to.
 func redirectServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -249,8 +246,6 @@ func TestProxy(t *testing.T) {
 	})
 }
 
-// testCertificate returns a certificate signed by parent, or self-signed if
-// parent is nil, and its key.
 func testCertificate(t *testing.T, template *x509.Certificate, parent *x509.Certificate, parentKey *ecdsa.PrivateKey) (*x509.Certificate, *ecdsa.PrivateKey, []byte) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

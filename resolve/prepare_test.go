@@ -15,7 +15,6 @@ import (
 	"nightwulf.org/alviss/transport"
 )
 
-// sendFixture is a workspace with one API holding one request.
 type sendFixture struct {
 	workspace *model.Workspace
 	api       *model.API
@@ -327,7 +326,6 @@ func (fixture *sendFixture) environment(t *testing.T, name string) *model.Enviro
 	return environment
 }
 
-// variable declares a variable with value in the base environment.
 func (fixture *sendFixture) variable(t *testing.T, name, value string) *model.Declaration {
 	t.Helper()
 	declaration, err := fixture.workspace.AddVariable(fixture.api.ID, name)
@@ -340,7 +338,6 @@ func (fixture *sendFixture) variable(t *testing.T, name, value string) *model.De
 	return declaration
 }
 
-// stored converts a template in display form into storage form.
 func (fixture *sendFixture) stored(t *testing.T, display string) string {
 	t.Helper()
 	stored := template.ToStorage(display, fixture.refs(nil).Lookup)
@@ -380,7 +377,6 @@ func headerValue(headers []transport.Header, name string) string {
 	return ""
 }
 
-// noSecrets is a secret source without values.
 func noSecrets(*model.API, *model.Environment, *model.Declaration) (string, bool, error) {
 	return "", false, nil
 }

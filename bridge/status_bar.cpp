@@ -22,25 +22,19 @@ namespace bridge_internal {
 
 namespace {
 
-// memoryInterval is the time in milliseconds between two updates of the
-// resident memory (PLAT-019).
+// memoryInterval is the update interval of the resident memory (PLAT-019).
 constexpr int memoryInterval = 2000;
 
 constexpr qint64 mebibyte = 1024 * 1024;
 
-// lightening is how much lighter the background of the status bar is than
-// the window color, as HSL lightness from 0 to 1, so that it stands out
-// alike in the dark and the light appearance.
+// lightening is the HSL lightness the status bar adds to the window color.
 constexpr qreal lightening = 0.06;
 
-// StatusBar is the status bar of the main window. Its background is slightly
-// lighter than the window color behind the columns, so that it stands out
-// from them. The color is taken from the palette whenever the bar is painted,
-// so that it follows a change of the appearance.
+// StatusBar paints its background slightly lighter than the window color.
 class StatusBar : public QStatusBar {
 protected:
     void paintEvent(QPaintEvent *event) override {
-        // Gray has no hue, reported as -1.
+        // Gray has no hue (-1).
         const QColor window = palette().color(QPalette::Window).toHsl();
         const QColor background = QColor::fromHslF(qMax(0.0f, window.hslHueF()), window.hslSaturationF(), qMin(1.0, window.lightnessF() + lightening));
         QPainter painter(this);
@@ -55,11 +49,9 @@ QString mebibytes(qint64 bytes, int decimals) {
     return QLocale().toString(static_cast<double>(bytes) / mebibyte, 'f', decimals);
 }
 
-// residentMemory stores the resident memory of the process in bytes and
-// reports whether the platform reports it.
+// residentMemory stores the resident memory, or reports false.
 bool residentMemory(qint64 *bytes) {
 #if defined(Q_OS_LINUX)
-    // The second field of statm is the number of resident pages.
     std::FILE *file = std::fopen("/proc/self/statm", "r");
     if (file == nullptr) {
         return false;
@@ -88,8 +80,7 @@ bool residentMemory(qint64 *bytes) {
 #endif
 }
 
-// updateMemoryStatus shows the resident memory of the process, or hides its
-// indicator where the platform does not report it (PLAT-019).
+// updateMemoryStatus shows the resident memory or hides it (PLAT-019).
 void updateMemoryStatus() {
     qint64 bytes = 0;
     if (!residentMemory(&bytes)) {
@@ -100,9 +91,7 @@ void updateMemoryStatus() {
     views.memoryStatus->show();
 }
 
-// addIndicator adds an indicator to the right part of the status bar of
-// window, so that temporary messages on its left do not hide it. Further
-// indicators are added the same way (PLAT-017).
+// addIndicator adds an indicator to the right of the status bar (PLAT-017).
 QLabel *addIndicator(QMainWindow *window) {
     auto *indicator = new QLabel();
     window->statusBar()->addPermanentWidget(indicator);
@@ -111,12 +100,9 @@ QLabel *addIndicator(QMainWindow *window) {
 
 } // namespace
 
-// createStatusBar creates the status bar of window along its whole width
-// below the three columns, with its indicators (PLAT-017).
+// createStatusBar creates the status bar of window (PLAT-017).
 void createStatusBar(QMainWindow *window) {
     window->setStatusBar(new StatusBar());
-    // The status bar shows permanently that TLS verification is disabled in
-    // the active environment, while it is (HTTP-013).
     views.insecureIndicator = addIndicator(window);
     views.insecureIndicator->setText(QCoreApplication::translate("MainWindow", "TLS verification disabled"));
     views.insecureIndicator->setToolTip(QCoreApplication::translate("MainWindow", "The active environment accepts any server certificate."));
@@ -136,9 +122,8 @@ void createStatusBar(QMainWindow *window) {
     timer->start(memoryInterval);
 }
 
-// updateResponseStatus shows the number of retained response views and the
-// total size of their displayed text against the configured size. The
-// response cache calls it whenever it changes (PLAT-018).
+// updateResponseStatus shows the retained response views against the limit
+// (PLAT-018).
 void updateResponseStatus() {
     if (views.responseStatus == nullptr || views.responseView == nullptr) {
         return;

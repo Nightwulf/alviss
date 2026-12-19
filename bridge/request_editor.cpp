@@ -156,7 +156,6 @@ QWidget *createPartsEditor() {
     auto *addFile = new QPushButton(QCoreApplication::translate("RequestEditor", "Add file part…"));
     auto *choose = new QPushButton(QCoreApplication::translate("RequestEditor", "Choose file…"));
     auto *remove = new QPushButton(QCoreApplication::translate("RequestEditor", "Remove"));
-    // Two rows of buttons keep the column narrow.
     auto *adding = new QHBoxLayout();
     adding->addWidget(addText);
     adding->addWidget(addFile);
@@ -193,10 +192,8 @@ QWidget *createPartsEditor() {
 
 } // namespace
 
-// updateBodyLanguage highlights the request body according to its body type
-// while it does not exceed the size limit of highlighting (HTTP-031). The
-// size is counted in characters, which needs no conversion while typing and
-// equals the size in bytes for ASCII text.
+// updateBodyLanguage highlights the request body by its body type up to the
+// highlighting limit in characters (HTTP-031).
 void updateBodyLanguage() {
     const QString type = views.bodyType->currentData().toString();
     Language language = Language::Text;
@@ -236,7 +233,6 @@ QWidget *createBodyEditor() {
     views.bodyPages->addWidget(none);
     views.requestBody = new TemplateEdit(false);
     views.requestBody->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    // A value of a JSON body becomes the target of an action (CHN-012).
     views.requestBody->extendMenu = [](QMenu *menu, const QPoint &position) {
         menu->addSeparator();
         QAction *target = menu->addAction(QCoreApplication::translate("RequestEditor", "Use as action target"));
@@ -278,14 +274,12 @@ QWidget *createBodyEditor() {
     return container;
 }
 
-// composedURLToolTip explains the field showing the URL the request is sent
-// to.
+// composedURLToolTip explains the composed URL field.
 QString composedURLToolTip() {
     return QCoreApplication::translate("RequestEditor", "The URL the request is sent to: the base URL of the active environment and the path");
 }
 
-// showComposedURL shows the URL the request is sent to, marked while it is
-// not an absolute http or https URL (HTTP-025).
+// showComposedURL shows the composed URL, marked unless absolute (HTTP-025).
 void showComposedURL(const QString &address, bool incomplete) {
     views.composedURL->setText(address);
     views.composedURL->setCursorPosition(0);
@@ -442,9 +436,8 @@ void bridge_show_request(const char *data, size_t length) {
     updateActions();
 }
 
-// setRequestReadOnly makes the request editor read-only for a request shown
-// below a chain, which is changed only in its API, while it can still be
-// sent (CHN-015). The body stays selectable for Use as action target.
+// setRequestReadOnly makes the request editor read-only below a chain, except
+// sending and selecting the body (CHN-015).
 void setRequestReadOnly(bool readOnly) {
     views.requestReadOnly = readOnly;
     views.method->setEnabled(!readOnly);

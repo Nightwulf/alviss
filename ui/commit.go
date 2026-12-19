@@ -7,9 +7,8 @@ import (
 	"nightwulf.org/alviss/template"
 )
 
-// commitValid makes the working state of every modified element its saved
-// state, unless the element holds a template that is not valid in storage
-// form (TPL-013). It returns the names of the elements left out.
+// commitValid commits every modified element whose templates are valid and
+// returns the names of the others (TPL-013).
 func commitValid(workspace *model.Workspace) []string {
 	var skipped []string
 	commit := func(name string, modified bool, texts []string, commit func()) {
@@ -33,7 +32,6 @@ func commitValid(workspace *model.Workspace) []string {
 		walkItems(api.Items, func(item model.Item) {
 			switch typed := item.(type) {
 			case *model.Chain:
-				// The actions of a chain hold no templates.
 				commit(typed.Name, typed.Modified(), nil, typed.Values.Commit)
 			case *model.Request:
 				commit(typed.Name, typed.Modified(), requestTexts(typed.Values.Working()), typed.Values.Commit)
@@ -82,8 +80,7 @@ func authTexts(auth *model.Auth) []string {
 	return append(texts, headerTexts(auth.ExtraParams)...)
 }
 
-// walkItems visits the requests and chains of an API, which lie directly in
-// it (ORG-018).
+// walkItems visits the requests and chains of an API (ORG-018).
 func walkItems(items []model.Item, visit func(model.Item)) {
 	for _, item := range items {
 		visit(item)

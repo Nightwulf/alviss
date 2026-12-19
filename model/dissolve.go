@@ -5,11 +5,9 @@ import (
 	"strings"
 )
 
-// DissolveGroups replaces every group of api, including nested groups, by its
-// requests in tree order, so that api contains requests only. Each request
-// receives the authentication, headers and suppressed headers it inherited
-// from its former groups, so that it is sent unchanged (ORG-016, SPECS
-// Appendix A.10). Saved and working values are converted separately.
+// DissolveGroups replaces every group of api by its requests in tree order,
+// which receive what they inherited from the groups (ORG-016, SPECS Appendix
+// A.10).
 func (api *API) DissolveGroups() {
 	var items []Item
 	for _, item := range api.Items {
@@ -18,8 +16,8 @@ func (api *API) DissolveGroups() {
 	api.Items = items
 }
 
-// dissolve returns the requests of item, with the groups enclosing item, from
-// outer to inner, transferred into them.
+// dissolve returns the requests of item with the enclosing groups, outer
+// first, transferred into them.
 func dissolve(item Item, enclosing []*Group) []Item {
 	group, ok := item.(*Group)
 	if !ok {
@@ -41,8 +39,7 @@ func dissolve(item Item, enclosing []*Group) []Item {
 	return requests
 }
 
-// transfer moves what values inherited from the groups into values, taking
-// the group values with state.
+// transfer moves what values inherited from groups into values.
 func transfer(values *RequestValues, groups []*Group, state func(*Tracked[GroupValues]) GroupValues) {
 	var inherited []InheritedHeader
 	var suppressed []string
@@ -81,8 +78,8 @@ func transfer(values *RequestValues, groups []*Group, state func(*Tracked[GroupV
 	}
 }
 
-// nearestAuth returns a copy of the authentication of the innermost group
-// that defines one, or nil if none does.
+// nearestAuth returns a copy of the innermost authentication of groups, or
+// nil.
 func nearestAuth(groups []*Group, state func(*Tracked[GroupValues]) GroupValues) *Auth {
 	for idx := len(groups) - 1; idx >= 0; idx-- {
 		if auth := state(&groups[idx].Values).Auth; auth != nil {

@@ -6,17 +6,14 @@ import (
 	"nightwulf.org/alviss/model"
 )
 
-// Lookup resolves the names of the targets of an expression in display form
-// to identifiers. It reports false if a name is unknown.
+// Lookup resolves names in display form to identifiers, or reports false.
 type Lookup func(namespace string, names []string) ([]model.ULID, bool)
 
-// NameOf returns the current name of the element id, or false if the element
-// does not exist.
+// NameOf returns the current name of the element id, or false.
 type NameOf func(id model.ULID) (string, bool)
 
-// rewrite replaces the targets of every expression by the texts returned by
-// replace. If replace returns nil, the expression stays unchanged. Everything
-// else stays byte for byte unchanged.
+// rewrite replaces the targets of every expression by the texts of replace,
+// unless it returns nil, and keeps everything else unchanged.
 func (parsed *Template) rewrite(replace func(expression *Expression) []string) string {
 	var output strings.Builder
 	position := 0
@@ -51,9 +48,8 @@ func (parsed *Template) rewriteTargets(replace func(target Target) (string, bool
 	return output.String()
 }
 
-// ToDisplay returns text in display form: every target of a reference shows
-// the current name of the referenced element, or the stored name if the
-// element does not exist. Invalid expressions stay unchanged.
+// ToDisplay returns text in display form. Targets of missing elements keep
+// their stored name.
 func ToDisplay(text string, nameOf NameOf) string {
 	parsed, _ := Scan(text)
 	return parsed.rewriteTargets(func(target Target) (string, bool) {
@@ -67,9 +63,8 @@ func ToDisplay(text string, nameOf NameOf) string {
 	})
 }
 
-// ToStorage returns text in storage form. Expressions whose targets are
-// written in display form are resolved through lookup; expressions that
-// cannot be resolved and invalid expressions stay unchanged.
+// ToStorage returns text in storage form. Unresolvable and invalid
+// expressions stay unchanged.
 func ToStorage(text string, lookup Lookup) string {
 	parsed, _ := Scan(text)
 	return parsed.rewrite(func(expression *Expression) []string {
@@ -92,10 +87,8 @@ func ToStorage(text string, lookup Lookup) string {
 	})
 }
 
-// Rename returns text in storage form with the stored names updated to the
-// current names of the referenced elements (TPL-012). Targets whose name is
-// current and targets of elements that do not exist stay byte for byte
-// unchanged.
+// Rename updates the stored names in text to the current names of the
+// referenced elements (TPL-012).
 func Rename(text string, nameOf NameOf) string {
 	parsed, _ := Scan(text)
 	return parsed.rewriteTargets(func(target Target) (string, bool) {

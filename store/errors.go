@@ -1,6 +1,4 @@
-// Package store loads and saves workspace files: deterministic serialization
-// according to SPECS Appendix A, validation, atomic writes, locking and
-// detection of external changes.
+// Package store loads and saves workspace files (SPECS Appendix A).
 package store
 
 import (
@@ -9,18 +7,16 @@ import (
 )
 
 var (
-	// ErrInvalidFormat reports a workspace file that does not conform to SPECS
-	// Appendix A (WS-021). The error is a *FormatError.
+	// ErrInvalidFormat reports an invalid workspace file as *FormatError
+	// (WS-021).
 	ErrInvalidFormat = errors.New("invalid workspace file")
-	// ErrUnsupportedVersion reports a workspace file with a schema version
-	// this client cannot read.
+	// ErrUnsupportedVersion reports an unreadable schema version.
 	ErrUnsupportedVersion = errors.New("unsupported schema version")
 )
 
 // FormatError describes the first error found in a workspace file.
 type FormatError struct {
-	// Line and Column locate the error, both starting at 1. Column counts
-	// characters.
+	// Line and Column locate the error from 1; Column counts characters.
 	Line   int
 	Column int
 	// Path locates the element in the document as a JSONPath, if known.

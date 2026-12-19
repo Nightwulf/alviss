@@ -30,7 +30,6 @@ func TestUseAsAction(t *testing.T) {
 		fixture := newBookingChain(t, server)
 		fixture.run(t, "run_chain")
 		fixture.presenter.Command(`{"command":"select_run_entry","position":0}`)
-		// The response is {"regions": [{"id": "R-17"}]}, pretty-printed.
 		fixture.presenter.Command(`{"command":"action_source","line":3,"column":12}`)
 		if want := "Action source $.regions[0].id of region search in Booking. Now use as action target on a value of the JSON body of a later request of the chain."; len(fixture.screen.pending) != 1 || fixture.screen.pending[0] != want {
 			t.Fatalf("pending = %q", fixture.screen.pending)
@@ -79,13 +78,11 @@ func TestUseAsAction(t *testing.T) {
 		if len(fixture.screen.messages) != 2 {
 			t.Errorf("messages for the last request = %q", fixture.screen.messages)
 		}
-		// The same request selected in its API belongs to no chain.
 		fixture.presenter.Command(`{"command":"select","id":"` + string(fixture.region) + `"}`)
 		fixture.presenter.Command(`{"command":"action_source","line":0,"column":0}`)
 		if len(fixture.screen.messages) != 3 {
 			t.Errorf("messages for a request in its API = %q", fixture.screen.messages)
 		}
-		// A response that is no JSON offers no source.
 		fixture.presenter.Command(`{"command":"select","id":"` + string(fixture.chain.ID) + `"}`)
 		run.views[0].view.text.json = false
 		fixture.presenter.Command(`{"command":"select_run_entry","position":0}`)

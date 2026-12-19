@@ -13,14 +13,13 @@ import (
 	"nightwulf.org/alviss/state"
 )
 
-// environmentSelector is the environment selector above the workspace tree,
-// see bridge_set_environments in bridge.h.
+// environmentSelector is the environment selector, see
+// bridge_set_environments in bridge.h.
 type environmentSelector struct {
 	API          string          `json:"api,omitempty"`
 	Environments []selectorEntry `json:"environments,omitempty"`
 	Active       string          `json:"active,omitempty"`
-	// Insecure indicates that TLS verification is disabled in the active
-	// environment (HTTP-013).
+	// Insecure marks disabled TLS verification (HTTP-013).
 	Insecure bool `json:"insecure,omitempty"`
 }
 
@@ -29,8 +28,7 @@ type selectorEntry struct {
 	Label string `json:"label"`
 }
 
-// apiEditorView is an API as loaded into the API editor, see bridge_show_api
-// in bridge.h.
+// apiEditorView is an API in the API editor, see bridge_show_api in bridge.h.
 type apiEditorView struct {
 	ID           string            `json:"id"`
 	Name         string            `json:"name"`
@@ -41,8 +39,7 @@ type apiEditorView struct {
 	Headers      []editorRow       `json:"headers"`
 	Auth         authState         `json:"auth"`
 	Settings     settingsState     `json:"settings"`
-	// SecretsAvailable reports whether a secret store is available, so that
-	// secret values can be entered (SEC-006).
+	// SecretsAvailable reports whether secret values can be entered (SEC-006).
 	SecretsAvailable bool `json:"secrets_available,omitempty"`
 }
 
@@ -66,8 +63,8 @@ type environmentView struct {
 	TLS            tlsState    `json:"tls"`
 }
 
-// valueRow is the value of one declared variable in an environment. Set is
-// false if the environment supplies no value.
+// valueRow is the value of a variable in an environment; Set is false
+// without value.
 type valueRow struct {
 	Variable string `json:"variable"`
 	Name     string `json:"name,omitempty"`
@@ -93,8 +90,7 @@ type apiState struct {
 	Settings *settingsState `json:"settings"`
 }
 
-// activeEnvironment returns the active environment of api: the one recorded
-// in the state file, or the base environment (ENV-005).
+// activeEnvironment returns the active environment of api (ENV-005).
 func (presenter *Presenter) activeEnvironment(api *model.API) *model.Environment {
 	if active := presenter.state.ActiveEnvironments[presenter.path][string(api.ID)]; active != "" {
 		if environment := api.Environment(model.ULID(active)); environment != nil {
@@ -104,8 +100,7 @@ func (presenter *Presenter) activeEnvironment(api *model.API) *model.Environment
 	return api.BaseEnvironment
 }
 
-// activateEnvironment makes environment the active environment of api. It is
-// recorded in the state file only and never changes the workspace file
+// activateEnvironment records the active environment of api in the state file
 // (ENV-006, ENV-007).
 func (presenter *Presenter) activateEnvironment(apiID, environmentID model.ULID) {
 	api := presenter.workspace.API(apiID)
@@ -125,9 +120,7 @@ func (presenter *Presenter) activateEnvironment(apiID, environmentID model.ULID)
 	}
 }
 
-// applySettings applies the settings the user accepted in the preferences
-// dialog without restart and saves them in the order they were made
-// (PLAT-009).
+// applySettings applies and saves the accepted preferences (PLAT-009).
 func (presenter *Presenter) applySettings(encoded json.RawMessage) {
 	settings := presenter.settings
 	if json.Unmarshal(encoded, &settings) != nil {
@@ -165,8 +158,7 @@ func (presenter *Presenter) selectedAPI() *model.API {
 	return api
 }
 
-// showEnvironments shows the environments of the API owning the selected
-// element in the environment selector (ENV-008).
+// showEnvironments shows the environments of the selected API (ENV-008).
 func (presenter *Presenter) showEnvironments() {
 	selector := environmentSelector{}
 	if presenter.workspace != nil {
@@ -191,8 +183,7 @@ func (presenter *Presenter) createVariable(apiID model.ULID, name string) {
 	})
 }
 
-// deleteVariable deletes a variable after confirmation, listing the elements
-// referencing it (ORG-011).
+// deleteVariable deletes a variable after confirmation (ORG-011).
 func (presenter *Presenter) deleteVariable(id model.ULID) {
 	if !presenter.writable() {
 		return
@@ -243,8 +234,7 @@ func (presenter *Presenter) deleteEnvironment(id model.ULID) {
 	})
 }
 
-// editEnvironment stores the edited values of an environment as working
-// values (WS-005).
+// editEnvironment stores the edited values of an environment (WS-005).
 func (presenter *Presenter) editEnvironment(id model.ULID, encoded json.RawMessage) {
 	if presenter.workspace == nil {
 		return
@@ -259,15 +249,13 @@ func (presenter *Presenter) editEnvironment(id model.ULID, encoded json.RawMessa
 	wasInsecure := presenter.insecure(api)
 	applyEnvironment(&values, state, api, environment == api.BaseEnvironment, refs)
 	presenter.setEnvironmentValues(environment, values)
-	// The indicator of disabled TLS verification follows at once (HTTP-013).
 	if presenter.insecure(api) != wasInsecure {
 		presenter.showEnvironments()
 	}
 }
 
-// leaveBaseURL completes the base URL of the environment id when the user
-// leaves its field and shows the result with its problem, if any (ENV-015,
-// ENV-016).
+// leaveBaseURL completes the base URL of the environment id and shows its
+// problem (ENV-015, ENV-016).
 func (presenter *Presenter) leaveBaseURL(id model.ULID) {
 	if presenter.workspace == nil {
 		return
@@ -287,8 +275,8 @@ func (presenter *Presenter) leaveBaseURL(id model.ULID) {
 	presenter.screen.SetEnvironmentBaseURL(string(id), completed, resolve.BaseURLProblem(completed))
 }
 
-// setEnvironmentValues stores values as working values of environment and
-// shows a change of its modified state (WS-005).
+// setEnvironmentValues stores values as working values of environment
+// (WS-005).
 func (presenter *Presenter) setEnvironmentValues(environment *model.Environment, values model.EnvironmentValues) {
 	wasModified := environment.Values.Modified()
 	environment.Values.SetWorking(values)
@@ -361,14 +349,13 @@ func apiView(api *model.API, refs *resolve.References) apiEditorView {
 	for _, environment := range api.AllEnvironments() {
 		values := environment.Values.Working()
 		entry := environmentView{
-			ID:        string(environment.ID),
-			Name:      environmentName(api, environment),
-			Label:     selectorLabel(api, environment),
-			Base:      environment == api.BaseEnvironment,
-			Modified:  environment.Values.Modified(),
-			Protected: values.Protected,
-			BaseURL:   refs.Display(values.BaseURL),
-			// A stored invalid base URL is marked, not changed (ENV-017).
+			ID:             string(environment.ID),
+			Name:           environmentName(api, environment),
+			Label:          selectorLabel(api, environment),
+			Base:           environment == api.BaseEnvironment,
+			Modified:       environment.Values.Modified(),
+			Protected:      values.Protected,
+			BaseURL:        refs.Display(values.BaseURL),
 			BaseURLProblem: resolve.BaseURLProblem(refs.Display(values.BaseURL)),
 			TLS:            toTLSState(values.TLS),
 			Values:         []valueRow{},
@@ -388,9 +375,8 @@ func apiView(api *model.API, refs *resolve.References) apiEditorView {
 	return view
 }
 
-// applyEnvironment stores the edited state of an environment in values. The
-// order of existing values is kept; values of variables that are no longer
-// declared stay unchanged.
+// applyEnvironment stores the edited state of an environment in values,
+// keeping the order of existing values.
 func applyEnvironment(values *model.EnvironmentValues, state environmentState, api *model.API, base bool, refs *resolve.References) {
 	values.Protected = state.Protected && !base
 	values.BaseURL = refs.Store(state.BaseURL, values.BaseURL)
@@ -423,8 +409,7 @@ func applyEnvironment(values *model.EnvironmentValues, state environmentState, a
 	values.Values = kept
 }
 
-// apiModified reports whether the API or one of its environments has unsaved
-// values.
+// apiModified reports whether the API or an environment has unsaved values.
 func apiModified(api *model.API) bool {
 	modified := api.Values.Modified()
 	for _, environment := range api.AllEnvironments() {
@@ -433,8 +418,7 @@ func apiModified(api *model.API) bool {
 	return modified
 }
 
-// environmentName returns the name of environment as shown, the default
-// name for a base environment that was never renamed (ENV-013).
+// environmentName returns the name shown for environment (ENV-013).
 func environmentName(api *model.API, environment *model.Environment) string {
 	if environment == api.BaseEnvironment && environment.Name == "" {
 		return i18n.Tr(textBaseEnvironment)

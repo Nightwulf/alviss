@@ -393,8 +393,6 @@ func mustAPI(t *testing.T, workspace *Workspace, name string) *API {
 	return api
 }
 
-// mustGroup adds a group of schema version 1 to the API or group parent.
-// Groups exist only while such a file is read, so they are added directly.
 func mustGroup(t *testing.T, workspace *Workspace, parent ULID, name string) *Group {
 	t.Helper()
 	items, _, err := workspace.container(parent)

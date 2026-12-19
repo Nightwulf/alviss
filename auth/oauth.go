@@ -35,8 +35,7 @@ type cachedToken struct {
 }
 
 // TokenCache holds access tokens in memory only (SEC-013). It is safe for
-// concurrent use, because tokens are obtained in the goroutines of send
-// operations.
+// concurrent use.
 type TokenCache struct {
 	mutex  sync.Mutex
 	tokens map[TokenKey]cachedToken
@@ -60,9 +59,8 @@ func (err *TokenError) Error() string {
 	return err.cause.Error()
 }
 
-// token returns a valid access token for key, obtaining a new one with
-// client if none is cached or the cached one is due for renewal (AUTH-007,
-// AUTH-010).
+// token returns a valid access token for key, obtaining a new one if needed
+// (AUTH-007, AUTH-010).
 func (cache *TokenCache) token(ctx context.Context, client *transport.Client, key TokenKey, oauth *ClientCredentials) (string, error) {
 	cache.mutex.Lock()
 	cached, ok := cache.tokens[key]
@@ -84,18 +82,16 @@ func (cache *TokenCache) token(ctx context.Context, client *transport.Client, ke
 	return value, nil
 }
 
-// Discard discards the token for key, so that the next request obtains a
-// new one (AUTH-013).
+// Discard discards the token for key (AUTH-013).
 func (cache *TokenCache) Discard(key TokenKey) {
 	cache.mutex.Lock()
 	defer cache.mutex.Unlock()
 	delete(cache.tokens, key)
 }
 
-// Send sends request with an access token for credentials, obtaining the
-// token first with client unless cache holds a valid one, and repeats the
-// request once with a new token after status 401 if configured (AUTH-012).
-// It returns the tokens used, to be masked (SEC-012).
+// Send sends request with an access token and repeats it once with a new
+// token after status 401 if configured (AUTH-012). It returns the tokens used,
+// to be masked (SEC-012).
 func Send(ctx context.Context, client *transport.Client, cache *TokenCache, key TokenKey, request transport.Request, credentials *ClientCredentials) (*transport.Response, []string, error) {
 	var masked []string
 	send := func() (*transport.Response, error) {
@@ -119,9 +115,8 @@ func Send(ctx context.Context, client *transport.Client, cache *TokenCache, key 
 	return response, masked, err
 }
 
-// obtainToken requests an access token from the token endpoint with the
-// client credentials grant, authenticating the client with HTTP Basic or in
-// the body (AUTH-007, AUTH-008).
+// obtainToken requests an access token with the client credentials grant
+// (AUTH-007, AUTH-008).
 func obtainToken(ctx context.Context, client *transport.Client, oauth *ClientCredentials) (string, int, error) {
 	form := url.Values{}
 	form.Set("grant_type", "client_credentials")

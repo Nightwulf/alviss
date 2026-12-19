@@ -53,10 +53,8 @@ namespace bridge_internal {
 
 namespace {
 
-// Column wraps a column of the main window. The splitter weights the
-// preferred width of each column with its stretch factor. All columns
-// therefore prefer the same width, so that the width is distributed in the
-// ratio of the stretch factors instead of the contents' preferred widths.
+// Column wraps a column so that all prefer the same width and the splitter
+// distributes by stretch factors only.
 class Column : public QWidget {
 public:
     explicit Column(QWidget *content) {
@@ -70,15 +68,13 @@ public:
     }
 };
 
-// splash is the splash screen while it is shown, splashShown measures how
-// long (PLAT-011).
+// splash is the splash screen while shown, splashShown how long (PLAT-011).
 QPointer<QWidget> splash;
 QElapsedTimer splashShown;
 // aboutVersion and aboutImage are shown in the About dialog (PLAT-014).
 QString aboutVersion;
 QByteArray aboutImage;
-// splashSize and aboutSize are the logical sizes the images are shown at,
-// whatever their pixel size.
+// splashSize and aboutSize are the logical sizes of the images.
 constexpr qreal splashSize = 512;
 constexpr qreal aboutSize = 128;
 } // namespace
@@ -90,14 +86,12 @@ void updateActions() {
     const bool hasAPI = views.workspaceModel->rowCount() > 0;
     actions.save->setEnabled(writable);
     actions.closeWorkspace->setEnabled(views.workspaceOpen);
-    // Insomnia and OpenAPI are also imported into a new workspace while none
-    // is open (XCH-026); Bruno only into an open one.
+    // Bruno imports need an open workspace (XCH-026).
     actions.import->setEnabled(writable || !views.workspaceOpen);
     actions.importBruno->setEnabled(writable);
     actions.newAPI->setEnabled(writable);
     actions.newChain->setEnabled(writable && hasAPI);
     actions.newRequest->setEnabled(writable && hasAPI);
-    // A request below a chain is changed only in its API (CHN-015).
     const bool reference = selectedKind() == QLatin1String("reference");
     actions.rename->setEnabled(writable && selected && !reference);
     actions.duplicate->setEnabled(writable && selected && !reference);
@@ -114,8 +108,8 @@ void updateActions() {
 
 namespace {
 
-// confirmDiscard asks how to handle unsaved changes before the workspace is
-// closed (WS-010). It returns false if the user cancels.
+// confirmDiscard asks about unsaved changes and returns false on cancel
+// (WS-010).
 bool confirmDiscard() {
     if (!views.workspaceOpen || !views.workspaceModified) {
         return true;
@@ -150,11 +144,8 @@ void createElement(const char *command, const QString &title, const QString &def
     }
 }
 
-// SplashOverlay is the splash screen. It lies centered over the main window
-// instead of being a window of its own, because Wayland lets an application
-// neither position its windows nor keep them on top (PLAT-011). It is shown
-// at 512 × 512 logical pixels, smaller if the main window is smaller, and a
-// click closes it (PLAT-012).
+// SplashOverlay is the splash screen, an overlay because Wayland cannot
+// position windows (PLAT-011, PLAT-012).
 class SplashOverlay : public QWidget {
 public:
     SplashOverlay(const QByteArray &image, QWidget *parent) : QWidget(parent) {
@@ -209,19 +200,16 @@ protected:
     }
 };
 
-// createEditorColumn creates the middle column, which shows the editor of
-// the selected request, API or chain below its title.
+// createEditorColumn creates the middle column with the editors below their
+// title.
 QWidget *createEditorColumn() {
     auto *column = new QWidget();
     auto *layout = new QVBoxLayout(column);
-    // Like the other columns, without margins, so that their edges align.
     layout->setContentsMargins(0, 0, 0, 0);
     views.editorTitle = new ElidedLabel(1);
     QFont titleFont = views.editorTitle->font();
     titleFont.setBold(true);
     views.editorTitle->setFont(titleFont);
-    // The title lies in the top band, level with the environment selector
-    // (PLAT-020).
     auto *titleRow = new QHBoxLayout();
     titleRow->addWidget(views.editorTitle, 1, Qt::AlignVCenter);
     layout->addWidget(createBand(titleRow));
@@ -240,20 +228,17 @@ QAction *addAction(QMenu *menu, const QString &text, const QList<QKeySequence> &
     return action;
 }
 
-// invokeOnFocus calls a standard editing slot such as undo on the focused
-// text widget.
+// invokeOnFocus calls a standard editing slot on the focused widget.
 void invokeOnFocus(const char *slot) {
     if (QWidget *focus = QApplication::focusWidget()) {
         QMetaObject::invokeMethod(focus, slot);
     }
 }
 
-// Native file dialogs run outside the application and follow the system
-// colors, so the dialogs of Qt are used, drawn in the configured widget style.
+// Qt file dialogs follow the configured widget style.
 constexpr QFileDialog::Options fileDialogOptions = QFileDialog::DontUseNativeDialog;
 
-// scaledPixmap returns the image as pixmap shown at size logical pixels,
-// whatever its pixel size.
+// scaledPixmap returns image as pixmap at size logical pixels.
 QPixmap scaledPixmap(const QByteArray &image, qreal size) {
     QPixmap pixmap;
     pixmap.loadFromData(image);
@@ -263,8 +248,7 @@ QPixmap scaledPixmap(const QByteArray &image, qreal size) {
     return pixmap;
 }
 
-// showAbout shows the About dialog with the image, the name, the version, the
-// license and a link to the repository (PLAT-014, PLAT-015).
+// showAbout shows the About dialog (PLAT-014, PLAT-015).
 void showAbout() {
     auto *dialog = new QDialog(mainWindow);
     dialog->setWindowTitle(QCoreApplication::translate("About", "About Alviss"));
@@ -333,7 +317,6 @@ void createMenus(QMainWindow *window) {
     });
     file->addSeparator();
     actions.import = file->addMenu(QCoreApplication::translate("Menu", "&Import"));
-    // importFrom asks for a file of the format and lets Go import it.
     const auto importFrom = [](const QString &format, const QString &filter) {
         const QString path = QFileDialog::getOpenFileName(mainWindow, QCoreApplication::translate("Menu", "Import"), QString(), filter, nullptr, fileDialogOptions);
         if (!path.isEmpty()) {
@@ -413,8 +396,7 @@ void createMenus(QMainWindow *window) {
                                   []() { sendCommand({{"command", "duplicate"}, {"id", selectedID()}}); });
     actions.remove = addAction(workspace, QCoreApplication::translate("Menu", "De&lete…"), deleteKeys,
                                []() { sendCommand({{"command", "delete"}, {"id", selectedID()}}); });
-    // These shortcuts act on the tree only, so that they do not take keys
-    // such as Delete away from text fields.
+    // These shortcuts act on the tree only, leaving keys to text fields.
     for (QAction *action : {actions.rename, actions.duplicate, actions.remove}) {
         action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
         views.workspaceTree->addAction(action);
@@ -431,15 +413,14 @@ void createMenus(QMainWindow *window) {
                                  saveResponseBody);
 
     QMenu *help = window->menuBar()->addMenu(QCoreApplication::translate("Menu", "&Help"));
-    // On macOS, the menu roles move both entries to the application menu.
+    // On macOS, both go to the application menu.
     addAction(help, QCoreApplication::translate("Menu", "&About Alviss"), {}, showAbout)->setMenuRole(QAction::AboutRole);
     addAction(help, QCoreApplication::translate("Menu", "About &Qt"), {}, []() { QApplication::aboutQt(); })->setMenuRole(QAction::AboutQtRole);
     updateActions();
 }
 
-// alignEnvironmentSelector indents the label of the environment selector, so
-// that it starts where the text of the first menu starts. The offset depends
-// on the widget style and is therefore measured.
+// alignEnvironmentSelector aligns the environment label with the text of the
+// first menu.
 void alignEnvironmentSelector(QMainWindow *window) {
     QMenuBar *bar = window->menuBar();
     const QList<QAction *> menus = bar->actions();
@@ -455,8 +436,7 @@ void alignEnvironmentSelector(QMainWindow *window) {
 }
 
 QMainWindow *createMainWindow(int width, int height) {
-    // The response view created with the columns reports its cache before
-    // the status bar of this window exists.
+    // The response view reports its cache before this status bar exists.
     views.responseStatus = nullptr;
     auto *window = new MainWindow();
     window->setWindowTitle(QCoreApplication::translate("MainWindow", "Alviss"));
@@ -465,8 +445,6 @@ QMainWindow *createMainWindow(int width, int height) {
     splitter->addWidget(new Column(createWorkspaceColumn()));
     splitter->addWidget(new Column(createEditorColumn()));
     splitter->addWidget(new Column(createResponseColumn()));
-    // The workspace tree takes a quarter of the width, request and response
-    // share the rest equally.
     splitter->setStretchFactor(0, 2);
     splitter->setStretchFactor(1, 3);
     splitter->setStretchFactor(2, 3);
@@ -499,8 +477,8 @@ void addImportedItems(QTreeWidgetItem *parent, const QJsonArray &items) {
     }
 }
 
-// addImportedNames adds a node titled title with the names below parent and
-// returns it, or nullptr if there are no names.
+// addImportedNames adds a node title with names below parent, or returns
+// nullptr without names.
 QTreeWidgetItem *addImportedNames(QTreeWidgetItem *parent, const QString &title, const QJsonArray &names) {
     if (names.isEmpty()) {
         return nullptr;
@@ -551,7 +529,6 @@ void bridge_show_import_preview(const char *data, size_t length) {
         item->setText(1, QCoreApplication::translate("Import", "API"));
         item->setFlags(item->flags() | Qt::ItemIsEditable);
         if (api[QStringLiteral("conflict")].toBool()) {
-            // XCH-005: the user renames an API whose name is empty or in use.
             item->setForeground(0, QColor(0xe0, 0x30, 0x30));
             item->setToolTip(0, QCoreApplication::translate("Import", "This name is empty or already in use. Rename the API."));
         }
@@ -559,7 +536,6 @@ void bridge_show_import_preview(const char *data, size_t length) {
         QTreeWidgetItem *variables = addImportedNames(item, QCoreApplication::translate("Import", "Variables"), api[QStringLiteral("variables")].toArray());
         variableNodes.append(variables);
         if (variables != nullptr) {
-            // XCH-009: checked variables are imported as secrets.
             variables->setText(1, QCoreApplication::translate("Import", "Check to import as secret"));
             for (int idx = 0; idx < variables->childCount(); ++idx) {
                 variables->child(idx)->setFlags(variables->child(idx)->flags() | Qt::ItemIsUserCheckable);
@@ -606,7 +582,6 @@ void bridge_show_import_preview(const char *data, size_t length) {
         sendCommand({{"command", "import_accept"}, {"state", QJsonObject{{"names", names}, {"secrets", secrets}}}});
     });
     QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    // Closing the window or pressing Escape rejects the dialog as well.
     QObject::connect(dialog, &QDialog::rejected, dialog, []() { sendCommand({{"command", "import_cancel"}}); });
     dialog->open();
 }
@@ -635,7 +610,6 @@ void bridge_show_preferences(const char *data, size_t length) {
     limit->setValue(settings[QStringLiteral("display_limit_mib")].toInt());
     limit->setToolTip(QCoreApplication::translate("Preferences", "Longer bodies are shown shortened unless View all is enabled."));
     form->addRow(QCoreApplication::translate("Preferences", "Shorten bodies above:"), limit);
-    // A plain input field for whole MiB from 1 to 1024 (RSP-003).
     auto *highlight = new QLineEdit(QString::number(settings[QStringLiteral("highlight_limit_mib")].toInt()));
     highlight->setObjectName(QStringLiteral("highlight_limit"));
     highlight->setValidator(new QIntValidator(1, 1024, highlight));
@@ -646,7 +620,6 @@ void bridge_show_preferences(const char *data, size_t length) {
     highlightLine->addWidget(new QLabel(QCoreApplication::translate("Preferences", "MiB")));
     highlightLine->addStretch();
     form->addRow(QCoreApplication::translate("Preferences", "Highlight bodies up to:"), highlightLine);
-    // A plain input field for whole MiB from 1 to 1024 (RSP-036).
     auto *cacheLimit = new QLineEdit(QString::number(settings[QStringLiteral("response_cache_mib")].toInt()));
     cacheLimit->setObjectName(QStringLiteral("response_cache"));
     cacheLimit->setValidator(new QIntValidator(1, 1024, cacheLimit));
@@ -660,8 +633,6 @@ void bridge_show_preferences(const char *data, size_t length) {
     auto *splashScreen = new QCheckBox(QCoreApplication::translate("Preferences", "Show the splash screen at start"));
     splashScreen->setChecked(settings[QStringLiteral("show_splash")].toBool());
     form->addRow(QString(), splashScreen);
-    // The log level decides what the log file alviss.log in the state
-    // directory records of each request (PRIV-003).
     const QString infoText = QCoreApplication::translate("Preferences", "Logs API, request and chain, no content.");
     const QString debugText = QCoreApplication::translate("Preferences", "Logs API, request, response and chain including content, secrets masked.");
     auto *logLevel = new QComboBox();
@@ -690,7 +661,6 @@ void bridge_show_preferences(const char *data, size_t length) {
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     layout->addWidget(buttons);
     dialog->setMinimumWidth(dialog->fontMetrics().averageCharWidth() * 80);
-    // OK is enabled only for valid sizes.
     const auto validate = [buttons, highlight, cacheLimit]() {
         buttons->button(QDialogButtonBox::Ok)->setEnabled(highlight->hasAcceptableInput() && cacheLimit->hasAcceptableInput());
     };
@@ -714,12 +684,10 @@ void bridge_show_preferences(const char *data, size_t length) {
 }
 
 void bridge_set_highlight_limit(int64_t limit) {
-    // Kept documents are highlighted according to the old size (RSP-036).
     if (limit != highlightLimit && views.responseView != nullptr) {
         views.responseView->clearCache();
     }
     highlightLimit = limit;
-    // The response shown follows the new limit at once (RSP-034).
     if (views.responseView != nullptr) {
         views.responseView->applyHighlightLimit();
     }
@@ -754,8 +722,7 @@ void bridge_show_splash(const char *image, size_t length) {
     splash = overlay;
     overlay->show();
     splashShown.start();
-    // The main window is ready once the event loop has run; the splash screen
-    // stays for at least 1.5 seconds (PLAT-011).
+    // The splash screen stays at least 1.5 seconds (PLAT-011).
     QTimer::singleShot(0, overlay, [overlay]() {
         QTimer::singleShot(qMax<qint64>(0, 1500 - splashShown.elapsed()), overlay, [overlay]() { overlay->close(); });
     });
@@ -924,7 +891,6 @@ void bridge_ask_password(const char *text, size_t length, int create, uintptr_t 
     }
     QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    // The handle goes back exactly once, when the dialog finishes.
     QObject::connect(dialog, &QDialog::finished, dialog, [handle, password](int result) {
         QByteArray entered = result == QDialog::Accepted ? password->text().toUtf8() : QByteArray();
         bridgePasswordEntered(handle, entered.data(), static_cast<size_t>(entered.size()), result == QDialog::Accepted);

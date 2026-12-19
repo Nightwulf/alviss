@@ -17,17 +17,15 @@ import (
 	"nightwulf.org/alviss/model"
 )
 
-// collectionFile is the name of the root file of an OpenCollection stored as
-// a tree of files, folderFile the name of the file describing a folder and
-// environmentsDirectory the directory holding the environments.
+// collectionFile, folderFile and environmentsDirectory name the parts of an
+// OpenCollection stored as tree of files.
 const (
 	collectionFile        = "opencollection.yml"
 	folderFile            = "folder.yml"
 	environmentsDirectory = "environments"
 )
 
-// brunoVariable matches a Bruno expression naming a variable; process.env
-// and dynamic variables such as {{$randomInt}} have no equivalent.
+// brunoVariable matches a Bruno expression naming a variable.
 var brunoVariable = regexp.MustCompile(`^[A-Za-z_][\w.-]*$`)
 
 // ocCollection is an OpenCollection 1.0 document.
@@ -123,13 +121,9 @@ type brunoImport struct {
 	api   *apiBuilder
 }
 
-// Bruno converts a Bruno collection in the OpenCollection YAML format, as a
-// single YAML file or as ZIP archive of a collection stored as a tree of
-// files (XCH-034). The collection becomes an API that contains the requests
-// of all folders directly, with the settings of the folders transferred,
-// the collection variables the values of the base environment and the
-// environments the environments. A ZIP archive of a collection in the .bru
-// format is refused (XCH-012).
+// Bruno converts a Bruno collection in OpenCollection YAML, as single file or
+// ZIP archive, into an API (XCH-011, XCH-034). Archives of .bru collections
+// are refused (XCH-012).
 func Bruno(data []byte, secrets Secrets) (*Result, error) {
 	collection, err := readCollection(data)
 	if err != nil {
@@ -161,8 +155,7 @@ func parseCollection(data []byte) (*ocCollection, error) {
 	return &collection, nil
 }
 
-// readArchive reads a collection stored as a tree of files from a ZIP
-// archive. Its root is the directory holding the shallowest opencollection.yml.
+// readArchive reads a collection stored as tree of files from a ZIP archive.
 func readArchive(data []byte) (*ocCollection, error) {
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -220,8 +213,7 @@ func readArchive(data []byte) (*ocCollection, error) {
 	return collection, nil
 }
 
-// treeItems returns the items stored below directory: a file per request
-// and a directory with a folder.yml per folder.
+// treeItems returns the requests and folders stored below directory.
 func treeItems(files map[string][]byte, directory string) ([]ocItem, error) {
 	var items []ocItem
 	folders := map[string]bool{}
@@ -292,9 +284,8 @@ func (conversion *brunoImport) collection(collection *ocCollection) {
 	conversion.items(&api.api.Items, collection.Items)
 }
 
-// defaults reports the parts of the defaults of the collection or a folder
-// that cannot be converted; variables are converted only for the
-// collection.
+// defaults reports the unconvertible parts of the defaults of the collection
+// or a folder.
 func (conversion *brunoImport) defaults(element string, defaults ocDefaults, collection bool) {
 	if len(defaults.Scripts) > 0 {
 		conversion.build.problem(element, "Scripts are not supported.")
@@ -307,8 +298,7 @@ func (conversion *brunoImport) defaults(element string, defaults ocDefaults, col
 	}
 }
 
-// environments converts the environments, resolving extends: the values of
-// the extended environment come first.
+// environments converts the environments, resolving extends.
 func (conversion *brunoImport) environments(environments []ocEnvironment) {
 	byName := map[string]ocEnvironment{}
 	for _, environment := range environments {
@@ -336,8 +326,7 @@ func (conversion *brunoImport) environments(environments []ocEnvironment) {
 	}
 }
 
-// variable sets the value of a variable in environment. Secret variables
-// are exported without value; disabled ones are skipped.
+// variable sets a variable in environment; secret ones without value.
 func (conversion *brunoImport) variable(environment *model.Environment, element string, variable ocVariable) {
 	element += ": " + variable.Name
 	switch {
@@ -392,7 +381,6 @@ func (conversion *brunoImport) request(item ocItem) *model.Request {
 	address := item.HTTP.URL
 	for _, param := range item.HTTP.Params {
 		if param.Type == "path" {
-			// Alviss has no path parameters; their value is put into the path.
 			address = strings.ReplaceAll(address, ":"+param.Name, param.Value)
 			continue
 		}
@@ -499,8 +487,7 @@ func (conversion *brunoImport) body(source any, element string) model.Body {
 	return model.Body{Type: model.BodyNone}
 }
 
-// auth converts an authentication. inherit and a missing authentication
-// inherit; at API level, where nothing can be inherited, they mean none.
+// auth converts an authentication; inherit means none at API level.
 func (conversion *brunoImport) auth(source any, element string, apiLevel bool) *model.Auth {
 	text := conversion.text(element)
 	config, _ := source.(map[string]any)
@@ -582,8 +569,7 @@ func (conversion *brunoImport) text(element string) func(string) string {
 	}
 }
 
-// variableValue returns the text of a variable value: a string, a typed
-// value or the selected one of its variants.
+// variableValue returns the text of a plain, typed or variant variable value.
 func variableValue(value any) string {
 	switch typed := value.(type) {
 	case string:

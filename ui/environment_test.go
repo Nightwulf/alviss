@@ -370,8 +370,6 @@ func editEnvironment(presenter *Presenter, id model.ULID, state environmentState
 	presenter.Command(`{"command":"edit_environment","id":"` + string(id) + `","state":` + string(encoded) + `}`)
 }
 
-// reopen opens the workspace at path in a new presenter with the state saved
-// by a previous one.
 func reopen(t *testing.T, path string, saved state.State) (*Presenter, *fakeScreen) {
 	t.Helper()
 	presenter, screen := newTestPresenter(t)

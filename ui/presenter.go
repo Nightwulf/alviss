@@ -23,8 +23,7 @@ import (
 	"nightwulf.org/alviss/transport"
 )
 
-// screen is the user interface as seen by the presenter. The bridge
-// implements it; tests replace it.
+// screen is the user interface as seen by the presenter.
 type screen interface {
 	Dispatch(task func())
 	SetSending(sending bool)
@@ -60,59 +59,50 @@ type screen interface {
 // bridgeScreen implements screen through the bridge.
 type bridgeScreen struct{}
 
-// Presenter drives the user interface: the workspace tree, the editors and
-// sending requests. Its exported methods and all its fields are used on the
-// UI thread only; file access runs in goroutines.
+// Presenter drives the user interface. It is used on the UI thread only;
+// file access runs in goroutines.
 type Presenter struct {
 	screen screen
 	client *transport.Client
 	// cancel is set while a request or a chain run is running.
 	cancel context.CancelFunc
-	// runs holds the last run of every chain in this session; runShown
-	// reports whether the bridge shows a run (CHN-009).
+	// runs holds the last run of every chain; runShown reports whether one is
+	// shown (CHN-009).
 	runs     map[model.ULID]*chainRun
 	runShown bool
-	// picked is the source chosen with use as action source, or nil
-	// (CHN-017).
+	// picked is the chosen action source, or nil (CHN-017).
 	picked *pickedSource
-	// selectedChain is the chain below which the selected request is
-	// selected, or empty (CHN-015).
+	// selectedChain is the chain the selected request is selected below, or
+	// empty (CHN-015).
 	selectedChain model.ULID
 	// log is the log file (PRIV-003).
 	log *requestLog
-	// jars holds the cookie jars per API and environment of this session
-	// (HTTP-016).
+	// jars holds the cookie jars per API and environment (HTTP-016).
 	jars map[jarKey]*cookiejar.Jar
-	// now returns the current time, against which the expiry of the value
-	// of a chain authentication is checked (AUTH-019).
+	// now returns the time for checking chain token expiry (AUTH-019).
 	now func() time.Time
-	// stores provides the secret store of a workspace; store is the one of
-	// the open workspace, or nil if none is available.
+	// stores provides the secret store of a workspace; store is that of the open
+	// workspace, or nil.
 	stores SecretStores
 	store  secret.Store
-	// storeProblem explains why the secret store of the open workspace
-	// cannot be used, or is empty.
+	// storeProblem explains why store cannot be used, or is empty.
 	storeProblem string
 	settings     state.Settings
-	// tokens caches OAuth 2.0 access tokens; it is used by goroutines too.
+	// tokens caches OAuth 2.0 access tokens, also for goroutines.
 	tokens *auth.TokenCache
-	// shown is the text of the response shown; shownGeneration changes with
-	// every response and pathRequest with every request for a path.
+	// shown is the text of the response shown; shownGeneration and pathRequest
+	// discard stale results.
 	shown           *responseText
 	shownBody       []byte
 	shownGeneration int
 	pathRequest     int
-	// responses keeps the retained responses, or is nil if they cannot be
-	// kept; retainedRequest changes with every request selected, and
-	// retainedFor names the workspace and request whose retained response
-	// is shown.
+	// responses keeps the retained responses, or is nil; retainedRequest and
+	// retainedFor track the retained response shown.
 	responses       *state.Responses
 	retainedRequest int
 	retainedFor     string
-	// displays identifies the last response of every request of the open
-	// workspace (RSP-033). kept holds the responses whose views are kept
-	// while the bridge keeps their documents, by key; lastKey is the key
-	// given last (RSP-035).
+	// displays identifies the last response of every request (RSP-033); kept
+	// holds the views whose documents the bridge retains, by key (RSP-035).
 	displays map[model.ULID]*responseDisplay
 	kept     map[int64]*responseDisplay
 	lastKey  int64
@@ -126,15 +116,14 @@ type Presenter struct {
 	watcher   *store.Watcher
 	selected  model.ULID
 	expanded  []string
-	// generation changes whenever another workspace is opened, so that
-	// results of file operations for an older one are ignored.
+	// generation discards results of file operations for older workspaces.
 	generation int
 	saves      *saver
 	state      state.State
 }
 
-// NewPresenter returns a presenter that executes requests with client and
-// starts with the user interface state saved and the settings of the user.
+// NewPresenter returns a presenter sending with client, starting from saved
+// and settings.
 func NewPresenter(client *transport.Client, saved state.State, settings state.Settings) *Presenter {
 	presenter := newPresenter(bridgeScreen{}, client, saved, nil)
 	if responses, err := state.DefaultResponses(); err == nil {
@@ -180,9 +169,7 @@ func (presenter *Presenter) WindowState() bridge.WindowState {
 		ResponseCacheLimit: int64(presenter.settings.ResponseCacheMiB) << 20}
 }
 
-// Started reopens the workspace that was open when the client was last
-// closed (WS-022). If it cannot be opened, the client stays without
-// workspace and the user is informed (WS-023).
+// Started reopens the last workspace (WS-022, WS-023).
 func (presenter *Presenter) Started() {
 	if path := presenter.state.LastWorkspace; path != "" && presenter.workspace == nil {
 		presenter.openWorkspace(path)
@@ -195,19 +182,16 @@ func (presenter *Presenter) WindowClosing(geometry, splitterState []byte) {
 	presenter.state.SplitterState = splitterState
 }
 
-// Shutdown finishes all pending saves, releases the workspace and returns the
-// user interface state to persist. It is called after the event loop ended.
+// Shutdown finishes pending saves, releases the workspace and returns the
+// state to persist.
 func (presenter *Presenter) Shutdown() state.State {
 	presenter.releaseWorkspace()
 	presenter.saves.stop()
 	return presenter.state
 }
 
-// Send starts sending the selected request with the editor state, given as
-// JSON. It returns immediately and shows the response when it arrives. The
-// current, unsaved values are sent (WS-009). Requests marked warn before
-// execute and requests with other methods than GET, HEAD and OPTIONS in a
-// protected environment require confirmation (HTTP-026, ENV-009).
+// Send sends the selected request with the editor state in JSON, after a
+// confirmation if needed (WS-009, HTTP-026, ENV-009).
 func (presenter *Presenter) Send(editorJSON string) {
 	if presenter.cancel != nil || presenter.workspace == nil {
 		return
@@ -233,9 +217,7 @@ func (presenter *Presenter) Send(editorJSON string) {
 }
 
 // confirmation returns the question to confirm before sending request, or ""
-// if it can be sent without: a request marked warn before execute (HTTP-026)
-// and a request with another method than GET, HEAD and OPTIONS in a protected
-// environment (ENV-009) require confirmation, both in one question.
+// (HTTP-026, ENV-009).
 func (presenter *Presenter) confirmation(request *model.Request, api *model.API) string {
 	values := request.Values.Working()
 	var reasons []string
@@ -259,8 +241,7 @@ func (presenter *Presenter) Cancel() {
 	}
 }
 
-// start reads the secret values the request needs in a goroutine, because
-// the secret store may block, and then sends the request.
+// start reads the secrets of request in a goroutine and sends it.
 func (presenter *Presenter) start(request *model.Request, api *model.API) {
 	ctx, cancel := context.WithCancel(context.Background())
 	presenter.cancel = cancel
@@ -278,25 +259,21 @@ func (presenter *Presenter) start(request *model.Request, api *model.API) {
 	})
 }
 
-// sendJob is one sending of a request, on its own or as a step of a chain
-// run.
+// sendJob is one sending of a request, alone or in a chain run.
 type sendJob struct {
 	request *model.Request
 	api     *model.API
 	ctx     context.Context
-	// adjust changes the prepared request before it is sent, such as by the
-	// actions of a chain (CHN-005); nil changes nothing.
+	// adjust changes the prepared request, for example by actions (CHN-005).
 	adjust func(prepared *resolve.Outgoing) error
-	// chain names the chain the request is sent in, for the log.
+	// chain names the chain of the request, for the log.
 	chain string
-	// done receives the result on the UI thread; nil finishes a send
-	// operation of the request on its own. response is nil if the request
-	// failed.
+	// done receives the result on the UI thread; nil finishes a single send.
+	// response is nil on failure.
 	done func(view responseView, encoded string, response *transport.Response)
 }
 
-// startJob reads the secret values job needs in a goroutine and then sends
-// it.
+// startJob reads the secrets of job in a goroutine and sends it.
 func (presenter *Presenter) startJob(job sendJob) {
 	addresses := presenter.secretAddresses(job.request, job.api)
 	store := presenter.store
@@ -307,8 +284,7 @@ func (presenter *Presenter) startJob(job sendJob) {
 	}()
 }
 
-// complete passes the result of job to its done function, or finishes the
-// send operation of a request on its own.
+// complete passes the result of job to done or finishes a single send.
 func (presenter *Presenter) complete(job sendJob, view responseView, encoded string, response *transport.Response) {
 	if job.done != nil {
 		job.done(view, encoded, response)
@@ -317,8 +293,7 @@ func (presenter *Presenter) complete(job sendJob, view responseView, encoded str
 	presenter.finish(job.request.ID, view, encoded)
 }
 
-// send evaluates the request with the secret values read and sends it in a
-// goroutine. Secret values are masked in the effective request (SEC-012).
+// send sends the evaluated request in a goroutine, secrets masked (SEC-012).
 func (presenter *Presenter) send(workspace *model.Workspace, job sendJob, fetched *fetchedSecrets) {
 	ctx, request, api := job.ctx, job.request, job.api
 	if ctx.Err() != nil || workspace != presenter.workspace {
@@ -351,13 +326,11 @@ func (presenter *Presenter) send(workspace *model.Workspace, job sendJob, fetche
 		var view responseView
 		var failedToken *auth.TokenError
 		if errors.As(err, &failedToken) {
-			// The response of the token endpoint is shown (AUTH-011).
 			view = buildView(failedToken.Response, nil, bridge.DecodeText, limit)
 			view.State, view.Error = stateError, failedToken.Error()
 		} else {
 			view = buildView(response, err, bridge.DecodeText, limit)
 		}
-		// Every send operation produces a new response (RSP-037).
 		view.display = &responseDisplay{request: request.ID}
 		view.EffectiveRequest = maskSecrets(view.EffectiveRequest, masked, prepared.Replacements)
 		view.Error = maskSecrets(view.Error, masked, prepared.Replacements)
@@ -376,7 +349,6 @@ func (presenter *Presenter) send(workspace *model.Workspace, job sendJob, fetche
 			entry.durationUS = view.Metrics.TotalMicros
 		}
 		if debug {
-			// Content is logged only with debug logging, masked (PRIV-003).
 			entry.effective = view.EffectiveRequest
 			for _, header := range view.Headers {
 				entry.headers = append(entry.headers, viewHeader{Name: header.Name, Value: maskSecrets(header.Value, masked, prepared.Replacements)})
@@ -389,8 +361,6 @@ func (presenter *Presenter) send(workspace *model.Workspace, job sendJob, fetche
 			if retained != nil {
 				if workspace == presenter.workspace {
 					presenter.displays[request.ID] = view.display
-					// The views of the former responses are discarded
-					// (RSP-037).
 					presenter.forgetViews([]model.ULID{request.ID}, view.display)
 				}
 				presenter.retain(workspace.ID, request.ID, retained, response.Body)
@@ -399,8 +369,7 @@ func (presenter *Presenter) send(workspace *model.Workspace, job sendJob, fetche
 	}()
 }
 
-// finish ends sending request and shows view, unless another element was
-// selected meanwhile.
+// finish ends sending request and shows view if it is still selected.
 func (presenter *Presenter) finish(request model.ULID, view responseView, encodedView string) {
 	presenter.cancel()
 	presenter.cancel = nil
@@ -412,17 +381,12 @@ func (presenter *Presenter) finish(request model.ULID, view responseView, encode
 	presenter.retainedFor = retainedKey(presenter.workspace, request)
 }
 
-// show shows view in the response view, with the key of its response, so
-// that the bridge shows a document it retains as the user left it (RSP-035,
-// RSP-038). Retained responses still being read are no longer shown.
+// show shows view with the key of its response (RSP-035, RSP-038).
 func (presenter *Presenter) show(view responseView, encodedView string) {
 	presenter.retainedRequest++
 	presenter.retainedFor = ""
 	var key int64
 	if display := view.display; display != nil {
-		// The view is kept while the bridge keeps the document of the
-		// response, so that showing it again needs neither the retained
-		// response nor preparing it again (RSP-035).
 		if display.key == 0 {
 			presenter.lastKey++
 			display.key = presenter.lastKey
@@ -438,9 +402,7 @@ func (presenter *Presenter) show(view responseView, encodedView string) {
 	presenter.screen.ShowResponse(view, encodedView, key)
 }
 
-// forgetViews releases the kept views of the responses of requests but
-// keep and lets the bridge discard their documents, also those of chain
-// runs (RSP-037).
+// forgetViews releases the kept views of requests except keep (RSP-037).
 func (presenter *Presenter) forgetViews(requests []model.ULID, keep *responseDisplay) {
 	var keys []int64
 	for key, display := range presenter.kept {
@@ -456,8 +418,7 @@ func (presenter *Presenter) forgetViews(requests []model.ULID, keep *responseDis
 	}
 }
 
-// responseDiscarded releases the kept view of the response key, whose
-// document the bridge discarded (RSP-036).
+// responseDiscarded releases the kept view of the response key (RSP-036).
 func (presenter *Presenter) responseDiscarded(key int64) {
 	if display := presenter.kept[key]; display != nil {
 		display.view, display.encoded = nil, ""
@@ -465,8 +426,8 @@ func (presenter *Presenter) responseDiscarded(key int64) {
 	}
 }
 
-// saveBody writes the body of the shown response as received, after content
-// decoding, to path in a goroutine (RSP-014).
+// saveBody writes the body of the shown response as received to path
+// (RSP-014).
 func (presenter *Presenter) saveBody(path string) {
 	body := presenter.shownBody
 	if body == nil || path == "" {
@@ -481,8 +442,7 @@ func (presenter *Presenter) saveBody(path string) {
 	}()
 }
 
-// search searches the shown response in a goroutine (SRCH-001 to
-// SRCH-011). The bridge ignores results of searches it no longer waits for.
+// search searches the shown response in a goroutine (SRCH-001 to SRCH-011).
 func (presenter *Presenter) search(state json.RawMessage) {
 	var query searchQuery
 	if err := json.Unmarshal(state, &query); err != nil {
@@ -501,9 +461,8 @@ func (presenter *Presenter) search(state json.RawMessage) {
 	}()
 }
 
-// responsePath computes the JSONPath of the innermost value at a position of
-// the shown response in a goroutine, because it scans the text, and shows it
-// (RSP-027). Results for an older position or response are ignored.
+// responsePath shows the JSONPath at a position of the shown response
+// (RSP-027).
 func (presenter *Presenter) responsePath(line, column int) {
 	text := presenter.shown
 	if text == nil {
@@ -565,8 +524,7 @@ func (bridgeScreen) Confirm(question string, answered func(bool)) {
 	bridge.Confirm(question, answered)
 }
 
-// ShowResponse shows view, whose JSON description is encodedView, or the kept
-// document of the response key.
+// ShowResponse shows view or the kept document of the response key.
 func (bridgeScreen) ShowResponse(view responseView, encodedView string, key int64) {
 	// not testable: forwards to the bridge, see above.
 	var source bridge.ResponseSource
@@ -601,8 +559,7 @@ func (bridgeScreen) ShowSearch(summary string, result *searchResult) {
 	bridge.ShowSearch(summary, source)
 }
 
-// encodeJSON encodes a view for the bridge. Views are plain data whose
-// encoding cannot fail.
+// encodeJSON encodes a view for the bridge.
 func encodeJSON(value any) string {
 	encoded, _ := json.Marshal(value)
 	return string(encoded)

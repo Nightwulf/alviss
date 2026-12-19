@@ -97,9 +97,7 @@ func checkSingular(path string) error {
 }
 
 // SetAction checks action and stores it in the working values of the chain
-// id: a new action if its identifier is empty, which then receives one,
-// otherwise in place of the action with its identifier. It returns the
-// stored action.
+// id, as new action if its identifier is empty. It returns the stored action.
 func (workspace *Workspace) SetAction(id ULID, action Action) (Action, error) {
 	chain, err := workspace.chain(id)
 	if err != nil {
@@ -203,9 +201,8 @@ func (workspace *Workspace) MoveInChain(id, request ULID, position int) error {
 	return nil
 }
 
-// RemoveFromChain removes the reference to the request from the chain id
-// together with the actions that refer to it; the request is kept
-// (CHN-014, CHN-018).
+// RemoveFromChain removes the reference to request and the actions referring
+// to it from the chain id (CHN-014, CHN-018).
 func (workspace *Workspace) RemoveFromChain(id, request ULID) error {
 	chain, err := workspace.chain(id)
 	if err != nil {

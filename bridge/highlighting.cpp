@@ -38,8 +38,7 @@ void addJsonFormats(QList<SyntaxFormat> &formats, const QString &text) {
     addMatches(formats, text, key, colors.key, 1);
 }
 
-// addXmlFormats adds the XML formats of text and returns the state of the
-// line, given that of the previous line.
+// addXmlFormats adds the XML formats of text and returns the line state.
 int addXmlFormats(QList<SyntaxFormat> &formats, const QString &text, int previous) {
     static const QRegularExpression attribute(QStringLiteral("([A-Za-z_][\\w:.-]*)\\s*="));
     static const QRegularExpression value(QStringLiteral("\"[^\"]*\"|'[^']*'"));
@@ -63,9 +62,8 @@ int addXmlFormats(QList<SyntaxFormat> &formats, const QString &text, int previou
 
 } // namespace
 
-// syntaxFormats returns the syntax colors of a line of text in language, in
-// the order to apply them, later ones over earlier ones (RSP-034, HTTP-031).
-// state holds the state of the previous line and receives that of this line.
+// syntaxFormats returns the syntax colors of a line in application order;
+// state carries the line state (RSP-034, HTTP-031).
 QList<SyntaxFormat> syntaxFormats(const QString &text, Language language, int *state) {
     QList<SyntaxFormat> formats;
     switch (language) {
@@ -83,8 +81,7 @@ QList<SyntaxFormat> syntaxFormats(const QString &text, Language language, int *s
     return formats;
 }
 
-// templateSpans asks Go for the highlighted spans of text. Text without an
-// opening cannot hold an expression and is not passed to Go.
+// templateSpans asks Go for the spans of text containing an opening.
 QList<TemplateSpan> templateSpans(const QString &text) {
     QList<TemplateSpan> spans;
     if (!text.contains(QLatin1String("{{"))) {
@@ -115,8 +112,7 @@ QString templateHover(const QString &text, int position) {
     return hover;
 }
 
-// templateCompletions asks Go for the completions at position of text and
-// stores where the replaced text starts in start.
+// templateCompletions asks Go for the completions at position and their start.
 QList<Completion> templateCompletions(const QString &text, int position, int *start) {
     QByteArray data = text.toUtf8();
     size_t length = 0;
@@ -132,9 +128,7 @@ QList<Completion> templateCompletions(const QString &text, int position, int *st
     return items;
 }
 
-// spanFormat returns the format of a highlighted span: expressions in the key
-// color, undefined references and syntax errors underlined (TPL-008,
-// TPL-009, TPL-014).
+// spanFormat returns the format of a span (TPL-008, TPL-009, TPL-014).
 QTextCharFormat spanFormat(const TemplateSpan &span) {
     QTextCharFormat format;
     format.setForeground(span.kind == QLatin1String("error") ? errorColor() : highlightColors().key);

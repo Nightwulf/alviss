@@ -21,8 +21,6 @@ import (
 	"nightwulf.org/alviss/transport"
 )
 
-// tokenServer is a token endpoint and an API. The API accepts the tokens it
-// lists as valid.
 type tokenServer struct {
 	*httptest.Server
 	mutex      sync.Mutex
@@ -33,11 +31,9 @@ type tokenServer struct {
 	apiCalls   int
 	tokenError bool
 	expiresIn  string
-	// reject makes the API refuse every token.
-	reject bool
+	reject     bool
 }
 
-// authFixture is a workspace with one API holding one request.
 type authFixture struct {
 	workspace *model.Workspace
 	api       *model.API
@@ -216,8 +212,6 @@ func headerValue(headers []transport.Header, name string) string {
 	return ""
 }
 
-// newTokenServer issues tokens "token-<n>" and accepts the last issued token
-// unless told otherwise. The API rejects invalid tokens with 401.
 func newTokenServer(t *testing.T) *tokenServer {
 	t.Helper()
 	server := &tokenServer{valid: map[string]bool{}}

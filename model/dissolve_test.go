@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// dissolveFixture is an API with nested groups whose requests inherit
-// authentication and headers in all combinations.
 type dissolveFixture struct {
 	workspace *Workspace
 	api       *API
@@ -41,8 +39,6 @@ func newDissolveFixture(t *testing.T) *dissolveFixture {
 		SuppressHeaders: []string{"X-Api"}})
 	add(outer.ID, "plain", RequestValues{})
 	add(outer.ID, "own", RequestValues{Auth: &Auth{Type: AuthAPIKey, Name: "key"}, Headers: []Header{{Name: "x-outer", Value: "own", Enabled: true}}})
-	// Nested groups exist only in files of schema version 1 and in imports,
-	// so they are built directly.
 	inner := mustGroup(t, workspace, outer.ID, "inner")
 	inner.Values.SetWorking(GroupValues{Auth: &Auth{Type: AuthNone},
 		Headers:         []Header{{Name: "X-Api", Value: "inner", Enabled: true}, {Name: "X-Inner", Value: "inner", Enabled: true}},
@@ -57,7 +53,6 @@ func newDissolveFixture(t *testing.T) *dissolveFixture {
 	return &dissolveFixture{workspace: workspace, api: api, staging: staging}
 }
 
-// sent describes how a request is sent in an environment.
 type sent struct {
 	Auth    *Auth
 	Headers []Header
@@ -171,8 +166,6 @@ func TestDissolveGroups(t *testing.T) {
 	})
 }
 
-// sameHeaders reports whether both lists hold the same headers, ignoring the
-// order between different names.
 func sameHeaders(left, right []Header) bool {
 	if len(left) != len(right) {
 		return false

@@ -37,8 +37,7 @@ QString selectedName() {
 
 namespace {
 
-// WorkspaceTreeView passes drops to Go instead of moving rows itself, so that
-// Go checks and performs every move.
+// WorkspaceTreeView passes drops to Go, which performs every move.
 class WorkspaceTreeView : public QTreeView {
 protected:
     void dropEvent(QDropEvent *event) override {
@@ -67,7 +66,6 @@ protected:
             position = model()->rowCount();
             break;
         }
-        // Moving an element down within its parent counts its old position.
         if (const QModelIndex source = currentIndex(); source.parent() == parent && source.row() < position) {
             --position;
         }
@@ -105,8 +103,6 @@ void addNodes(QStandardItem *parent, const QJsonArray &nodes) {
         item->setData(name, nameRole);
         item->setEditable(false);
         item->setDragEnabled(true);
-        // Requests are dropped onto chains to add them, into APIs to move
-        // them (CHN-014).
         item->setDropEnabled(kind == QLatin1String("api") || kind == QLatin1String("chain"));
         if (modified) {
             QFont font = item->font();
@@ -197,9 +193,7 @@ QWidget *createWorkspaceTree() {
 
 } // namespace
 
-// createWorkspaceColumn creates the left column: the environment selector of
-// the API owning the selected element (ENV-008) in the top band above the
-// workspace tree (PLAT-020).
+// createWorkspaceColumn creates the left column (ENV-008, PLAT-020).
 QWidget *createWorkspaceColumn() {
     auto *column = new QWidget();
     auto *layout = new QVBoxLayout(column);
@@ -208,7 +202,6 @@ QWidget *createWorkspaceColumn() {
     views.environmentRow = selector;
     selector->addWidget(new QLabel(QCoreApplication::translate("Workspace", "Environment:")), 0, Qt::AlignVCenter);
     views.environmentSelector = new QComboBox();
-    // Long environment names never widen the column (PLAT-016).
     views.environmentSelector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     views.environmentSelector->setMinimumContentsLength(8);
     views.environmentSelector->setEnabled(false);

@@ -10,8 +10,6 @@ import (
 	"nightwulf.org/alviss/model"
 )
 
-// versionZero is a synthetic workspace of schema version 0, in which the
-// workspace name was called "title".
 const versionZero = `{"schema_version": 0, "id": "01JDX3K7Q4N9V8R2T6W5Y1Z0AB", "title": "Old workspace", "apis": []}`
 
 func TestMigration(t *testing.T) {
@@ -154,8 +152,6 @@ func TestMigrationToChains(t *testing.T) {
 		if want := []string{"createOrder", "login", "upload", "binary", "text"}; strings.Join(names, ",") != strings.Join(want, ",") {
 			t.Errorf("items = %v, want %v", names, want)
 		}
-		// createOrder had its own authentication and suppressed the header of
-		// its group; it receives the header the group suppressed.
 		create := loaded.Workspace.Request("01JDX3K7Q4N9V8R2T6W5Y1Z009").Values.Saved()
 		if create.Auth.Type != model.AuthAPIKey || len(create.Headers) != 1 || strings.Join(create.SuppressHeaders, ",") != "X-Group,X-Debug" {
 			t.Errorf("createOrder = %+v", create)

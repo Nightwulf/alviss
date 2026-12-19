@@ -12,19 +12,15 @@ import (
 	"nightwulf.org/alviss/state"
 )
 
-// fakes replaces the functions main uses and records what main passes to
-// them.
 type fakes struct {
 	saved        state.State
 	settings     state.Settings
 	loadError    error
 	settingError error
 	saveError    error
-	// exitCode is returned by the user interface, which closes the window
-	// with geometry and splitter first.
-	exitCode int
-	geometry []byte
-	splitter []byte
+	exitCode     int
+	geometry     []byte
+	splitter     []byte
 
 	window   bridge.WindowState
 	icon     []byte
@@ -34,7 +30,6 @@ type fakes struct {
 	uiCalled int
 }
 
-// install replaces the functions main uses by the fakes until the test ends.
 func (fake *fakes) install(t *testing.T) {
 	t.Helper()
 	originalLoad, originalSettings, originalSave := loadState, loadSettings, saveState

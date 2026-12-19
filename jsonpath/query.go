@@ -81,9 +81,7 @@ func Parse(text string) (*Query, error) {
 	return query, nil
 }
 
-// Singular reports whether the query can select at most one value: it
-// consists of member names and single indexes only, without descendant
-// segments, wildcards, slices or several selectors in one segment (CHN-004).
+// Singular reports whether the query selects at most one value (CHN-004).
 func (query *Query) Singular() bool {
 	for _, segment := range query.segments {
 		if segment.descendant || len(segment.selectors) != 1 {
@@ -101,8 +99,8 @@ func (err *SyntaxError) Error() string {
 	return fmt.Sprintf("position %d: %s", err.Offset+1, err.Message)
 }
 
-// Select returns the nodes the query selects from document, in the order of
-// RFC 9535. document is a value as returned by Decode.
+// Select returns the nodes the query selects from a document of Decode, in
+// the order of RFC 9535.
 func (query *Query) Select(document any) []Node {
 	nodes := []Node{{Value: document}}
 	for _, current := range query.segments {
@@ -453,8 +451,7 @@ func sliceIndices(current selector, length int) []int {
 	return indices
 }
 
-// descendants returns node and all its descendants in document order, each
-// node before its children.
+// descendants returns node and its descendants in document order.
 func descendants(node Node) []Node {
 	result := []Node{node}
 	switch value := node.Value.(type) {

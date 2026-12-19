@@ -16,8 +16,6 @@ import (
 )
 
 func TestSecrets(t *testing.T) {
-	// newSecretPresenter returns a presenter with one API declaring the
-	// secret "password" and one request selected.
 	newSecretPresenter := func(t *testing.T) (*Presenter, *fakeScreen, string, *model.API, model.ULID) {
 		presenter, screen, path := newOpenPresenter(t)
 		requestID := addRequest(t, presenter, "login")
@@ -215,8 +213,6 @@ func TestMaskSecrets(t *testing.T) {
 	})
 }
 
-// waitFor waits until condition holds, for results of goroutines that do
-// not report back to the user interface.
 func waitFor(t *testing.T, condition func() bool) {
 	t.Helper()
 	for range 1000 {

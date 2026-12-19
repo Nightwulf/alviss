@@ -24,8 +24,6 @@ const (
 	testEnvironment = "01JDX3K7Q4N9V8R2T6W5Y1Z0AG"
 )
 
-// tokenServer is a token endpoint and an API. The API accepts the tokens it
-// lists as valid.
 type tokenServer struct {
 	*httptest.Server
 	mutex      sync.Mutex
@@ -36,8 +34,7 @@ type tokenServer struct {
 	apiCalls   int
 	tokenError bool
 	expiresIn  string
-	// reject makes the API refuse every token.
-	reject bool
+	reject     bool
 }
 
 func TestOAuth(t *testing.T) {
@@ -67,8 +64,6 @@ func TestOAuth(t *testing.T) {
 			if clientAuth == "post" && (server.basic[0] != "" || form.Get("client_id") != "client id" || form.Get("client_secret") != "s3cret") {
 				t.Errorf("post: authorization %q, form %v", server.basic[0], form)
 			}
-			// The token is returned for masking; ui masks it in the
-			// effective request.
 			if !slices.Contains(masked, "token-1") || !strings.Contains(string(response.Metrics.EffectiveRequest), "Bearer token-1") {
 				t.Errorf("masked = %v, effective request:\n%s", masked, response.Metrics.EffectiveRequest)
 			}
@@ -150,8 +145,6 @@ func TestOAuth(t *testing.T) {
 	})
 }
 
-// newTokenServer issues tokens "token-<n>" and accepts the last issued token
-// unless told otherwise. The API rejects invalid tokens with 401.
 func newTokenServer(t *testing.T) *tokenServer {
 	t.Helper()
 	server := &tokenServer{valid: map[string]bool{}}

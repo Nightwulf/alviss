@@ -117,8 +117,7 @@ struct Views {
     ElidedLabel *editorTitle = nullptr;
     QStackedWidget *editors = nullptr;
     QWidget *editor = nullptr;
-    // loadingRequest, loadingAPI and loadingChain suppress change
-    // notifications while the bridge fills the editors.
+    // loadingRequest, loadingAPI and loadingChain suppress change notifications.
     bool loadingRequest = false;
     bool loadingAPI = false;
     bool loadingChain = false;
@@ -143,8 +142,7 @@ struct Views {
     QTableWidget *formFields = nullptr;
     QTableWidget *parts = nullptr;
     QLineEdit *binaryPath = nullptr;
-    // The API editor shows apiID; apiEnvironments holds the environments as
-    // last shown or edited.
+    // The API editor shows apiID with the environments apiEnvironments.
     QString apiID;
     QString apiEnvironmentID;
     QJsonArray apiEnvironments;
@@ -153,17 +151,15 @@ struct Views {
     QPushButton *deleteEnvironment = nullptr;
     QCheckBox *environmentProtected = nullptr;
     TemplateEdit *environmentBaseURL = nullptr;
-    // environmentBaseURLProblem states why the base URL is invalid
-    // (ENV-016, ENV-017).
+    // environmentBaseURLProblem states the base URL problem (ENV-016, ENV-017).
     QLabel *environmentBaseURLProblem = nullptr;
-    // baseURLEnvironment is the environment whose base URL field has the
-    // focus, so that leaving it completes the base URL of that environment
-    // even if another environment is selected meanwhile (ENV-015).
+    // baseURLEnvironment is the environment whose base URL field has the focus
+    // (ENV-015).
     QString baseURLEnvironment;
     QTableWidget *environmentValues = nullptr;
     QTableWidget *environmentHeaders = nullptr;
-    // apiSecrets holds the declared secrets, secretStates whether they have
-    // values per environment, revealedSecret the secret shown unmasked.
+    // apiSecrets are the secrets, secretStates their values per environment,
+    // revealedSecret the one shown unmasked.
     QJsonArray apiSecrets;
     // The settings of the API (HTTP-010, HTTP-011, HTTP-015, HTTP-017).
     QSpinBox *apiTimeout = nullptr;
@@ -179,8 +175,7 @@ struct Views {
     QLineEdit *tlsKeyFile = nullptr;
     QComboBox *tlsKeySecret = nullptr;
     QLabel *tlsInherited = nullptr;
-    // insecureIndicator shows in the status bar that TLS verification is
-    // disabled in the active environment (HTTP-013).
+    // insecureIndicator marks disabled TLS verification (HTTP-013).
     QLabel *insecureIndicator = nullptr;
     QJsonObject secretStates;
     bool secretsAvailable = false;
@@ -193,15 +188,13 @@ struct Views {
     QListWidget *variableList = nullptr;
     QTableWidget *apiHeaders = nullptr;
     QString chainID;
-    // chainSteps shows the requests of the chain as cards with the actions
-    // between them (CHN-001, CHN-003); chainRequests and chainActions hold
-    // them as received from Go.
+    // chainSteps shows the requests and actions of the chain (CHN-001, CHN-003),
+    // as received in chainRequests and chainActions.
     QListWidget *chainSteps = nullptr;
     QJsonArray chainRequests;
     QJsonArray chainActions;
     QPushButton *runChainButton = nullptr;
-    // runPanel lists the requests of the last run of the selected chain
-    // above the response view (CHN-009); runChain is that chain.
+    // runPanel lists the last run of the chain runChain (CHN-009).
     QWidget *runPanel = nullptr;
     QTreeWidget *runList = nullptr;
     QLabel *runReason = nullptr;
@@ -211,44 +204,38 @@ struct Views {
     QPushButton *addAction = nullptr;
     QPushButton *editAction = nullptr;
     QPushButton *deleteAction = nullptr;
-    // actionDialog edits one action; actionProblem states why it cannot be
-    // saved (CHN-004).
+    // actionDialog edits an action; actionProblem states why it cannot be saved
+    // (CHN-004).
     QPointer<QDialog> actionDialog;
     QLabel *actionProblem = nullptr;
-    // warnBeforeExecute marks the request as requiring confirmation before
-    // every sending (HTTP-026).
+    // warnBeforeExecute requires confirmation before sending (HTTP-026).
     QCheckBox *warnBeforeExecute = nullptr;
-    // requestTabs holds query, headers, body and authentication of the
-    // request; requestReadOnly is set while a request below a chain is shown
+    // requestTabs holds the request tabs; requestReadOnly is set below a chain
     // (CHN-015).
     QTabWidget *requestTabs = nullptr;
     bool requestReadOnly = false;
-    // status shows the status or the error message of the response in at
-    // most two lines (RSP-029).
+    // status shows the status or error in at most two lines (RSP-029).
     ElidedLabel *status = nullptr;
     QLabel *duration = nullptr;
     // received shows when the response was received (MET-012).
     QLabel *received = nullptr;
     QLabel *size = nullptr;
     QLabel *notice = nullptr;
-    // viewAll shows the complete body; it is shown only for a body longer
-    // than the displayed beginning (RSP-023 to RSP-025).
+    // viewAll shows the complete body of a shortened one (RSP-023 to RSP-025).
     QCheckBox *viewAll = nullptr;
-    // saveBody saves the received body (RSP-014); binaryBody describes a
-    // body that is not text instead of the response view (RSP-009).
+    // saveBody saves the received body (RSP-014); binaryBody describes a body
+    // that is not text (RSP-009).
     QPushButton *saveBody = nullptr;
     QLabel *binaryBody = nullptr;
     bool hasBody = false;
     ResponseView *responseView = nullptr;
-    // responsePath shows the JSONPath at the cursor where paths is set
-    // (RSP-027); pathTimer delays asking Go while the cursor moves.
+    // responsePath shows the JSONPath at the cursor (RSP-027); pathTimer delays
+    // asking Go.
     QLineEdit *responsePath = nullptr;
     QTimer *pathTimer = nullptr;
     bool paths = false;
-    // The search bar (SRCH-001 to SRCH-011). searchSerial counts the
-    // searches, searchCount is the number of matches or -1 while searching,
-    // searchTotal the number of JSONPath results in the complete body if it
-    // differs, searchCurrent the selected match.
+    // The search bar (SRCH-001 to SRCH-011); searchCount is -1 while searching,
+    // searchTotal the JSONPath results in the complete body if different.
     QComboBox *searchMode = nullptr;
     QLineEdit *searchField = nullptr;
     QCheckBox *matchCase = nullptr;
@@ -263,9 +250,7 @@ struct Views {
     QTableWidget *responseHeaders = nullptr;
     QTableWidget *metrics = nullptr;
     QPlainTextEdit *effectiveRequest = nullptr;
-    // The indicators of the status bar (PLAT-017): responseStatus shows the
-    // retained response views (PLAT-018), memoryStatus the resident memory
-    // of the process (PLAT-019).
+    // The status bar indicators (PLAT-017 to PLAT-019).
     QLabel *responseStatus = nullptr;
     QLabel *memoryStatus = nullptr;
 };
@@ -301,14 +286,11 @@ void updateResponseStatus();
 
 // widgets.cpp
 QColor errorColor();
-// createBand returns the top band of a column with content, of the same
-// height in every column, so that the bands of the columns and the contents
-// below them begin at the same height (PLAT-020). Widgets of content are
-// added with Qt::AlignVCenter to be centered in the band.
+// createBand returns the top band of a column with content, equally high in
+// every column (PLAT-020). Widgets are added with Qt::AlignVCenter.
 QWidget *createBand(QBoxLayout *content);
-// scrollable returns page in a scroll area without frame that fills its
-// width and scrolls only once page does not fit, so that a tall page does
-// not raise the minimum height of the main window (PLAT-017).
+// scrollable returns page in a frameless scroll area, so that it does not
+// raise the minimum window height (PLAT-017).
 QWidget *scrollable(QWidget *page);
 void markField(QWidget *widget, bool marked);
 bool fieldMarked(const QWidget *widget);

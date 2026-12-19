@@ -13,11 +13,9 @@ import (
 	"nightwulf.org/alviss/transport"
 )
 
-// options returns how the request with values is executed: its timeout,
-// following redirects and the proxy from the settings of the API
-// (HTTP-010, HTTP-011, HTTP-015), and the TLS options of the active
-// environment (HTTP-012 to HTTP-014). Cookies are added by the caller, who
-// keeps the jars (HTTP-016).
+// options returns the timeout, redirects and proxy of the API (HTTP-010,
+// HTTP-011, HTTP-015) and the TLS options of the active environment (HTTP-012
+// to HTTP-014).
 func (work preparation) options(values model.RequestValues, settings model.Settings) (time.Duration, transport.Options, error) {
 	timeout := values.TimeoutMS
 	if timeout <= 0 {
@@ -29,9 +27,7 @@ func (work preparation) options(values model.RequestValues, settings model.Setti
 }
 
 // EffectiveTLS returns the TLS settings of environment, or of the base
-// environment of api if environment defines none: an environment's TLS
-// settings replace those of the base environment as a whole (SPECS
-// Appendix A.5). It returns nil without TLS settings.
+// environment of api, or nil (SPECS Appendix A.5).
 func EffectiveTLS(api *model.API, environment *model.Environment) *model.TLS {
 	if environment != nil {
 		if settings := environment.Values.Working().TLS; settings != nil {
@@ -44,10 +40,8 @@ func EffectiveTLS(api *model.API, environment *model.Environment) *model.TLS {
 	return api.BaseEnvironment.Values.Working().TLS
 }
 
-// tls reads the additional CA certificates and the client certificate of the
-// TLS settings in effect into options (HTTP-012 to HTTP-014). File paths
-// are relative to the directory of the workspace file; the key password
-// comes from the secret store.
+// tls reads the CA certificates and the client certificate in effect into
+// options (HTTP-012 to HTTP-014).
 func (work preparation) tls(options *transport.Options) error {
 	settings := EffectiveTLS(work.refs.API, work.refs.Environment)
 	if settings == nil {
@@ -83,10 +77,8 @@ func (work preparation) tls(options *transport.Options) error {
 	return nil
 }
 
-// decryptKey decrypts a private key in PEM format that is encrypted with
-// the legacy PEM encryption, using the password from the secret of
-// certificate. Unencrypted keys are returned unchanged; keys encrypted as
-// PKCS #8 are not supported by the standard library.
+// decryptKey decrypts a key in legacy PEM encryption with the password of
+// certificate; other keys are returned unchanged.
 func (work preparation) decryptKey(key []byte, certificate *model.ClientCertificate) ([]byte, error) {
 	block, _ := pem.Decode(key)
 	if block == nil {

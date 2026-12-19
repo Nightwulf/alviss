@@ -24,12 +24,10 @@
 
 namespace bridge_internal {
 
-// AuthEditor edits an authentication configuration (SPECS Appendix A.8) and
-// shows which configuration applies and where it comes from (AUTH-014).
+// AuthEditor edits an authentication (SPECS Appendix A.8, AUTH-014).
 class AuthEditor : public QWidget {
 public:
-    // inheritable tells whether the element can inherit its
-    // authentication, which an API cannot.
+    // inheritable is false for an API.
     explicit AuthEditor(bool inheritable) {
         auto *layout = new QVBoxLayout(this);
         auto *typeLine = new QHBoxLayout();
@@ -107,8 +105,6 @@ public:
         discardLine->addStretch();
         oauthLayout->addLayout(discardLine);
         pages->addWidget(oauth);
-        // The value of a chain authentication comes from the response of the
-        // last request of a chain of the API (AUTH-015).
         auto *chainPage = new QWidget();
         auto *chainForm = new QFormLayout(chainPage);
         chainForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
@@ -208,7 +204,7 @@ public:
         return auth;
     }
 
-    // changed is called whenever the user changes the configuration.
+    // changed is called on every change by the user.
     std::function<void()> changed;
 
 private:

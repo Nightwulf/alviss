@@ -12,8 +12,6 @@ import (
 	"nightwulf.org/alviss/state"
 )
 
-// failingStore is a secret store whose accesses fail with err. It can be
-// checked and locked.
 type failingStore struct {
 	mutex    sync.Mutex
 	err      error
@@ -224,35 +222,28 @@ func TestSecretAddressesSorted(t *testing.T) {
 	})
 }
 
-// Get implements secret.Store.
 func (store *failingStore) Get(ctx context.Context, address secret.Address) (string, bool, error) {
 	return "", false, store.err
 }
 
-// Set implements secret.Store.
 func (store *failingStore) Set(ctx context.Context, address secret.Address, label secret.Label, value string) error {
 	return store.err
 }
 
-// Delete implements secret.Store.
 func (store *failingStore) Delete(ctx context.Context, address secret.Address) error {
 	return store.err
 }
 
-// Check reports whether the store can be reached.
 func (store *failingStore) Check(ctx context.Context) error {
 	return store.checkErr
 }
 
-// Lock locks the store.
 func (store *failingStore) Lock() {
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
 	store.locked = true
 }
 
-// newSecretAPI returns a presenter with one API declaring the secret
-// "password".
 func newSecretAPI(t *testing.T) (*Presenter, *fakeScreen, *model.API) {
 	t.Helper()
 	presenter, screen, _ := newOpenPresenter(t)

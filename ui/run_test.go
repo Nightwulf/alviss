@@ -11,10 +11,6 @@ import (
 	"nightwulf.org/alviss/model"
 )
 
-// bookingServer answers the three requests of the booking chain: the region
-// search returns a region, the hotel search echoes its body and the header
-// X-Region and returns a hotel, the offer search echoes its query. /missing
-// answers 404.
 func bookingServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -36,8 +32,6 @@ func bookingServer(t *testing.T) *httptest.Server {
 	return server
 }
 
-// newBookingChain returns a chain presenter whose requests send to server,
-// with the actions of the acceptance criteria of T-66.
 func newBookingChain(t *testing.T, server *httptest.Server) *chainPresenter {
 	t.Helper()
 	fixture := newChainPresenter(t)

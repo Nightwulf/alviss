@@ -12,8 +12,6 @@ import (
 	"nightwulf.org/alviss/model"
 )
 
-// displayFixture is a presenter with requests whose responses echo their
-// path.
 type displayFixture struct {
 	presenter *Presenter
 	screen    *fakeScreen
@@ -32,7 +30,6 @@ func newDisplayFixture(t *testing.T) *displayFixture {
 	return &displayFixture{presenter: presenter, screen: screen, path: path, server: server}
 }
 
-// send sends the selected request to path and waits for its response.
 func (fixture *displayFixture) send(t *testing.T, path string) {
 	t.Helper()
 	before := len(fixture.screen.responses)
@@ -41,7 +38,6 @@ func (fixture *displayFixture) send(t *testing.T, path string) {
 	flush(t, fixture.presenter)
 }
 
-// showAt selects id and returns the view shown for it and its key.
 func (fixture *displayFixture) showAt(t *testing.T, id model.ULID) (responseView, int64) {
 	t.Helper()
 	before := len(fixture.screen.views)
@@ -52,8 +48,6 @@ func (fixture *displayFixture) showAt(t *testing.T, id model.ULID) (responseView
 }
 
 func TestResponseDisplay(t *testing.T) {
-	// twoRequests sends a request to /a and one to /b and returns them with
-	// the keys of their responses; the response of b is shown.
 	twoRequests := func(t *testing.T, fixture *displayFixture) (model.ULID, model.ULID, int64, int64) {
 		t.Helper()
 		first := addRequest(t, fixture.presenter, "a")
@@ -67,7 +61,6 @@ func TestResponseDisplay(t *testing.T) {
 	t.Run("RSP-038/switching between two responses shows each with the key of its response", func(t *testing.T) {
 		fixture := newDisplayFixture(t)
 		first, second, firstKey, secondKey := twoRequests(t, fixture)
-		// The bridge shows the retained view of a key as the user left it.
 		steps := []struct {
 			show model.ULID
 			path string
@@ -128,7 +121,6 @@ func TestResponseDisplay(t *testing.T) {
 		fixture.presenter.Command(`{"command":"new_workspace","path":"` + other + `"}`)
 		pump(t, fixture.screen, func() bool { return fixture.presenter.path == other && fixture.presenter.lock != nil })
 		openAndWait(t, fixture.presenter, fixture.screen, fixture.path)
-		// a is selected again on opening, so b is selected first.
 		for _, id := range []model.ULID{second, first} {
 			if view, key := fixture.showAt(t, id); view.State != stateOK || key == firstKey || key == secondKey {
 				t.Errorf("%s shown with the former key %d: %+v", id, key, view)
@@ -177,7 +169,6 @@ func TestResponseDisplay(t *testing.T) {
 		if key := selectEntry(1); key != hotel {
 			t.Errorf("hotel search shown with key %d, want %d", key, hotel)
 		}
-		// The response of a run is the last response of its request.
 		views := &displayFixture{presenter: presenter, screen: screen}
 		if view, key := views.showAt(t, fixture.hotel); key != hotel || !strings.Contains(view.Body, "hotels") {
 			t.Errorf("hotel search shown with key %d: %s", key, view.Body)
