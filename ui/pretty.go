@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 const (
@@ -17,14 +20,90 @@ const (
 
 type markupKind int
 
-// prettyJSON indents text. Only whitespace between tokens changes. It reports
+// prettyJSON indents text and shows \u escapes in strings as the characters
+// they encode (RSP-016, RSP-040). Otherwise only whitespace between tokens
+// changes, so the result is valid JSON with the same values. It reports
 // false if text is not valid JSON.
 func prettyJSON(text string) (string, bool) {
 	var buffer bytes.Buffer
 	if err := json.Indent(&buffer, []byte(text), "", indent); err != nil {
 		return "", false
 	}
-	return buffer.String(), true
+	return unescapeJSON(buffer.String()), true
+}
+
+// unescapeJSON replaces the \u escapes in the strings of the valid JSON text,
+// member names included, by the characters they encode, combining surrogate
+// pairs (RSP-040). The quotation mark, the reverse solidus, control
+// characters, the line and paragraph separators and unpaired surrogates keep
+// their escaped form, so that the text stays valid JSON with the same values
+// and the separators do not break the lines of the response view. In valid
+// JSON a reverse solidus occurs only inside strings, so nothing outside
+// strings is replaced. Other escapes stay unchanged.
+func unescapeJSON(text string) string {
+	if !strings.Contains(text, `\u`) {
+		return text
+	}
+	var result strings.Builder
+	result.Grow(len(text))
+	for pos := 0; pos < len(text); {
+		next := strings.IndexByte(text[pos:], '\\')
+		if next < 0 {
+			result.WriteString(text[pos:])
+			break
+		}
+		result.WriteString(text[pos : pos+next])
+		pos += next
+		if text[pos+1] != 'u' {
+			// An escape such as \n or \\ is kept as a whole, so that the
+			// text after an escaped reverse solidus is no escape.
+			result.WriteString(text[pos : pos+2])
+			pos += 2
+			continue
+		}
+		char, size := decodeEscape(text, pos)
+		if keepEscaped(char) {
+			result.WriteString(text[pos : pos+size])
+		} else {
+			result.WriteRune(char)
+		}
+		pos += size
+	}
+	return result.String()
+}
+
+// escapeLength is the length of a \uXXXX escape.
+const escapeLength = len(`\u0000`)
+
+// decodeEscape returns the character encoded by the \u escape at pos of
+// valid JSON and the length of its escaped form: of two escapes for a
+// surrogate pair. An unpaired surrogate is returned as such.
+func decodeEscape(text string, pos int) (rune, int) {
+	unit := escapeUnit(text, pos)
+	if !utf16.IsSurrogate(unit) {
+		return unit, escapeLength
+	}
+	next := pos + escapeLength
+	if next+escapeLength <= len(text) && strings.HasPrefix(text[next:], `\u`) {
+		// DecodeRune returns the replacement character for no valid pair.
+		if char := utf16.DecodeRune(unit, escapeUnit(text, next)); char != utf8.RuneError {
+			return char, 2 * escapeLength
+		}
+	}
+	return unit, escapeLength
+}
+
+// escapeUnit returns the UTF-16 code unit of the \u escape at pos of valid
+// JSON.
+func escapeUnit(text string, pos int) rune {
+	unit, _ := strconv.ParseUint(text[pos+2:pos+escapeLength], 16, 16)
+	return rune(unit)
+}
+
+// keepEscaped reports whether char keeps its escaped form (RSP-040).
+func keepEscaped(char rune) bool {
+	return char == '"' || char == '\\' || char < 0x20 || (char >= 0x7f && char <= 0x9f) ||
+		char == '\u2028' || char == '\u2029' || utf16.IsSurrogate(char)
 }
 
 // prettyXML puts every element on its own line, indented by its depth. Only

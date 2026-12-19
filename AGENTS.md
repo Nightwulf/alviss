@@ -86,3 +86,10 @@ mandatory and take precedence over general conventions.
 - Not affected are the caches and bookkeeping of the tools themselves, such
   as the Go build and module caches, and `~/.claude`. Remote services such as
   Gitea are not local files and are not covered by this rule.
+
+## 7. Project rules
+
+- The rules in [docs/RULES.md](docs/RULES.md) are mandatory as well. Read
+  them before every implementation, in particular the rules on comments.
+- Existing code is no precedent: where it contradicts these rules, follow
+  the rules, also in the code you touch.

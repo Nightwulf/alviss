@@ -46,7 +46,13 @@ func TestDialFailures(t *testing.T) {
 	})
 
 	t.Run("a closed or rejecting server fails the authentication", func(t *testing.T) {
-		closing := newFakeBus(t, func(conn net.Conn, reader *bufio.Reader) { conn.Close() })
+		// The server closes only after the client sent AUTH, so that the
+		// client always fails reading the answer; failing writes are covered
+		// below.
+		closing := newFakeBus(t, func(conn net.Conn, reader *bufio.Reader) {
+			reader.ReadString('\n')
+			conn.Close()
+		})
 		if _, err := Dial(closing.address); err == nil {
 			t.Error("Dial() to a closing server succeeded")
 		}
