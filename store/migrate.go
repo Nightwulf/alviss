@@ -11,34 +11,26 @@ import (
 	"nightwulf.org/alviss/model"
 )
 
-// migrations maps a schema version to the function that converts a document
-// of that version into the next version.
+// migrations maps a schema version to its conversion into the next.
 var migrations = map[int]func(document map[string]any) error{
-	// Schema version 2 replaces groups by chains. The groups of version 1
-	// are dissolved while the migrated document is read (ORG-016, SPECS
-	// Appendix A.10), so the document itself needs no change.
+	// Version 1 groups are dissolved when the document is read (ORG-016).
 	1: func(map[string]any) error { return nil },
 }
 
 // Loaded is a workspace read from its file.
 type Loaded struct {
 	Workspace *model.Workspace
-	// Content is the content of the file after reading, including a
-	// migration that was written.
+	// Content is the content of the file after reading.
 	Content []byte
-	// Migrated reports whether the file had an older schema version, which
-	// MigratedFrom names. Backup is the path of the kept original, or empty
-	// if the migration was not written.
+	// Migrated reports a migration from MigratedFrom; Backup is the kept original
+	// or empty.
 	Migrated     bool
 	MigratedFrom int
 	Backup       string
 }
 
-// ReadFile reads the workspace file at path. A file of an older schema
-// version is migrated to the current version (WS-019). If writable holds, the
-// original is kept as backup next to the file and the migrated workspace is
-// written to path; otherwise the migration happens in memory only. A file of
-// a newer version is refused with ErrUnsupportedVersion (WS-020).
+// ReadFile reads the workspace file at path, migrating an older schema version
+// and, if writable, writing it with a backup (WS-019, WS-020).
 func ReadFile(path string, writable bool) (Loaded, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -82,8 +74,7 @@ func ReadFile(path string, writable bool) (Loaded, error) {
 	return loaded, nil
 }
 
-// Migrate converts a workspace document of an older schema version into the
-// current version and returns it serialized according to SPECS Appendix A.
+// Migrate converts a document of an older schema version to the current one.
 func Migrate(data []byte) ([]byte, error) {
 	version, err := schemaVersion(data)
 	if err != nil {
@@ -112,8 +103,6 @@ func Migrate(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A document of schema version 1 is read with its groups, which are
-	// dissolved (ORG-016).
 	workspace, err := decodeDocument(migrated, original <= 1)
 	if err != nil {
 		return nil, err
@@ -139,8 +128,7 @@ func schemaVersion(data []byte) (int, error) {
 	return 0, errors.New("the schema version is missing")
 }
 
-// backupPath returns an unused path for the backup of the workspace file at
-// path in schema version version: <file>.v<version>.bak, numbered if taken.
+// backupPath returns an unused backup path <file>.v<version>.bak.
 func backupPath(path string, version int) string {
 	candidate := fmt.Sprintf("%s.v%d.bak", path, version)
 	for number := 2; ; number++ {

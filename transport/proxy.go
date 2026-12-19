@@ -7,12 +7,8 @@ import (
 	"strings"
 )
 
-// environmentProxy returns the proxy function for the environment variables
-// HTTP_PROXY, HTTPS_PROXY and NO_PROXY, in upper or lower case, read through
-// getenv at every request (HTTP-015). Requests to localhost and loopback
-// addresses never use a proxy. NO_PROXY lists hosts, domains (matching their
-// subdomains, with or without leading dot), IP addresses and CIDR ranges,
-// each optionally with port; "*" disables the proxy.
+// environmentProxy returns the proxy of HTTP_PROXY, HTTPS_PROXY and NO_PROXY,
+// read at every request; localhost never uses a proxy (HTTP-015).
 func environmentProxy(getenv func(string) string) func(*http.Request) (*url.URL, error) {
 	lookup := func(name string) string {
 		if value := getenv(name); value != "" {

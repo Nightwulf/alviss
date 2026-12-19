@@ -11,29 +11,25 @@ type Context int
 const (
 	// Verbatim inserts values unchanged, for example into headers.
 	Verbatim Context = iota
-	// URL percent-encodes values substituted into path segments and query
-	// components and inserts values into scheme and authority unchanged
+	// URL percent-encodes values in path segments and query components
 	// (TPL-004).
 	URL
-	// JSON escapes values substituted inside string literals and inserts
-	// values outside string literals unchanged (TPL-005).
+	// JSON escapes values inside string literals (TPL-005).
 	JSON
 )
 
 // Resolve returns the value of an expression.
 type Resolve func(expression *Expression) (string, error)
 
-// jsonState follows the literal text of a JSON template to tell whether an
-// expression stands inside a string literal. Substituted values do not
-// change it, because values outside strings are inserted as they are.
+// jsonState tells whether an expression of a JSON template stands inside a
+// string literal.
 type jsonState struct {
 	inString bool
 	escaped  bool
 }
 
-// Evaluate substitutes every expression by its value, encoded for context.
-// Substituted values are never evaluated themselves (TPL-003). It returns the
-// first error of resolve.
+// Evaluate substitutes every expression by its value, encoded for context,
+// without evaluating values again (TPL-003).
 func (parsed *Template) Evaluate(context Context, resolve Resolve) (string, error) {
 	var output strings.Builder
 	json := jsonState{}
@@ -74,8 +70,7 @@ func (state *jsonState) advance(text string) {
 	}
 }
 
-// Concat returns a template consisting of the parts of all templates in
-// order, for example a base URL followed by a request path.
+// Concat returns a template of the parts of all templates in order.
 func Concat(templates ...*Template) *Template {
 	result := &Template{}
 	for _, parsed := range templates {
@@ -118,9 +113,8 @@ func EscapeJSON(value string) string {
 	return escaped.String()
 }
 
-// encodeURL encodes value for the place in a URL that follows prefix: query
-// components and path segments are percent-encoded, scheme and authority
-// stay unchanged.
+// encodeURL percent-encodes value in path segments and query components after
+// prefix.
 func encodeURL(prefix, value string) string {
 	if strings.ContainsAny(prefix, "?#") {
 		return url.QueryEscape(value)

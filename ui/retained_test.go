@@ -23,8 +23,6 @@ func TestRetainedResponses(t *testing.T) {
 		writer.Write([]byte(`{"path":"` + request.URL.Path + `"}`))
 	}))
 	defer server.Close()
-	// sendAndLeave sends a request named name to path and selects another
-	// request.
 	sendAndLeave := func(t *testing.T, presenter *Presenter, screen *fakeScreen, name, path string) model.ULID {
 		t.Helper()
 		id := addRequest(t, presenter, name)
@@ -197,8 +195,6 @@ func TestRetainedResponseFailures(t *testing.T) {
 		presenter, screen, _ := newOpenPresenter(t)
 		presenter.responses = nil
 		id := addRequest(t, presenter, "request")
-		// The empty view is shown before sending; a response arriving first
-		// would discard it.
 		pump(t, screen, func() bool { return len(screen.views) > 0 })
 		presenter.Send(editorJSON("GET", server.URL+"/", ""))
 		pump(t, screen, func() bool { return len(screen.responses) > 0 })
@@ -227,8 +223,6 @@ func TestRetainedResponseFailures(t *testing.T) {
 	})
 }
 
-// flushTasks waits until the pending saves are written and runs the tasks
-// they dispatched.
 func flushTasks(t *testing.T, presenter *Presenter, screen *fakeScreen) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

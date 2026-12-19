@@ -18,10 +18,6 @@ import (
 	"nightwulf.org/alviss/model"
 )
 
-// writePEMs writes a self-signed certificate and its key to the directory of
-// the workspace file of fixture: cert.pem, key.pem, the key encrypted with
-// the legacy PEM encryption as legacy.pem and a PKCS #8 encrypted key header
-// as pkcs8.pem.
 func writePEMs(t *testing.T, fixture *sendFixture) {
 	t.Helper()
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -29,7 +25,6 @@ func writePEMs(t *testing.T, fixture *sendFixture) {
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
 	der, _ := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	keyDER, _ := x509.MarshalECPrivateKey(key)
-	//lint:ignore SA1019 the legacy PEM encryption is tested
 	encrypted, _ := x509.EncryptPEMBlock(rand.Reader, "EC PRIVATE KEY", keyDER, []byte("p4ss"), x509.PEMCipherAES256)
 	directory := filepath.Dir(fixture.path)
 	files := map[string][]byte{

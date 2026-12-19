@@ -20,10 +20,8 @@ const (
 
 type markupKind int
 
-// prettyJSON indents text and shows \u escapes in strings as the characters
-// they encode (RSP-016, RSP-040). Otherwise only whitespace between tokens
-// changes, so the result is valid JSON with the same values. It reports
-// false if text is not valid JSON.
+// prettyJSON indents text and shows \u escapes in strings as characters
+// (RSP-016, RSP-040). It reports false if text is not valid JSON.
 func prettyJSON(text string) (string, bool) {
 	var buffer bytes.Buffer
 	if err := json.Indent(&buffer, []byte(text), "", indent); err != nil {
@@ -32,14 +30,8 @@ func prettyJSON(text string) (string, bool) {
 	return unescapeJSON(buffer.String()), true
 }
 
-// unescapeJSON replaces the \u escapes in the strings of the valid JSON text,
-// member names included, by the characters they encode, combining surrogate
-// pairs (RSP-040). The quotation mark, the reverse solidus, control
-// characters, the line and paragraph separators and unpaired surrogates keep
-// their escaped form, so that the text stays valid JSON with the same values
-// and the separators do not break the lines of the response view. In valid
-// JSON a reverse solidus occurs only inside strings, so nothing outside
-// strings is replaced. Other escapes stay unchanged.
+// unescapeJSON replaces the \u escapes in the strings of valid JSON by their
+// characters, except those keepEscaped keeps (RSP-040).
 func unescapeJSON(text string) string {
 	if !strings.Contains(text, `\u`) {
 		return text
@@ -55,8 +47,7 @@ func unescapeJSON(text string) string {
 		result.WriteString(text[pos : pos+next])
 		pos += next
 		if text[pos+1] != 'u' {
-			// An escape such as \n or \\ is kept as a whole, so that the
-			// text after an escaped reverse solidus is no escape.
+			// Other escapes stay whole.
 			result.WriteString(text[pos : pos+2])
 			pos += 2
 			continue
@@ -75,9 +66,8 @@ func unescapeJSON(text string) string {
 // escapeLength is the length of a \uXXXX escape.
 const escapeLength = len(`\u0000`)
 
-// decodeEscape returns the character encoded by the \u escape at pos of
-// valid JSON and the length of its escaped form: of two escapes for a
-// surrogate pair. An unpaired surrogate is returned as such.
+// decodeEscape returns the character of the \u escape at pos and the length
+// of its escaped form, which covers both halves of a surrogate pair.
 func decodeEscape(text string, pos int) (rune, int) {
 	unit := escapeUnit(text, pos)
 	if !utf16.IsSurrogate(unit) {
@@ -85,7 +75,6 @@ func decodeEscape(text string, pos int) (rune, int) {
 	}
 	next := pos + escapeLength
 	if next+escapeLength <= len(text) && strings.HasPrefix(text[next:], `\u`) {
-		// DecodeRune returns the replacement character for no valid pair.
 		if char := utf16.DecodeRune(unit, escapeUnit(text, next)); char != utf8.RuneError {
 			return char, 2 * escapeLength
 		}
@@ -93,31 +82,29 @@ func decodeEscape(text string, pos int) (rune, int) {
 	return unit, escapeLength
 }
 
-// escapeUnit returns the UTF-16 code unit of the \u escape at pos of valid
-// JSON.
+// escapeUnit returns the UTF-16 code unit of the \u escape at pos.
 func escapeUnit(text string, pos int) rune {
 	unit, _ := strconv.ParseUint(text[pos+2:pos+escapeLength], 16, 16)
 	return rune(unit)
 }
 
-// keepEscaped reports whether char keeps its escaped form (RSP-040).
+// keepEscaped reports whether char keeps its escaped form, so that the text
+// stays valid JSON and the lines of the response view stay intact (RSP-040).
 func keepEscaped(char rune) bool {
 	return char == '"' || char == '\\' || char < 0x20 || (char >= 0x7f && char <= 0x9f) ||
 		char == '\u2028' || char == '\u2029' || utf16.IsSurrogate(char)
 }
 
-// prettyXML puts every element on its own line, indented by its depth. Only
-// text consisting entirely of whitespace between two markup constructs is
-// replaced; all other text, including the text of mixed content, stays
-// unchanged. It reports false if text contains no markup or an unterminated
-// construct.
+// prettyXML puts every element on its own line, indented by its depth,
+// replacing only whitespace between markup. It reports false if text contains
+// no markup or an unterminated construct.
 func prettyXML(text string) (string, bool) {
 	pretty, _, ok := prettyXMLFolds(text)
 	return pretty, ok
 }
 
-// prettyXMLFolds pretty-prints XML like prettyXML and also returns the fold
-// regions: every element spanning more than one line, sorted by first line.
+// prettyXMLFolds is prettyXML that also returns the fold regions of the
+// elements spanning several lines, sorted by first line.
 func prettyXMLFolds(text string) (string, []foldRegion, bool) {
 	var result strings.Builder
 	var folds []foldRegion

@@ -13,18 +13,15 @@ import (
 // templateExpression matches a template expression in a request body.
 var templateExpression = regexp.MustCompile(`\{\{.*?\}\}`)
 
-// pickedSource is the value chosen with use as action source: the chain and
-// the request whose response holds it, and its JSONPath (CHN-017).
+// pickedSource is the chosen action source (CHN-017).
 type pickedSource struct {
 	chain   model.ULID
 	request model.ULID
 	path    string
 }
 
-// shownRequest returns the request whose response is shown and the chain it
-// belongs to: the request selected below a chain, or the request selected in
-// the run of the selected chain. The chain is nil for a request selected in
-// its API.
+// shownRequest returns the request whose response is shown and its chain, or
+// nil for a request selected in its API.
 func (presenter *Presenter) shownRequest() (*model.Request, *model.Chain) {
 	if request := presenter.workspace.Request(presenter.selected); request != nil {
 		chain, _ := presenter.workspace.Chain(presenter.selectedChain)
@@ -36,9 +33,8 @@ func (presenter *Presenter) shownRequest() (*model.Request, *model.Chain) {
 	return nil, nil
 }
 
-// useAsActionSource takes the value at a position of the shown JSON response
-// as source of an action into a later request of the chain (CHN-017). The
-// path is computed at once: the scan ends at the position clicked.
+// useAsActionSource takes the value at a position of the shown response as
+// action source (CHN-017).
 func (presenter *Presenter) useAsActionSource(line, column int) {
 	if presenter.workspace == nil {
 		return
@@ -57,9 +53,8 @@ func (presenter *Presenter) useAsActionSource(line, column int) {
 	presenter.screen.SetActionPending(i18n.Tr("Action source %1 of %2 in %3. Now use as action target on a value of the JSON body of a later request of the chain.", path, request.Name, chain.Name))
 }
 
-// useAsActionTarget creates an action from the source chosen before to the
-// value at the position, in UTF-16 code units, of the JSON body text of the
-// request selected below the same chain (CHN-017).
+// useAsActionTarget creates an action from the chosen source to the value at
+// the UTF-16 position of body (CHN-017).
 func (presenter *Presenter) useAsActionTarget(body string, position int) {
 	if presenter.workspace == nil {
 		return
@@ -105,10 +100,8 @@ func hasLater(chain *model.Chain, id model.ULID) bool {
 	return false
 }
 
-// maskTemplates replaces every template expression of a JSON body by a
-// number of the same length, such as 1000000, so that the body can be scanned
-// as JSON with unchanged offsets and a click into an expression belongs to
-// its value. Expressions inside strings stay inside them.
+// maskTemplates replaces the template expressions of a JSON body by numbers
+// of the same length, so it scans as JSON.
 func maskTemplates(body string) string {
 	return templateExpression.ReplaceAllStringFunc(body, func(expression string) string {
 		return "1" + strings.Repeat("0", len(expression)-1)

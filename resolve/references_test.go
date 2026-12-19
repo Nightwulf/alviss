@@ -10,10 +10,6 @@ import (
 	"nightwulf.org/alviss/template"
 )
 
-// referenceFixture is a workspace with two APIs. The API "Shop" declares the
-// variable "host" and the secret "password", has the environment "staging"
-// and a group holding the request "login" with the extraction "token". The
-// API "Billing" holds the request "invoice" with the extraction "number".
 type referenceFixture struct {
 	workspace  *model.Workspace
 	shop       *model.API
@@ -252,8 +248,6 @@ func newReferenceFixture(t *testing.T) *referenceFixture {
 	return fixture
 }
 
-// references returns the references in the context of the API "Shop" and
-// environment.
 func (fixture *referenceFixture) references(environment *model.Environment) *References {
 	return NewReferences(fixture.workspace, fixture.shop, environment, func(api *model.API, environment *model.Environment, secret *model.Declaration) (string, bool, error) {
 		value, found := fixture.secretSeen[environment.ID]
@@ -261,7 +255,6 @@ func (fixture *referenceFixture) references(environment *model.Environment) *Ref
 	})
 }
 
-// expression returns the only expression of text.
 func expression(t *testing.T, text string) *template.Expression {
 	t.Helper()
 	parsed, errs := template.Scan(text)

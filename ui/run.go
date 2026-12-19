@@ -40,8 +40,7 @@ type shownView struct {
 	encoded string
 }
 
-// runEntry is a request of a chain run as listed by the bridge, see
-// bridge_set_chain_run in bridge.h.
+// runEntry is a request of a chain run, see bridge_set_chain_run in bridge.h.
 type runEntry struct {
 	Request    string `json:"request"`
 	Name       string `json:"name"`
@@ -51,8 +50,8 @@ type runEntry struct {
 	Reason     string `json:"reason,omitempty"`
 }
 
-// chainRunView is a chain run as shown by the bridge, see
-// bridge_set_chain_run in bridge.h. It is empty while no run is shown.
+// chainRunView is a chain run, empty while none is shown, see
+// bridge_set_chain_run in bridge.h.
 type chainRunView struct {
 	Chain    string     `json:"chain,omitempty"`
 	Entries  []runEntry `json:"entries,omitempty"`
@@ -90,8 +89,7 @@ func (presenter *Presenter) runChain(id model.ULID) {
 	presenter.begin(run, 0)
 }
 
-// restartChain runs the chain id again from the request that stopped its
-// last run (CHN-007).
+// restartChain runs the chain id again from the failed request (CHN-007).
 func (presenter *Presenter) restartChain(id model.ULID) {
 	run := presenter.runs[id]
 	if run == nil || run.failed < 0 || presenter.cancel != nil || presenter.workspace == nil {
@@ -104,8 +102,7 @@ func (presenter *Presenter) restartChain(id model.ULID) {
 	presenter.begin(run, run.failed)
 }
 
-// begin starts run at the request index as one send operation that can be
-// cancelled as a whole (HTTP-009).
+// begin starts run at index as one cancellable send operation (HTTP-009).
 func (presenter *Presenter) begin(run *chainRun, index int) {
 	ctx, cancel := context.WithCancel(context.Background())
 	presenter.cancel = cancel
@@ -114,8 +111,7 @@ func (presenter *Presenter) begin(run *chainRun, index int) {
 	presenter.step(run, ctx, index)
 }
 
-// step sends the request index of run, after confirmation where required
-// (HTTP-026, ENV-009), or ends the run after the last request.
+// step sends the request index of run or ends it (HTTP-026, ENV-009).
 func (presenter *Presenter) step(run *chainRun, ctx context.Context, index int) {
 	if index == len(run.requests) {
 		presenter.end(run, -1, "")
@@ -161,9 +157,8 @@ func (presenter *Presenter) step(run *chainRun, ctx context.Context, index int) 
 	})
 }
 
-// received records the response of the request index of run and continues
-// with the next request, or stops the run if the request failed or returned
-// a status of 400 or higher (CHN-007).
+// received records the response of index and continues or stops the run
+// (CHN-007).
 func (presenter *Presenter) received(run *chainRun, ctx context.Context, index int, shown *shownView, response *transport.Response) {
 	run.views[index] = shown
 	entry := &run.entries[index]
@@ -185,8 +180,7 @@ func (presenter *Presenter) received(run *chainRun, ctx context.Context, index i
 	}
 }
 
-// end ends run, which stopped at the request failed for reason, or ran
-// completely if failed is -1.
+// end ends run, stopped at failed for reason, or complete if failed is -1.
 func (presenter *Presenter) end(run *chainRun, failed int, reason string) {
 	if failed >= 0 {
 		run.entries[failed].State, run.entries[failed].Reason = runFailed, reason
@@ -199,8 +193,7 @@ func (presenter *Presenter) end(run *chainRun, failed int, reason string) {
 	presenter.showRun(run)
 }
 
-// showRun shows run in the response column while its chain is selected,
-// together with the response of the selected request (CHN-009).
+// showRun shows run with the response of the selected request (CHN-009).
 func (presenter *Presenter) showRun(run *chainRun) {
 	if presenter.selected != run.chain.ID {
 		return
@@ -219,8 +212,7 @@ func (presenter *Presenter) showRun(run *chainRun) {
 	presenter.show(none, encodeView(none))
 }
 
-// selectRunEntry shows the response of the request index of the run of the
-// selected chain (CHN-009).
+// selectRunEntry shows the response of the run entry index (CHN-009).
 func (presenter *Presenter) selectRunEntry(index int) {
 	run := presenter.runs[presenter.selected]
 	if run == nil || index < 0 || index >= len(run.entries) {

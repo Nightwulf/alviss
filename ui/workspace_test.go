@@ -18,31 +18,24 @@ import (
 	"nightwulf.org/alviss/transport"
 )
 
-// fakeScreen records what the presenter shows. Dispatched tasks run when the
-// test pumps them.
-// shownBaseURL is a base URL shown with SetEnvironmentBaseURL.
 type shownBaseURL struct {
 	ID, BaseURL, Problem string
 }
 
 type fakeScreen struct {
-	tasks          chan func()
-	snapshots      []workspaceSnapshot
-	requests       []requestEditorView
-	apis           []apiEditorView
-	chains         []chainEditorView
-	actionProblems []string
-	runs           []chainRunView
-	pending        []string
-	// highlightLimits are the limits of syntax highlighting set.
-	highlightLimits []int64
-	selectors       []environmentSelector
-	marked          map[string]bool
-	// secretStates and revealed record the secret states and the revealed
-	// secret values shown.
-	secretStates []secretStates
-	revealed     []string
-	// password answers password prompts; empty cancels them.
+	tasks             chan func()
+	snapshots         []workspaceSnapshot
+	requests          []requestEditorView
+	apis              []apiEditorView
+	chains            []chainEditorView
+	actionProblems    []string
+	runs              []chainRunView
+	pending           []string
+	highlightLimits   []int64
+	selectors         []environmentSelector
+	marked            map[string]bool
+	secretStates      []secretStates
+	revealed          []string
 	password          string
 	passwordQuestions []string
 	appearances       []string
@@ -54,27 +47,20 @@ type fakeScreen struct {
 	titles            []string
 	messages          []string
 	questions         []string
-	// views holds all views shown, responses those of responses.
-	views     []responseView
-	responses []responseView
-	// keys are the keys of the responses shown; cacheLimits and forgotten
-	// record the limits of kept documents set and the documents discarded.
-	keys        []int64
-	cacheLimits []int64
-	forgotten   []forgottenResponses
-	searches    []searchSummary
-	previews    []importPreview
-	// newWorkspaces are the file names proposed for new workspaces.
-	newWorkspaces []string
-	results       []*searchResult
-	answer        bool
-	// answers answer the next questions in order before answer applies;
-	// onConfirm is called whenever a question is asked.
-	answers   []bool
-	onConfirm func()
+	views             []responseView
+	responses         []responseView
+	keys              []int64
+	cacheLimits       []int64
+	forgotten         []forgottenResponses
+	searches          []searchSummary
+	previews          []importPreview
+	newWorkspaces     []string
+	results           []*searchResult
+	answer            bool
+	answers           []bool
+	onConfirm         func()
 }
 
-// forgottenResponses records a call of ForgetResponses.
 type forgottenResponses struct {
 	keys []int64
 	all  bool
@@ -477,8 +463,6 @@ func newTestPresenter(t *testing.T) (*Presenter, *fakeScreen) {
 	return presenter, screen
 }
 
-// newOpenPresenter returns a presenter with a new, empty workspace that has
-// one API.
 func newOpenPresenter(t *testing.T) (*Presenter, *fakeScreen, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "workspace.json")
@@ -494,7 +478,6 @@ func openAndWait(t *testing.T, presenter *Presenter, screen *fakeScreen, path st
 	pump(t, screen, func() bool { return presenter.workspace != nil })
 }
 
-// addRequest adds a request to the first API, creating the API if needed.
 func addRequest(t *testing.T, presenter *Presenter, name string) model.ULID {
 	t.Helper()
 	if len(presenter.workspace.APIs) == 0 {
@@ -508,7 +491,6 @@ func addRequest(t *testing.T, presenter *Presenter, name string) model.ULID {
 	return request.ID
 }
 
-// pump runs dispatched tasks until condition holds.
 func pump(t *testing.T, screen *fakeScreen, condition func() bool) {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
@@ -522,7 +504,6 @@ func pump(t *testing.T, screen *fakeScreen, condition func() bool) {
 	}
 }
 
-// flush waits until all pending saves are written.
 func flush(t *testing.T, presenter *Presenter) {
 	t.Helper()
 	done := make(chan struct{})
@@ -534,8 +515,6 @@ func flush(t *testing.T, presenter *Presenter) {
 	}
 }
 
-// editorJSON returns an editor state with a text body, or none if body is
-// empty.
 func editorJSON(method, url, body string) string {
 	state := editorState{Method: method, URL: url, Body: bodyState{Type: model.BodyNone}}
 	if body != "" {

@@ -13,8 +13,7 @@ import (
 	"nightwulf.org/alviss/model"
 )
 
-// operationMethods are the HTTP methods of the operations of a path item, in
-// the order of the OpenAPI specification.
+// operationMethods are the HTTP methods of a path item in specification order.
 var operationMethods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 // pathParameter matches a path parameter in a path template.
@@ -36,10 +35,8 @@ type openAPIImport struct {
 	root  *object
 }
 
-// OpenAPI creates an API with its requests from an OpenAPI 3.0 or 3.1
-// document in JSON or YAML (XCH-013 to XCH-019). References are resolved
-// within the document only; a reference to another document and a Swagger
-// 2.0 document are refused (XCH-020).
+// OpenAPI creates an API from an OpenAPI 3.0 or 3.1 document (XCH-013 to
+// XCH-020).
 func OpenAPI(data []byte, secrets Secrets) (*Result, error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(data, &document); err != nil || len(document.Content) == 0 {
@@ -76,8 +73,7 @@ func OpenAPI(data []byte, secrets Secrets) (*Result, error) {
 	return build.finish([]*apiBuilder{conversion.api})
 }
 
-// servers creates one environment per server with its URL, server variables
-// replaced by their default values (XCH-014).
+// servers creates one environment per server (XCH-014).
 func (conversion *openAPIImport) servers() {
 	for idx, entry := range asList(conversion.root.get("servers")) {
 		server := asObject(conversion.resolve(entry))
@@ -97,8 +93,7 @@ func (conversion *openAPIImport) servers() {
 	}
 }
 
-// securityDefault applies the security requirement of the document to the
-// API (XCH-019).
+// securityDefault applies the security of the document to the API (XCH-019).
 func (conversion *openAPIImport) securityDefault() {
 	if requirements := conversion.root.get("security"); requirements != nil {
 		values := conversion.api.api.Values.Working()
@@ -107,8 +102,7 @@ func (conversion *openAPIImport) securityDefault() {
 	}
 }
 
-// paths creates one request per operation directly in the API, ignoring tags
-// (XCH-031).
+// paths creates one request per operation (XCH-031).
 func (conversion *openAPIImport) paths() {
 	paths := asObject(conversion.root.get("paths"))
 	for _, path := range paths.names() {
@@ -146,13 +140,11 @@ func (conversion *openAPIImport) operation(path, method string, operation *objec
 		}
 	}
 	request.Values = model.NewTracked(values)
-	// Tags are ignored; every request lies directly in the API (XCH-031).
 	conversion.api.api.Items = append(conversion.api.api.Items, request)
 }
 
-// parameters adds the query and header parameters of the path item and the
-// operation as disabled entries (XCH-017) and declares a variable for every
-// path parameter (XCH-016). It returns the path parameters.
+// parameters adds the query and header parameters and declares the path
+// parameters, which it returns (XCH-016, XCH-017).
 func (conversion *openAPIImport) parameters(shared []any, operation *object, element string, values *model.RequestValues) map[string]bool {
 	merged := map[string]*object{}
 	var order []string
@@ -186,8 +178,7 @@ func (conversion *openAPIImport) parameters(shared []any, operation *object, ele
 	return pathParameters
 }
 
-// pathTemplate returns path with its path parameters referring to their
-// variables.
+// pathTemplate returns path with references for its path parameters.
 func (conversion *openAPIImport) pathTemplate(path string, parameters map[string]bool) string {
 	var converted strings.Builder
 	last := 0
@@ -264,8 +255,7 @@ func (conversion *openAPIImport) requestBody(body *object, element string, value
 	}
 }
 
-// security converts the first security scheme of the first requirement
-// (XCH-019). An empty list means no authentication.
+// security converts the first scheme of the first requirement (XCH-019).
 func (conversion *openAPIImport) security(requirements any, element string, apiLevel bool) *model.Auth {
 	list := asList(requirements)
 	if len(list) == 0 {
@@ -279,7 +269,6 @@ func (conversion *openAPIImport) security(requirements any, element string, apiL
 		conversion.build.problem(element, "Only the first security scheme of the security requirements is used.")
 	}
 	if len(requirement.names()) == 0 {
-		// An empty requirement makes the authentication optional.
 		return nil
 	}
 	name := requirement.names()[0]
@@ -329,8 +318,7 @@ func (conversion *openAPIImport) example(parameter *object) string {
 	return ""
 }
 
-// resolve follows references within the document; a reference that cannot
-// be resolved yields nothing.
+// resolve follows references within the document.
 func (conversion *openAPIImport) resolve(value any) any {
 	for depth := 0; depth < maxReferenceDepth; depth++ {
 		current, ok := value.(*object)
@@ -357,8 +345,7 @@ func (current *object) get(key string) any {
 	return current.values[key]
 }
 
-// pointer returns the value at the JSON pointer reference, a fragment such
-// as #/components/schemas/Item, or nil.
+// pointer returns the value at the JSON pointer reference, or nil.
 func pointer(root *object, reference string) any {
 	var value any = root
 	for _, token := range strings.Split(strings.TrimPrefix(reference, "#/"), "/") {
@@ -379,8 +366,7 @@ func pointer(root *object, reference string) any {
 	return value
 }
 
-// externalReference returns the first reference to another document, or an
-// empty string.
+// externalReference returns the first reference to another document, or "".
 func externalReference(value any) string {
 	switch typed := value.(type) {
 	case *object:
@@ -429,8 +415,7 @@ func convertNode(node *yaml.Node) any {
 	return value
 }
 
-// plain converts objects into maps for encoding as JSON. Keys of JSON
-// objects are written sorted.
+// plain converts objects into maps for JSON encoding.
 func plain(value any) any {
 	switch typed := value.(type) {
 	case *object:

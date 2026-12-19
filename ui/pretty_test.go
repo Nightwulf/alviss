@@ -34,7 +34,6 @@ func TestPrettyJSON(t *testing.T) {
 		}
 	})
 
-	// Each case is a JSON string, as in the body and as displayed.
 	cases := []struct {
 		name, body, want string
 	}{

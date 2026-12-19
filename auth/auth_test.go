@@ -19,8 +19,6 @@ const (
 	testSecret = "{{secret.password@01JDX3K7Q4N9V8R2T6W5Y1Z0AH}}"
 )
 
-// evaluator evaluates templates by looking them up; a template it does not
-// know fails.
 type evaluator map[string]string
 
 func TestApply(t *testing.T) {

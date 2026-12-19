@@ -32,7 +32,6 @@ func TestFileErrors(t *testing.T) {
 		t.Setenv("XDG_CONFIG_HOME", base)
 		t.Setenv("XDG_STATE_HOME", base)
 		directory := filepath.Join(base, "alviss")
-		// Directories in place of the files cannot be read.
 		if err := os.MkdirAll(filepath.Join(directory, fileName), 0o700); err != nil {
 			t.Fatal(err)
 		}

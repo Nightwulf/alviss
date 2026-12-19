@@ -28,8 +28,7 @@ QColor errorColor() {
 }
 
 // markField shows the text of widget in the error color while marked
-// (ENV-016, HTTP-025). Only the text color is set, so all other colors keep
-// following the appearance.
+// (ENV-016, HTTP-025).
 void markField(QWidget *widget, bool marked) {
     QPalette palette;
     if (marked) {
@@ -83,8 +82,7 @@ void addRow(QTableWidget *table, const QString &name, const QString &value, bool
 } // namespace
 
 QWidget *createBand(QBoxLayout *content) {
-    // The band fits a combo box as well as two lines of text, such as an
-    // error message of a send operation (RSP-029).
+    // The band fits a combo box and two lines of an error message (RSP-029).
     const QComboBox probe;
     const int height = qMax(probe.sizeHint().height(), 2 * probe.fontMetrics().lineSpacing());
     auto *band = new QWidget();
@@ -99,8 +97,7 @@ QWidget *scrollable(QWidget *page) {
     area->setFrameShape(QFrame::NoFrame);
     area->setWidgetResizable(true);
     area->setWidget(page);
-    // The page keeps the background of the tab instead of the one the
-    // scroll area gives it.
+    // The page keeps the background of the tab.
     area->viewport()->setAutoFillBackground(false);
     page->setAutoFillBackground(false);
     return area;
@@ -154,8 +151,7 @@ void setEditorRows(QTableWidget *table, const QJsonArray &rows) {
     }
 }
 
-// createInheritedTable creates the table of inherited headers. Unchecking a
-// header suppresses it (HTTP-023).
+// createInheritedTable creates the table of inherited headers (HTTP-023).
 QTableWidget *createInheritedTable() {
     auto *table = new QTableWidget(0, 4);
     table->setHorizontalHeaderLabels({
@@ -207,8 +203,7 @@ QWidget *createHeaderEditor(QTableWidget *own, QTableWidget *inherited) {
     return container;
 }
 
-// chooseFile lets the user choose a file for the body or a part. Go stores
-// its path relative to the workspace file (HTTP-005).
+// chooseFile lets the user choose a file for the body or a part (HTTP-005).
 void chooseFile(const char *target, int position) {
     const QString path = QFileDialog::getOpenFileName(mainWindow, QCoreApplication::translate("RequestEditor", "Choose file"), QString(), QString(),
                                                       nullptr, QFileDialog::DontUseNativeDialog);
@@ -247,8 +242,7 @@ void setRows(QTableWidget *table, const QList<QStringList> &rows) {
     }
 }
 
-// copyText copies value into target, at most capacity bytes including the
-// terminating NUL.
+// copyText copies value into target, at most capacity bytes with NUL.
 void copyText(const QString &value, char *target, size_t capacity) {
     const QByteArray data = value.toUtf8();
     const size_t length = qMin(capacity - 1, static_cast<size_t>(data.size()));
@@ -257,7 +251,7 @@ void copyText(const QString &value, char *target, size_t capacity) {
 }
 
 // menuEntry builds menu, returns whether its last entry is enabled and
-// triggers that entry if trigger is set.
+// triggers it if trigger is set.
 int menuEntry(QMenu *menu, int trigger) {
     QAction *entry = menu->actions().last();
     const bool enabled = entry->isEnabled();

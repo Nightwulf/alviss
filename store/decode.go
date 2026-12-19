@@ -23,14 +23,12 @@ var (
 )
 
 // decoder converts a parsed document into a workspace. Validation errors
-// abort decoding through a panic with a *FormatError, which Decode recovers,
-// so that the many checks need no error plumbing.
+// panic with a *FormatError, which Decode recovers.
 type decoder struct {
 	data []byte
 	// ids maps every identifier to the path where it was defined (ORG-017).
 	ids map[model.ULID]string
-	// legacy is set while a document of schema version 1 is read, whose
-	// items are groups and requests; its groups are dissolved (ORG-016).
+	// legacy is set while reading schema version 1 (ORG-016).
 	legacy bool
 }
 
@@ -41,14 +39,14 @@ type fields struct {
 	path   string
 }
 
-// Decode reads a workspace file. If data does not conform to SPECS Appendix A,
-// it returns a *FormatError locating the first error (WS-021).
+// Decode reads a workspace file, returning a *FormatError for the first
+// deviation from SPECS Appendix A (WS-021).
 func Decode(data []byte) (workspace *model.Workspace, err error) {
 	return decodeDocument(data, false)
 }
 
-// decodeDocument reads a workspace file of the current schema version, whose
-// content is that of schema version 1 if legacy holds.
+// decodeDocument reads a workspace file, with the content of schema version 1
+// if legacy holds.
 func decodeDocument(data []byte, legacy bool) (workspace *model.Workspace, err error) {
 	root, err := parseDocument(data)
 	if err != nil {
@@ -225,8 +223,7 @@ func (decode *decoder) string(at *node, path string) string {
 	return at.text
 }
 
-// template checks that at is a template whose references are all in storage
-// form (TPL-013, SPECS Appendix B.4 rule 4).
+// template checks that the references of at are in storage form (TPL-013).
 func (decode *decoder) template(at *node, path string) string {
 	text := decode.string(at, path)
 	if _, err := template.Parse(text, template.Storage); err != nil {
@@ -254,8 +251,8 @@ func (decode *decoder) array(at *node, path string) []*node {
 }
 
 func (decode *decoder) workspace(at *node) *model.Workspace {
-	// The version is checked first, because a document of another version may
-	// contain members this version does not know (WS-020).
+	// The version comes first, since other versions may hold unknown members
+	// (WS-020).
 	if at.kind != kindObject {
 		decode.fail(at, "$", "expected an object")
 	}
@@ -429,9 +426,8 @@ func (decode *decoder) tls(at *node, path string) *model.TLS {
 	return result
 }
 
-// legacyItems reads the groups and requests of schema version 1, in which
-// groups contain groups and requests (SPECS Appendix A.10). The groups are
-// read as groups, which the caller dissolves.
+// legacyItems reads the nested groups and requests of schema version 1 (SPECS
+// Appendix A.10).
 func (decode *decoder) legacyItems(items []*node, path string, requestNames map[string]bool) []model.Item {
 	var result []model.Item
 	for idx, item := range items {
@@ -457,8 +453,7 @@ func (decode *decoder) legacyItems(items []*node, path string, requestNames map[
 	return result
 }
 
-// chain reads a chain: the identifiers of the requests it refers to and its
-// actions (SPECS Appendix A.6). The caller checks the requests.
+// chain reads a chain (SPECS Appendix A.6).
 func (decode *decoder) chain(at *node, path string) *model.Chain {
 	object := decode.object(at, path, "kind", "id", "name", "requests", "actions")
 	chain := &model.Chain{ID: object.identifier(), Name: object.string("name")}
@@ -478,8 +473,7 @@ func (decode *decoder) chain(at *node, path string) *model.Chain {
 	return chain
 }
 
-// action reads an action of a chain (CHN-016). Whether its source precedes
-// its target is checked when the chain is shown and run (CHN-018).
+// action reads an action of a chain (CHN-016).
 func (decode *decoder) action(at *node, path string) model.Action {
 	object := decode.object(at, path, "id", "from", "to", "source", "source_expression", "target", "target_expression", "template")
 	action := model.Action{
@@ -498,8 +492,7 @@ func (decode *decoder) action(at *node, path string) model.Action {
 	return action
 }
 
-// namedRequest reads a request and checks that its name is unique in the API
-// (ORG-006).
+// namedRequest reads a request with a name unique in its API (ORG-006).
 func (decode *decoder) namedRequest(at *node, path string, requestNames map[string]bool) *model.Request {
 	request := decode.request(at, path)
 	if requestNames[request.Name] {

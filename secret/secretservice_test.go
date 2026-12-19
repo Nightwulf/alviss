@@ -14,20 +14,16 @@ import (
 	"nightwulf.org/alviss/dbus"
 )
 
-// fakeService implements the Secret Service API in memory for tests,
-// including encrypted sessions and prompts.
 type fakeService struct {
-	supportDH bool
-	locked    bool
-	dismiss   bool
-	key       []byte
-	items     map[dbus.ObjectPath]fakeItem
-	prompts   int
-	completed chan []any
-	calls     []string
-	itemCount int
-	// failures and replies replace the answer to a method; subscribeErr
-	// makes subscribing fail.
+	supportDH    bool
+	locked       bool
+	dismiss      bool
+	key          []byte
+	items        map[dbus.ObjectPath]fakeItem
+	prompts      int
+	completed    chan []any
+	calls        []string
+	itemCount    int
 	failures     map[string]error
 	replies      map[string][]any
 	subscribeErr error
@@ -114,7 +110,6 @@ func newFakeSecretService(supportDH bool) (*fakeService, *SecretService) {
 	return fake, &SecretService{connect: func() (bus, error) { return fake, nil }}
 }
 
-// Call implements bus.
 func (fake *fakeService) Call(_ context.Context, _ string, path dbus.ObjectPath, iface, member string, args ...any) ([]any, error) {
 	fake.calls = append(fake.calls, member)
 	if err := fake.failures[member]; err != nil {
@@ -197,7 +192,6 @@ func (fake *fakeService) Call(_ context.Context, _ string, path dbus.ObjectPath,
 	return nil, &dbus.Error{Name: "org.freedesktop.DBus.Error.UnknownMethod", Message: iface + "." + member}
 }
 
-// Subscribe implements bus.
 func (fake *fakeService) Subscribe(context.Context, dbus.ObjectPath, string, string) (<-chan []any, func(), error) {
 	if fake.subscribeErr != nil {
 		return nil, nil, fake.subscribeErr
@@ -205,7 +199,6 @@ func (fake *fakeService) Subscribe(context.Context, dbus.ObjectPath, string, str
 	return fake.completed, func() {}, nil
 }
 
-// Close implements bus.
 func (fake *fakeService) Close() error { return nil }
 
 func (fake *fakeService) encrypt(plaintext []byte) ([]byte, []byte) {

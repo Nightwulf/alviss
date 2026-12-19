@@ -8,7 +8,6 @@ import (
 	"nightwulf.org/alviss/model"
 )
 
-// chainPresenter is a presenter with a chain of three requests.
 type chainPresenter struct {
 	presenter            *Presenter
 	screen               *fakeScreen
@@ -27,8 +26,6 @@ func newChainPresenter(t *testing.T) *chainPresenter {
 	if chain == nil {
 		t.Fatal("the chain was not created and selected")
 	}
-	// A request created with the chain selected lies in the API and is
-	// added to the chain by dragging it onto the chain (CHN-014).
 	add := func(name string) model.ULID {
 		presenter.Command(`{"command":"new_request","name":"` + name + `","id":"` + string(chain.ID) + `"}`)
 		id := presenter.selected

@@ -66,7 +66,6 @@ func TestComposedURL(t *testing.T) {
 	})
 }
 
-// maskedSecrets is a secret source in which every secret has a value.
 func maskedSecrets(*model.API, *model.Environment, *model.Declaration) (string, bool, error) {
 	return SecretMask, true, nil
 }

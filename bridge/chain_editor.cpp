@@ -37,16 +37,14 @@ QString requestName(const QString &id) {
     return QCoreApplication::translate("ChainEditor", "(removed)");
 }
 
-// actionText returns the text of an action below the card of its source
-// request, naming its target request.
+// actionText returns the text of an action, naming its target request.
 QString actionText(const QJsonObject &action) {
     const QString text = QCoreApplication::translate("ChainEditor", "    ↓ to %1: %2").arg(requestName(action[QStringLiteral("to")].toString()), action[QStringLiteral("label")].toString());
     return action[QStringLiteral("invalid")].toBool() ? QCoreApplication::translate("ChainEditor", "%1   (invalid: the source no longer comes before the target)").arg(text) : text;
 }
 
-// showChainSteps shows the requests of the chain as cards and below each card
-// the actions from its response into later requests (CHN-002, CHN-016,
-// CHN-018).
+// showChainSteps shows the requests as cards with their actions below
+// (CHN-002, CHN-016, CHN-018).
 void showChainSteps() {
     const QString selected = currentID(views.chainSteps);
     views.chainSteps->clear();
@@ -79,7 +77,7 @@ void showChainSteps() {
             remaining.removeAt(idx);
         }
     }
-    // Actions whose source request is no longer in the chain follow at the end.
+    // Actions of requests no longer in the chain come last.
     for (const QJsonValue &value : remaining) {
         const QJsonObject action = value.toObject();
         auto *row = new QListWidgetItem(actionText(action), views.chainSteps);
@@ -93,8 +91,7 @@ void showChainSteps() {
     }
 }
 
-// selectedAction returns the action selected in the chain editor, or an
-// empty object.
+// selectedAction returns the selected action, or an empty object.
 QJsonObject selectedAction() {
     const QString id = currentID(views.chainSteps);
     for (const QJsonValue &value : views.chainActions) {
@@ -105,8 +102,8 @@ QJsonObject selectedAction() {
     return {};
 }
 
-// showActionDialog opens the dialog editing action, or a new action from the
-// request selected in the chain editor if action is empty (CHN-003).
+// showActionDialog edits action, or a new one from the selected request
+// (CHN-003).
 void showActionDialog(const QJsonObject &action) {
     if (views.chainRequests.size() < 2) {
         const QByteArray text = QCoreApplication::translate("ChainEditor", "An action needs two requests in the chain.").toUtf8();
@@ -126,7 +123,6 @@ void showActionDialog(const QJsonObject &action) {
         const QJsonObject request = views.chainRequests.at(idx).toObject();
         from->addItem(request[QStringLiteral("name")].toString(), request[QStringLiteral("id")].toString());
     }
-    // The target is a later request of the chain (CHN-016).
     const auto updateTargets = [from, to](const QString &selected) {
         to->clear();
         for (qsizetype idx = from->currentIndex() + 1; idx < views.chainRequests.size(); ++idx) {

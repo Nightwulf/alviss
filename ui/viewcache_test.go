@@ -9,8 +9,6 @@ import (
 	"nightwulf.org/alviss/model"
 )
 
-// blockSaves keeps pending saves from running until the returned function is
-// called.
 func blockSaves(t *testing.T, presenter *Presenter) func() {
 	t.Helper()
 	gate := make(chan struct{})
@@ -26,13 +24,10 @@ func blockSaves(t *testing.T, presenter *Presenter) func() {
 	return release
 }
 
-// lastKey returns the key the last view was shown with.
 func (fixture *displayFixture) lastKey() int64 {
 	return fixture.screen.keys[len(fixture.screen.keys)-1]
 }
 
-// forgottenKeys returns all keys whose documents the bridge was told to
-// discard, and whether it was told to discard all.
 func (fixture *displayFixture) forgottenKeys() ([]int64, bool) {
 	var keys []int64
 	all := false
@@ -45,8 +40,6 @@ func (fixture *displayFixture) forgottenKeys() ([]int64, bool) {
 }
 
 func TestKeptViews(t *testing.T) {
-	// twoRequests sends a request to /a and one to /b and returns them with
-	// the keys of their responses; the response of b is shown.
 	twoRequests := func(t *testing.T, fixture *displayFixture) (model.ULID, model.ULID, int64, int64) {
 		t.Helper()
 		first := addRequest(t, fixture.presenter, "a")

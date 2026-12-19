@@ -69,8 +69,7 @@ type Subscription struct {
 	path   ObjectPath
 	iface  string
 	member string
-	// C receives the bodies of the signals. Signals are dropped while it is
-	// full.
+	// C receives the bodies of the signals; signals are dropped while it is full.
 	C chan []any
 }
 
@@ -98,8 +97,7 @@ func SessionBus() (*Conn, error) {
 	return Dial(address)
 }
 
-// Dial connects to the bus at address, authenticates with SASL EXTERNAL and
-// registers with the bus.
+// Dial connects to the bus at address, authenticates and registers.
 func Dial(address string) (*Conn, error) {
 	network, target, err := parseAddress(address)
 	if err != nil {
@@ -127,9 +125,8 @@ func (err *Error) Error() string {
 	return fmt.Sprintf("dbus: %s: %s", err.Name, err.Message)
 }
 
-// Call calls the method member of iface on the object path of destination
-// with args, whose signature is derived from their types, and returns the
-// body of the reply.
+// Call calls the method member of iface on path of destination and returns
+// the body of the reply.
 func (conn *Conn) Call(ctx context.Context, destination string, path ObjectPath, iface, member string, args ...any) ([]any, error) {
 	signature := ""
 	for _, arg := range args {
@@ -176,8 +173,7 @@ func (conn *Conn) Call(ctx context.Context, destination string, path ObjectPath,
 	}
 }
 
-// Subscribe subscribes to the signal member of iface sent by the object
-// path, registering a match rule with the bus.
+// Subscribe subscribes to the signal member of iface sent by path.
 func (conn *Conn) Subscribe(ctx context.Context, path ObjectPath, iface, member string) (*Subscription, error) {
 	rule := fmt.Sprintf("type='signal',path='%s',interface='%s',member='%s'", path, iface, member)
 	subscription := &Subscription{conn: conn, rule: rule, path: path, iface: iface, member: member, C: make(chan []any, 16)}
@@ -245,8 +241,7 @@ func (conn *Conn) send(outgoing *message) error {
 	return err
 }
 
-// receive reads messages until the connection ends and hands replies to
-// their calls and signals to their subscriptions.
+// receive dispatches replies and signals until the connection ends.
 func (conn *Conn) receive() {
 	defer close(conn.done)
 	for {
@@ -423,8 +418,7 @@ func readMessage(reader io.Reader) (*message, error) {
 	return incoming, nil
 }
 
-// parseAddress returns the network and address of the first unix transport
-// in a D-Bus server address.
+// parseAddress returns the network and address of the first unix transport.
 func parseAddress(address string) (string, string, error) {
 	for _, entry := range strings.Split(address, ";") {
 		transport, parameters, found := strings.Cut(entry, ":")

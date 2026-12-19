@@ -8,9 +8,8 @@ import (
 // ErrInvalidJSON reports a text that is no JSON document.
 var ErrInvalidJSON = errors.New("the text is no valid JSON")
 
-// Segments returns the location a singular query selects, as segments from
-// the root, and whether the query is singular (CHN-004). Negative indexes
-// count from the end of an array.
+// Segments returns the segments a singular query selects and whether it is
+// singular (CHN-004).
 func (query *Query) Segments() ([]Segment, bool) {
 	if !query.Singular() {
 		return nil, false
@@ -27,9 +26,8 @@ func (query *Query) Segments() ([]Segment, bool) {
 	return segments, true
 }
 
-// Locate returns the byte offsets of the value at segments in the JSON text,
-// end exclusive, and whether it exists. Of duplicate member names, the last
-// one counts, as in Decode. Negative indexes count from the end of an array.
+// Locate returns the byte span of the value at segments in the JSON text and
+// whether it exists. Duplicate member names resolve as in Decode.
 func Locate(text []byte, segments []Segment) (start, end int, found bool, err error) {
 	if !json.Valid(text) {
 		return 0, 0, false, ErrInvalidJSON
@@ -45,8 +43,7 @@ type locator struct {
 	position int
 }
 
-// find returns the span of the value at segments below the value at the
-// current position.
+// find returns the span of the value at segments below the current position.
 func (scan *locator) find(segments []Segment) (start, end int, found bool) {
 	scan.space()
 	if len(segments) == 0 {

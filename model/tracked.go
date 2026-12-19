@@ -6,8 +6,6 @@ import (
 )
 
 // Tracked holds the saved and the working state of the values of an element.
-// The working state is edited; saving makes it the saved state. The zero
-// value holds two zero values.
 type Tracked[T any] struct {
 	saved   T
 	working T
@@ -33,15 +31,13 @@ func (tracked *Tracked[T]) SetWorking(values T) {
 	tracked.working = clone(values)
 }
 
-// Update applies change to both the saved and the working state, for changes
-// that are saved at once, such as removing the values of a deleted variable.
+// Update applies change to both states, for changes saved at once.
 func (tracked *Tracked[T]) Update(change func(values *T)) {
 	change(&tracked.saved)
 	change(&tracked.working)
 }
 
 // Modified reports whether the working state differs from the saved state.
-// Absent and empty lists count as equal.
 func (tracked *Tracked[T]) Modified() bool {
 	return !bytes.Equal(canonical(tracked.saved), canonical(tracked.working))
 }
@@ -56,8 +52,7 @@ func (tracked *Tracked[T]) Revert() {
 	tracked.working = clone(tracked.saved)
 }
 
-// canonical encodes values in a form in which equal values are byte-equal.
-// All value types are plain data whose JSON encoding cannot fail.
+// canonical encodes values so that equal values are byte-equal.
 func canonical(values any) []byte {
 	encoded, err := json.Marshal(values)
 	if err != nil {

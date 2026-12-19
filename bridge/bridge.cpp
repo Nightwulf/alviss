@@ -35,8 +35,7 @@ bool darkPalette() {
     return QApplication::palette().color(QPalette::Base).lightness() < 128;
 }
 
-// highlightColors returns colors with readable contrast on the background of
-// the current palette.
+// highlightColors returns colors readable on the current background.
 HighlightColors highlightColors() {
     if (darkPalette()) {
         return {QColor(0x6c, 0xb6, 0xff), QColor(0x7e, 0xe7, 0x87), QColor(0xf2, 0xa6, 0x5a),
@@ -48,9 +47,8 @@ HighlightColors highlightColors() {
 
 namespace {
 
-// applyDarkAppearance gives the whole user interface a dark color scheme
-// (PLAT-008). Only the palette is set; the configured widget style stays in
-// use.
+// applyDarkAppearance sets a dark palette, keeping the widget style
+// (PLAT-008).
 void applyDarkAppearance() {
     const QColor window(0x2b, 0x2b, 0x2b);
     const QColor base(0x1e, 0x1e, 0x1e);
@@ -99,8 +97,7 @@ namespace {
 // appearanceMode is "dark", "light" or "system" (PLAT-009).
 QString appearanceMode = QStringLiteral("dark");
 
-// applyAppearance applies appearanceMode without restart and highlights all
-// text again in colors fitting the new background.
+// applyAppearance applies appearanceMode and highlights all text again.
 void applyAppearance() {
     bool dark = appearanceMode != QLatin1String("light");
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
@@ -140,12 +137,9 @@ using namespace bridge_internal;
 
 void bridge_init(void) {
     application = new QApplication(argCount, argValues);
-    // The desktop file name lets Wayland compositors find the icon of the
-    // installed desktop file packaging/alviss.desktop.
+    // Lets Wayland compositors find the icon of packaging/alviss.desktop.
     QGuiApplication::setDesktopFileName(QStringLiteral("alviss"));
     applyAppearance();
-    // Where the appearance follows the system, a change of the system color
-    // scheme is applied at once (PLAT-010).
     QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, application, []() {
         if (appearanceMode == QLatin1String("system")) {
             applyAppearance();
@@ -156,7 +150,6 @@ void bridge_init(void) {
 void bridge_set_appearance(const char *mode, size_t length) {
     const QString previous = appearanceMode;
     appearanceMode = QString::fromUtf8(mode, static_cast<qsizetype>(length));
-    // Kept documents are highlighted in the old colors (RSP-036).
     if (appearanceMode != previous && views.responseView != nullptr) {
         views.responseView->clearCache();
     }

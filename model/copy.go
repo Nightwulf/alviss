@@ -5,8 +5,7 @@ import (
 	"strings"
 )
 
-// copyAPI returns a copy of api in which every identifier is new and every
-// reference to an element of api refers to its copy.
+// copyAPI returns a copy of api with new identifiers and remapped references.
 func copyAPI(api *API) (*API, error) {
 	ids := map[ULID]bool{}
 	collectAPIIDs(api, ids)
@@ -38,8 +37,8 @@ func copyAPI(api *API) (*API, error) {
 	return copied, nil
 }
 
-// copyItem returns a copy of item in which every identifier is new and every
-// reference to an element of item refers to its copy.
+// copyItem returns a copy of item with new identifiers and remapped
+// references.
 func copyItem(item Item) (Item, error) {
 	ids := map[ULID]bool{}
 	collectItemIDs(item, ids)
@@ -79,8 +78,7 @@ func remapItem(item Item, mapping map[ULID]ULID) Item {
 		}
 		return copied
 	case *Chain:
-		// The requests a chain refers to are copied only together with
-		// their API; otherwise the copy refers to the same requests.
+		// Requests stay shared unless their API is copied too.
 		copied := &Chain{ID: mapping[typed.ID], Name: typed.Name, Values: remapTracked(typed.Values, mapping)}
 		for _, id := range typed.Requests {
 			if replacement, ok := mapping[id]; ok {
@@ -99,8 +97,7 @@ func remapTracked[T any](tracked Tracked[T], mapping map[ULID]ULID) Tracked[T] {
 	return Tracked[T]{saved: remap(tracked.saved, mapping), working: remap(tracked.working, mapping)}
 }
 
-// remap returns a copy of values in which every identifier of mapping, as
-// own identifier or in a reference, is replaced by its new identifier.
+// remap returns a copy of values with the identifiers of mapping replaced.
 func remap[T any](values T, mapping map[ULID]ULID) T {
 	replacements := make([]string, 0, 2*len(mapping))
 	for from, to := range mapping {

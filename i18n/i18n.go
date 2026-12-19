@@ -7,11 +7,8 @@ import (
 	"strings"
 )
 
-// Tr returns the translation of text with its placeholders replaced by args.
-// Placeholders have the form %1 to %99 and refer to args by position, so that
-// a translation can change the order of the arguments. The sequence %%
-// produces a literal %. A placeholder without a matching argument is kept
-// unchanged. No translations exist yet, so text itself is used.
+// Tr returns text with the placeholders %1 to %99 replaced by args by
+// position and %% by %. Translations do not exist yet.
 func Tr(text string, args ...any) string {
 	var result strings.Builder
 	result.Grow(len(text))

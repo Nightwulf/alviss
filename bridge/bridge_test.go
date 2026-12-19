@@ -19,35 +19,22 @@ import (
 const (
 	goroutineCount    = 50
 	tasksPerGoroutine = 200
-	// largeBodySize is the body size the user interface must open without
-	// freezing, freezeLimit the longest acceptable delay of the UI thread.
-	largeBodySize = 50 << 20
-	freezeLimit   = 250 * time.Millisecond
-	// observationPeriod is how long the UI thread is observed while the
-	// large body loads.
+	largeBodySize     = 50 << 20
+	freezeLimit       = 250 * time.Millisecond
 	observationPeriod = 5 * time.Second
-	// displayLimit is the size of the displayed beginning of a long body.
-	displayLimit = 10 << 20
+	displayLimit      = 10 << 20
 
 	configuredStyle = "windows"
 )
 
-// runStarted is when TestMain started the application.
 var runStarted time.Time
 
-// textSource is a response source with a fixed text and fold regions, as
-// the presenter prepares them.
 type textSource struct {
-	text string
-	// limit is the length of the beginning displayed without view all.
+	text  string
 	limit int
-	// folds hold the first line, the last line and the level of every fold
-	// region.
 	folds [][3]int64
 }
 
-// matchResult is a search result with fixed matches, each given as line,
-// column, end line and end column on one line.
 type matchResult struct {
 	matches [][4]int64
 	folds   []int64
@@ -59,11 +46,7 @@ func init() {
 
 func TestMain(m *testing.M) {
 	os.Setenv("QT_QPA_PLATFORM", "offscreen")
-	// A style other than the default shows that the configured style stays in
-	// use.
 	os.Setenv("QT_STYLE_OVERRIDE", configuredStyle)
-	// The tests run once the application started through Run, so that Run
-	// itself is tested.
 	started := func() {
 		go func() {
 			result := m.Run()
@@ -107,8 +90,6 @@ func TestSplash(t *testing.T) {
 	})
 
 	t.Run("PLAT-011/the splash screen lies centered over the main window, smaller if the window is smaller", func(t *testing.T) {
-		// 1 × 1 becomes the minimum size of the main window, which depends on
-		// fonts and style.
 		for _, size := range [][2]int{{1200, 900}, {1, 1}} {
 			var window, area image.Rectangle
 			runOnUIThread(func() {
@@ -126,8 +107,6 @@ func TestSplash(t *testing.T) {
 	})
 }
 
-// The tests of the overlay shown while sending never wait for its timers:
-// they let the delay pass and set the elapsed time themselves.
 func TestSendingOverlay(t *testing.T) {
 	t.Run("MET-013/the overlay appears after the delay over the response column and counts with one decimal", func(t *testing.T) {
 		var before, after overlayState
@@ -268,8 +247,6 @@ func TestMainWindowLayout(t *testing.T) {
 			if minimums[idx] <= 0 || columns[idx] < minimums[idx] {
 				t.Errorf("column %d is %d pixels wide, below its minimum width %d", idx, columns[idx], minimums[idx])
 			}
-			// The window is small enough only if some minimum width exceeds
-			// the share of its column.
 			exceeded = exceeded || float64(minimums[idx]) > share*width
 		}
 		if !exceeded {
@@ -277,9 +254,6 @@ func TestMainWindowLayout(t *testing.T) {
 		}
 	})
 
-	// The views that could reach into the bands: the API editor with its
-	// title, an error message of two lines with a notice about the body, the
-	// warning about disabled TLS verification and the run list of a chain.
 	views := []struct {
 		name string
 		show func()
@@ -416,9 +390,6 @@ func TestShowLargeResponse(t *testing.T) {
 			action()
 			actionDuration = time.Since(started)
 		})
-		// Only the responsiveness of the UI thread while loading matters,
-		// not how long loading takes, so the UI thread is observed for a
-		// fixed period.
 		started := time.Now()
 		maxDelay := time.Duration(0)
 		loading := true
@@ -440,12 +411,10 @@ func TestShowLargeResponse(t *testing.T) {
 	observe(t, "showing the response", func() { ShowResponse(view, &textSource{text: text, limit: limit}, 0) })
 	observe(t, "enabling view all", func() { setViewAll(true) })
 	observe(t, "showing another response", func() { ShowResponse(view, &textSource{text: text, limit: limit}, 0) })
-	// An empty response stops loading the large one.
 	runOnUIThread(func() { ShowResponse(view, nil, 0) })
 }
 
 func TestFolding(t *testing.T) {
-	// The fold regions of this text have the levels 0 to 3.
 	text := strings.Join([]string{
 		`{`,
 		`  "a": [`,
@@ -563,7 +532,6 @@ func TestFolding(t *testing.T) {
 	})
 }
 
-// Size implements ResponseSource.
 func (source *textSource) Size(all bool) int64 {
 	if all {
 		return int64(len(source.text))
@@ -571,12 +539,10 @@ func (source *textSource) Size(all bool) int64 {
 	return int64(source.limit)
 }
 
-// LineCount implements ResponseSource.
 func (source *textSource) LineCount(all bool) int64 {
 	return int64(strings.Count(source.text[:source.Size(all)], "\n") + 1)
 }
 
-// Read implements ResponseSource. The test texts are ASCII.
 func (source *textSource) Read(offset, count int64) []byte {
 	end := min(offset+count, int64(len(source.text)))
 	if offset >= end {
@@ -585,7 +551,6 @@ func (source *textSource) Read(offset, count int64) []byte {
 	return []byte(source.text[offset:end])
 }
 
-// FoldAt implements ResponseSource.
 func (source *textSource) FoldAt(line int64, all bool) (int64, int, bool) {
 	for _, region := range source.folds {
 		if region[0] == line {
@@ -595,7 +560,6 @@ func (source *textSource) FoldAt(line int64, all bool) (int64, int, bool) {
 	return 0, 0, false
 }
 
-// FoldsOfLevel implements ResponseSource.
 func (source *textSource) FoldsOfLevel(level int, all bool) []int64 {
 	var lines []int64
 	for _, region := range source.folds {
@@ -606,8 +570,6 @@ func (source *textSource) FoldsOfLevel(level int, all bool) []int64 {
 	return lines
 }
 
-// luminance returns the relative luminance of an sRGB color as defined by
-// WCAG 2.
 func luminance(color uint32) float64 {
 	channel := func(value uint32) float64 {
 		linear := float64(value) / 255
@@ -619,7 +581,6 @@ func luminance(color uint32) float64 {
 	return 0.2126*channel(color>>16&0xFF) + 0.7152*channel(color>>8&0xFF) + 0.0722*channel(color&0xFF)
 }
 
-// contrast returns the WCAG 2 contrast ratio of two colors.
 func contrast(first, second uint32) float64 {
 	lighter, darker := luminance(first), luminance(second)
 	if darker > lighter {
@@ -676,7 +637,6 @@ func TestSearch(t *testing.T) {
 			clickFold(5, false)
 		})
 	}
-	// search searches and returns the serial of the search command sent.
 	search := func(t *testing.T, mode, expression string) int {
 		t.Helper()
 		commands = nil
@@ -804,7 +764,6 @@ func TestSearch(t *testing.T) {
 	})
 }
 
-// Segments implements SearchResult.
 func (result *matchResult) Segments(firstLine, lastLine int64) []int64 {
 	var values []int64
 	for idx, match := range result.matches {
@@ -815,7 +774,6 @@ func (result *matchResult) Segments(firstLine, lastLine int64) []int64 {
 	return values
 }
 
-// Match implements SearchResult.
 func (result *matchResult) Match(index int64) (int64, int64, int64, int64, bool) {
 	if index < 0 || index >= int64(len(result.matches)) {
 		return 0, 0, 0, 0, false
@@ -824,7 +782,6 @@ func (result *matchResult) Match(index int64) (int64, int64, int64, int64, bool)
 	return match[0], match[1], match[2], match[3], true
 }
 
-// FoldsContaining implements SearchResult.
 func (result *matchResult) FoldsContaining(index int64, all bool) []int64 {
 	return result.folds
 }
@@ -862,8 +819,6 @@ func TestWrappers(t *testing.T) {
 }
 
 func TestCallbacks(t *testing.T) {
-	// call calls the exported callback function with args, converting each
-	// to the C type of its parameter. Pointer parameters receive new values.
 	call := func(function any, args ...any) []reflect.Value {
 		value := reflect.ValueOf(function)
 		var in []reflect.Value
@@ -954,7 +909,6 @@ func TestCallbacks(t *testing.T) {
 	})
 }
 
-// icon returns the application icon.
 func icon(t *testing.T) []byte {
 	t.Helper()
 	data, err := os.ReadFile("../media/alviss.png")
@@ -1304,7 +1258,6 @@ func TestChainRunList(t *testing.T) {
 		var lines []string
 		var shown bool
 		runOnUIThread(func() { lines, shown = chainRunState() })
-		// The decimal separator of durations follows the locale.
 		for idx := range lines {
 			lines[idx] = strings.ReplaceAll(lines[idx], ",0 ms", ".0 ms")
 		}
@@ -1714,8 +1667,6 @@ func TestHighlightingIsNoChange(t *testing.T) {
 		handlers.EditorChanged = func(state string) { states = append(states, state) }
 	})
 	t.Cleanup(func() { runOnUIThread(func() { handlers.EditorChanged = nil }) })
-	// The editor would report the body with \n instead of \r\n, which
-	// differs from the stored body.
 	show := func() {
 		ShowRequest(`{"id":"r","name":"request","method":"POST","url":"{{base}}/x","body":{"type":"json","text":"{\r\n  \"a\": \"{{value}}\"\r\n}"}}`)
 	}
@@ -1775,8 +1726,6 @@ func TestRequestBodyHighlighting(t *testing.T) {
 			ShowRequest(string(encoded))
 		})
 	}
-	// colorsAt returns the colors at positions, 0 for a character without a
-	// color of its own.
 	colorsAt := func(positions ...int) []uint32 {
 		var result []uint32
 		runOnUIThread(func() {
@@ -1787,8 +1736,6 @@ func TestRequestBodyHighlighting(t *testing.T) {
 		})
 		return result
 	}
-	// Positions in jsonBody: the key "name", the x in the string value, the
-	// expression in it and the number 3.
 	jsonPositions := []int{2, 10, 13, 36}
 	jsonColors := []uint32{key, str, key, number}
 
@@ -1801,7 +1748,6 @@ func TestRequestBodyHighlighting(t *testing.T) {
 
 	t.Run("HTTP-031/an XML body is highlighted", func(t *testing.T) {
 		show("xml", xmlBody, "")
-		// The tag, the attribute, its value and the expression.
 		if got, want := colorsAt(1, 7, 10, 16), []uint32{key, literal, str, key}; !reflect.DeepEqual(got, want) {
 			t.Errorf("colors %06x, want %06x", got, want)
 		}
@@ -1841,8 +1787,6 @@ func TestRequestBodyHighlighting(t *testing.T) {
 }
 
 func TestResponseFoldState(t *testing.T) {
-	// The fold regions of TestFolding, followed by 200 lines, so that the
-	// view can scroll.
 	lines := []string{`{`, `  "a": [`, `    {`, `      "b": 1`, `    },`, `    {`, `      "c": [`, `        2`, `      ]`, `    }`, `  ],`,
 		`  "d": {`, `    "e": 3`, `  }`, `}`}
 	for idx := range 200 {
@@ -1851,14 +1795,10 @@ func TestResponseFoldState(t *testing.T) {
 	text := strings.Join(lines, "\n")
 	folds := [][3]int64{{0, 14, 0}, {1, 10, 1}, {2, 4, 2}, {5, 9, 2}, {6, 8, 3}, {11, 13, 1}}
 	var commands []string
-	// The main window is shown once, because showing it again replaces the
-	// response view with its retained views.
 	runOnUIThread(func() {
 		showMainWindow()
 		handlers.Command = func(command string) { commands = append(commands, command) }
 	})
-	// reset shows no response and discards all retained views, so that every
-	// case starts without them.
 	reset := func() {
 		runOnUIThread(func() {
 			ShowResponse(`{"state":"none"}`, nil, 0)
@@ -1894,8 +1834,6 @@ func TestResponseFoldState(t *testing.T) {
 		runOnUIThread(func() { all = viewAllChecked() })
 		return all
 	}
-	// leave shows the response key with view all enabled and the fold
-	// regions at lines 1 and 11 collapsed.
 	leave := func(t *testing.T, key int64) {
 		t.Helper()
 		show(truncatedView, key)
@@ -1932,8 +1870,6 @@ func TestResponseFoldState(t *testing.T) {
 		reset()
 	})
 
-	// Every way the bridge discards a retained view, while the response 2
-	// is shown.
 	discards := []struct {
 		name    string
 		discard func()
@@ -2008,6 +1944,4 @@ func TestResponseFoldState(t *testing.T) {
 	})
 }
 
-// truncatedView describes a JSON response whose body is shortened, so that
-// view all is offered.
 const truncatedView = `{"state":"ok","language":"json","truncated":true}`

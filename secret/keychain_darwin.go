@@ -114,12 +114,11 @@ const (
 	statusUserCanceled = -128
 )
 
-// Keychain keeps secret values as generic passwords in the Keychain of macOS
-// (SEC-004, SPECS Appendix C.3). It is safe for concurrent use.
+// Keychain keeps secret values in the Keychain of macOS (SEC-004, SPECS
+// Appendix C.3). It is safe for concurrent use.
 type Keychain struct{}
 
-// NewSystem returns the secret store of the operating system: the Keychain
-// (SEC-004).
+// NewSystem returns the Keychain (SEC-004).
 func NewSystem() Store {
 	return Keychain{}
 }

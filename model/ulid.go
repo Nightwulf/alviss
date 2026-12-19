@@ -26,12 +26,10 @@ var (
 	defaultGenerator = NewGenerator()
 )
 
-// ULID is an identifier in its textual form: 26 characters of upper case
-// Crockford Base32, as defined by the ulid rule of SPECS Appendix B.
+// ULID is an identifier in its textual form (SPECS Appendix B).
 type ULID string
 
-// Generator creates ULIDs that sort in generation order. It is safe for
-// concurrent use.
+// Generator creates ULIDs in ascending order. It is safe for concurrent use.
 type Generator struct {
 	mutex      sync.Mutex
 	now        func() time.Time
@@ -41,16 +39,12 @@ type Generator struct {
 	lastRandom [10]byte
 }
 
-// NewGenerator returns a generator that uses the system clock and a
-// cryptographically secure random source.
+// NewGenerator returns a generator using the system clock and crypto/rand.
 func NewGenerator() *Generator {
 	return &Generator{now: time.Now, random: rand.Reader}
 }
 
-// Next returns a new ULID. If the clock has not advanced since the previous
-// ULID, or has gone backwards, Next increments the random component of the
-// previous ULID, so that ULIDs sort in generation order. If the random
-// component cannot be incremented any further, Next returns ErrULIDOverflow.
+// Next returns a new ULID greater than the previous one, or ErrULIDOverflow.
 func (gen *Generator) Next() (ULID, error) {
 	gen.mutex.Lock()
 	defer gen.mutex.Unlock()
@@ -79,9 +73,7 @@ func NewULID() (ULID, error) {
 	return defaultGenerator.Next()
 }
 
-// ParseULID returns text as ULID if it is valid according to the ulid rule of
-// SPECS Appendix B. Otherwise it returns an error wrapping ErrInvalidULID that
-// names the cause.
+// ParseULID returns text as ULID, or an error wrapping ErrInvalidULID.
 func ParseULID(text string) (ULID, error) {
 	for offset, char := range text {
 		if char > 0x7F || !isULIDChar(byte(char)) {
@@ -116,8 +108,7 @@ func encode(millis uint64, random [10]byte) ULID {
 	return ULID(text[:])
 }
 
-// bitsAt returns the five bits of value starting at bit shift, counted from
-// the least significant bit. Bits beyond the 128 bits of value are zero.
+// bitsAt returns the five bits of value from bit shift on, zero beyond 128.
 func bitsAt(value [16]byte, shift uint) byte {
 	var result byte
 	for bit := range uint(5) {

@@ -7,8 +7,7 @@ import (
 	"io"
 )
 
-// Object is a JSON object that keeps the order of its members, so that
-// wildcard and descendant selectors return nodes in document order.
+// Object is a JSON object that keeps the order of its members.
 type Object struct {
 	Members []Member
 }
@@ -19,10 +18,8 @@ type Member struct {
 	Value any
 }
 
-// Decode decodes a JSON text into a value for Select: objects become
-// *Object, arrays []any, numbers json.Number, and strings, booleans and null
-// the values encoding/json uses. Of duplicate member names, the last one is
-// kept at the position of the first.
+// Decode decodes a JSON text for Select: objects become *Object, numbers
+// json.Number. Of duplicate member names, the last one counts.
 func Decode(text []byte) (any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(text))
 	decoder.UseNumber()

@@ -221,7 +221,6 @@ func TestBrunoArchives(t *testing.T) {
 		if api.Name != "Tree Shop" || !reflect.DeepEqual(top, []string{"health", "old orders", "list orders"}) {
 			t.Fatalf("API %s, items = %v", api.Name, top)
 		}
-		// The header of the folder Orders reaches the requests of its subfolder.
 		for _, name := range []string{"old orders", "list orders"} {
 			if headers := find(api, name).Values.Saved().Headers; len(headers) == 0 {
 				t.Errorf("%s has no header of the folder", name)
@@ -313,7 +312,6 @@ func TestVariableValue(t *testing.T) {
 	})
 }
 
-// zipOf returns a ZIP archive holding files.
 func zipOf(t *testing.T, files map[string]string) []byte {
 	t.Helper()
 	var buffer bytes.Buffer

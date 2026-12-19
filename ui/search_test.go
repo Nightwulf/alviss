@@ -103,9 +103,6 @@ func TestSearchText(t *testing.T) {
 }
 
 func TestSearchFolds(t *testing.T) {
-	// The pretty-printed text has the lines
-	//   0 {   1 "a": [   2 {   3 "b": 1   4 },   5 {   6 "c": "needle"
-	//   7 }   8 ],   9 "d": {   10 "e": 3   11 }   12 }
 	text := newResponseText(`{"a":[{"b":1},{"c":"needle"}],"d":{"e":3}}`, languageJSON, defaultDisplayLimit)
 
 	t.Run("SRCH-009/every fold region containing a match is expanded", func(t *testing.T) {

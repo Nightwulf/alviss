@@ -1,6 +1,5 @@
-// Package template parses and evaluates templates according to SPECS
-// Appendix B: the syntax tree, the conversion between display form and
-// storage form, and the evaluation with context-aware encoding.
+// Package template parses, converts and evaluates templates (SPECS Appendix
+// B).
 package template
 
 import (
@@ -48,8 +47,7 @@ type Part struct {
 type Expression struct {
 	Namespace string
 	Targets   []Target
-	// Start and End delimit the expression including its braces as byte
-	// offsets into the source.
+	// Start and End delimit the expression with its braces in the source.
 	Start int
 	End   int
 }
@@ -58,15 +56,14 @@ type Expression struct {
 type Target struct {
 	Name string
 	ID   model.ULID
-	// Start and End delimit the target as byte offsets into the source.
+	// Start and End delimit the target in the source.
 	Start int
 	End   int
 }
 
 // SyntaxError describes an error in a template (TPL-008).
 type SyntaxError struct {
-	// Start is the byte offset of the opening of the erroneous expression,
-	// Offset the byte offset of the error itself.
+	// Start is the offset of the erroneous expression, Offset that of the error.
 	Start   int
 	Offset  int
 	Message string
@@ -264,9 +261,8 @@ func Parse(text string, form Form) (*Template, error) {
 	return parsed, nil
 }
 
-// Scan parses text leniently: an opening that starts no valid expression is
-// reported and kept as literal text, and targets may be written in either
-// form. Scan is used where text is being edited.
+// Scan parses text being edited leniently: invalid openings are reported and
+// kept as text, and targets may be in either form.
 func Scan(text string) (*Template, []*SyntaxError) {
 	parsed := &Template{Source: text}
 	var errs []*SyntaxError

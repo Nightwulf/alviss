@@ -28,8 +28,8 @@ func (workspace *Workspace) AddSecret(api ULID, name string) (*Declaration, erro
 	return workspace.addDeclaration(api, name, true)
 }
 
-// RenameDeclaration renames the variable or secret id. Its identifier stays
-// unchanged, so that all references stay valid.
+// RenameDeclaration renames the variable or secret id, keeping its
+// identifier.
 func (workspace *Workspace) RenameDeclaration(id ULID, name string) error {
 	declaration, api, secret := workspace.Declaration(id)
 	if declaration == nil {
@@ -42,8 +42,7 @@ func (workspace *Workspace) RenameDeclaration(id ULID, name string) error {
 	return nil
 }
 
-// DeleteDeclaration removes the variable or secret id together with its
-// values in all environments of its API.
+// DeleteDeclaration removes the variable or secret id with its values.
 func (workspace *Workspace) DeleteDeclaration(id ULID) error {
 	declaration, api, secret := workspace.Declaration(id)
 	if declaration == nil {
@@ -91,8 +90,7 @@ func (workspace *Workspace) AddEnvironment(api ULID, name string) (*Environment,
 // never renamed (ENV-013).
 const DefaultBaseEnvironmentName = "Base environment"
 
-// EnvironmentName returns the name of environment, DefaultBaseEnvironmentName
-// for a base environment without name (ENV-013).
+// EnvironmentName returns the name of environment (ENV-013).
 func (api *API) EnvironmentName(environment *Environment) string {
 	if environment == api.BaseEnvironment && environment.Name == "" {
 		return DefaultBaseEnvironmentName
@@ -114,8 +112,7 @@ func (workspace *Workspace) RenameEnvironment(id ULID, name string) error {
 	return nil
 }
 
-// DeleteEnvironment removes the named environment id. The base environment
-// cannot be removed.
+// DeleteEnvironment removes the named environment id.
 func (workspace *Workspace) DeleteEnvironment(id ULID) error {
 	environment, api := workspace.Environment(id)
 	if environment == nil || environment == api.BaseEnvironment {
@@ -148,7 +145,7 @@ func (workspace *Workspace) Declaration(id ULID) (*Declaration, *API, bool) {
 	return nil, nil, false
 }
 
-// Environment returns the environment id, including base environments, and
+// Environment returns the environment id, base environments included, and
 // its API.
 func (workspace *Workspace) Environment(id ULID) (*Environment, *API) {
 	for _, api := range workspace.APIs {
@@ -161,8 +158,7 @@ func (workspace *Workspace) Environment(id ULID) (*Environment, *API) {
 	return nil, nil
 }
 
-// Environment returns the environment id of the API, including the base
-// environment, or nil.
+// Environment returns the environment id of the API, or nil.
 func (api *API) Environment(id ULID) *Environment {
 	for _, environment := range allEnvironments(api) {
 		if environment.ID == id {
@@ -188,9 +184,8 @@ func (api *API) DeclaresVariable(id ULID) bool {
 	return false
 }
 
-// VariableValue returns the working value of the variable id in the
-// environment active, or in the base environment if active supplies none
-// (ENV-003). It reports false if neither supplies a value.
+// VariableValue returns the working value of the variable id in active,
+// falling back to the base environment (ENV-003).
 func (api *API) VariableValue(id, active ULID) (string, bool) {
 	for _, environment := range []*Environment{api.Environment(active), api.BaseEnvironment} {
 		if environment == nil {
@@ -205,8 +200,8 @@ func (api *API) VariableValue(id, active ULID) (string, bool) {
 	return "", false
 }
 
-// BaseURL returns the working base URL of the environment active, or of the
-// base environment if active defines none (ENV-004).
+// BaseURL returns the working base URL of active, falling back to the base
+// environment (ENV-004).
 func (api *API) BaseURL(active ULID) string {
 	if source := api.BaseURLSource(active); source != nil {
 		return source.Values.Working().BaseURL
@@ -214,9 +209,8 @@ func (api *API) BaseURL(active ULID) string {
 	return ""
 }
 
-// BaseURLSource returns the environment whose base URL BaseURL returns: the
-// environment active if it defines a base URL, otherwise the base
-// environment (ENV-004, HTTP-024).
+// BaseURLSource returns the environment whose base URL BaseURL returns
+// (ENV-004, HTTP-024).
 func (api *API) BaseURLSource(active ULID) *Environment {
 	if environment := api.Environment(active); environment != nil && environment.Values.Working().BaseURL != "" {
 		return environment
@@ -225,8 +219,7 @@ func (api *API) BaseURLSource(active ULID) *Environment {
 }
 
 // EnvironmentHeaders returns the working headers of the base environment,
-// replaced by headers of the same name of the environment active (ENV-011).
-// active may be empty or the base environment for the base environment only.
+// overridden by those of active (ENV-011).
 func (api *API) EnvironmentHeaders(active ULID) []InheritedHeader {
 	var headers []InheritedHeader
 	if api.BaseEnvironment != nil {
@@ -275,9 +268,8 @@ func checkDeclarationName(api *API, name string, secret bool, except ULID) error
 	return nil
 }
 
-// checkEnvironmentName checks that name is not empty and differs from the
-// names of all environments of api except except, the base environment
-// included (ENV-013).
+// checkEnvironmentName checks that name is not empty and unique among the
+// environments of api except except (ENV-013).
 func checkEnvironmentName(api *API, name string, except ULID) error {
 	if strings.TrimSpace(name) == "" {
 		return ErrEmptyName

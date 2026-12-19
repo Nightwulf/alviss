@@ -1,6 +1,4 @@
-// Package dbus is a minimal D-Bus client covering only what the Secret
-// Service backend needs: connecting to the session bus with SASL EXTERNAL,
-// marshalling the required types, calling methods and receiving signals.
+// Package dbus is a minimal D-Bus client for the Secret Service backend.
 package dbus
 
 import (
@@ -36,8 +34,8 @@ type byteOrder interface {
 	binary.AppendByteOrder
 }
 
-// encoder appends marshalled values to data. Alignment is relative to the
-// start of data, which is the start of the message.
+// encoder appends marshalled values to data, aligned relative to the start of
+// the message.
 type encoder struct {
 	order byteOrder
 	data  []byte
@@ -270,8 +268,7 @@ func (dec *decoder) value(signature string) (any, error) {
 	return nil, fmt.Errorf("%w: %q", errSignature, signature)
 }
 
-// array reads an array: []byte for bytes, map[any]any for dictionaries and
-// []any otherwise.
+// array reads an array as []byte, map[any]any or []any.
 func (dec *decoder) array(element string) (any, error) {
 	length, err := dec.uint32()
 	if err != nil {
@@ -375,8 +372,7 @@ func MakeVariant(value any) (Variant, error) {
 	return Variant{Signature: Signature(signature), Value: value}, err
 }
 
-// SignatureOf returns the signature of value, which must be one of the types
-// this package marshals.
+// SignatureOf returns the signature of value of a type this package marshals.
 func SignatureOf(value any) (string, error) {
 	switch typed := value.(type) {
 	case byte:
@@ -435,8 +431,7 @@ func splitSignature(signature string) ([]string, error) {
 	return types, nil
 }
 
-// completeType returns the length of the single complete type at the start
-// of signature.
+// completeType returns the length of the complete type starting signature.
 func completeType(signature string) (int, error) {
 	if signature == "" {
 		return 0, fmt.Errorf("%w: incomplete", errSignature)

@@ -16,13 +16,9 @@ import (
 // errNotConfirmed reports a send operation the user aborted.
 var errNotConfirmed = errors.New("not confirmed")
 
-// chainToken obtains the value of the chain authentication of request and
-// passes it to done on the UI thread, or an empty value if the request has
-// no chain authentication (AUTH-015). The retained response of the last
-// request of the chain is used while it is valid (AUTH-019); without one or
-// after its expiry the user is asked to run the chain first (AUTH-020);
-// without determinable expiry the chain runs without asking (AUTH-022). The
-// value of a response just obtained is used without checking it (AUTH-023).
+// chainToken passes the value of the chain authentication of request to done
+// on the UI thread, from a valid retained response or after running the chain
+// (AUTH-015, AUTH-019 to AUTH-023).
 func (presenter *Presenter) chainToken(ctx context.Context, request *model.Request, api *model.API, done func(value string, err error)) {
 	authentication := presenter.effectiveAuth(request, api)
 	if authentication == nil || authentication.Type != model.AuthChain {
@@ -77,17 +73,15 @@ func (presenter *Presenter) chainToken(ctx context.Context, request *model.Reque
 	})
 }
 
-// effectiveAuth returns the authentication applied to request of api in the
-// active environment.
+// effectiveAuth returns the authentication applied to request.
 func (presenter *Presenter) effectiveAuth(request *model.Request, api *model.API) *model.Auth {
 	inheritance, _ := presenter.workspace.InheritedIn(request.ID, presenter.activeEnvironment(api).ID)
 	authentication, _ := model.EffectiveAuth(inheritance, request.Values.Working().Auth, request.ID)
 	return authentication
 }
 
-// loadRetained reads the retained response of the request id after all
-// pending saves and passes its time of receipt and body to then on the UI
-// thread.
+// loadRetained passes the retained response of the request id to then after
+// pending saves.
 func (presenter *Presenter) loadRetained(id model.ULID, then func(received time.Time, body []byte, found bool)) {
 	responses := presenter.responses
 	if responses == nil {
@@ -103,10 +97,8 @@ func (presenter *Presenter) loadRetained(id model.ULID, then func(received time.
 	})
 }
 
-// runAuthChain sends the requests of chain in order with its actions, as a
-// part of the send operation of ctx, and passes the body of the response of
-// its last request to finished (AUTH-020, AUTH-022). Requests marked warn
-// before execute are confirmed (HTTP-026).
+// runAuthChain runs chain within the send operation of ctx and passes the
+// last body to finished (AUTH-020, AUTH-022, HTTP-026).
 func (presenter *Presenter) runAuthChain(ctx context.Context, chain *model.Chain, api *model.API, finished func(body []byte, err error)) {
 	if len(chain.InvalidActions()) > 0 {
 		finished(nil, errors.New(i18n.Tr("The chain %1 has invalid actions.", chain.Name)))
@@ -155,8 +147,7 @@ func (presenter *Presenter) runAuthChain(ctx context.Context, chain *model.Chain
 	step(0, nil)
 }
 
-// tokenAdjust returns the adjustment applying the value of a chain
-// authentication, followed by the actions of a chain run, if any (CHN-019).
+// tokenAdjust applies the chain token, then the actions, if any (CHN-019).
 func tokenAdjust(value string, actions func(prepared *resolve.Outgoing) error) func(prepared *resolve.Outgoing) error {
 	return func(prepared *resolve.Outgoing) error {
 		resolve.ApplyChainToken(prepared, value)

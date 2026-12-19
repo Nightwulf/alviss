@@ -18,9 +18,7 @@ import (
 )
 
 // SecretStores returns the secret store for the workspace file at path, or
-// nil if no secret store is available (SEC-006). A store that needs a master
-// password asks for it through prompt. It must not block; a store connects
-// when it is used.
+// nil (SEC-006). It must not block.
 type SecretStores func(path string, prompt secret.PasswordPrompt) secret.Store
 
 // locker is implemented by stores that can be locked, such as the vault.
@@ -41,16 +39,15 @@ type secretStates struct {
 	Error  string                     `json:"error,omitempty"`
 }
 
-// secretRecorder records the secret addresses a request needs. It pretends
-// that only the base environment supplies values, so that both the active
-// and the base environment are recorded (ENV-003).
+// secretRecorder records the secret addresses of a request in the active and
+// the base environment (ENV-003).
 type secretRecorder struct {
 	workspace model.ULID
 	addresses map[secret.Address]bool
 }
 
-// fetchedSecrets holds the values of secrets read from the store and
-// records the values used, so that they can be masked (SEC-012).
+// fetchedSecrets holds the read secrets and records the used ones for masking
+// (SEC-012).
 type fetchedSecrets struct {
 	workspace model.ULID
 	values    map[secret.Address]string
@@ -77,9 +74,8 @@ func (fetched *fetchedSecrets) source(api *model.API, environment *model.Environ
 	return value, ok, nil
 }
 
-// askPassword asks the user for the master password of the vault on the UI
-// thread and waits for the answer. It implements secret.PasswordPrompt and is
-// called from goroutines only (SEC-008).
+// askPassword asks for the master password on the UI thread. It is called
+// from goroutines only (SEC-008).
 func (presenter *Presenter) askPassword(ctx context.Context, create, retry bool) (string, error) {
 	text := i18n.Tr("Enter the master password of the vault of this workspace.")
 	switch {
@@ -109,8 +105,7 @@ func (presenter *Presenter) askPassword(ctx context.Context, create, retry bool)
 	}
 }
 
-// openStore opens the secret store of the open workspace. Whether a store of
-// the system can be reached is checked in a goroutine (SEC-006).
+// openStore opens the secret store of the open workspace (SEC-006).
 func (presenter *Presenter) openStore() {
 	presenter.releaseStore()
 	if presenter.stores == nil || presenter.workspace == nil {
@@ -137,9 +132,8 @@ func (presenter *Presenter) openStore() {
 	}()
 }
 
-// settingsStore implements SecretStores according to the settings: the
-// vault next to the workspace file or the secret store of the system
-// (SEC-004, SEC-005).
+// settingsStore returns the vault or the system store as set (SEC-004,
+// SEC-005).
 func (presenter *Presenter) settingsStore(path string, prompt secret.PasswordPrompt) secret.Store {
 	if presenter.settings.SecretStore == state.SecretStoreVault {
 		return secret.NewVault(path, prompt, time.Duration(presenter.settings.VaultLockMinutes)*time.Minute)
@@ -147,8 +141,7 @@ func (presenter *Presenter) settingsStore(path string, prompt secret.PasswordPro
 	return secret.NewSystem()
 }
 
-// releaseStore locks the secret store of the workspace being closed in a
-// goroutine, because locking waits for running accesses.
+// releaseStore locks the secret store of the closed workspace in a goroutine.
 func (presenter *Presenter) releaseStore() {
 	if store, ok := presenter.store.(locker); ok {
 		go store.Lock()
@@ -157,8 +150,7 @@ func (presenter *Presenter) releaseStore() {
 	presenter.storeProblem = ""
 }
 
-// secretAddresses returns the addresses of the secret values request needs
-// in its API and active environment.
+// secretAddresses returns the addresses of the secrets request needs.
 func (presenter *Presenter) secretAddresses(request *model.Request, api *model.API) []secret.Address {
 	recorder := &secretRecorder{workspace: presenter.workspace.ID, addresses: map[secret.Address]bool{}}
 	refs := resolve.NewReferences(presenter.workspace, api, presenter.activeEnvironment(api), recorder.source)
@@ -171,8 +163,7 @@ func (presenter *Presenter) secretAddresses(request *model.Request, api *model.A
 	return addresses
 }
 
-// showSecretStates reads in a goroutine which secrets of api have values and
-// shows it in the API editor.
+// showSecretStates shows which secrets of api have values.
 func (presenter *Presenter) showSecretStates(api *model.API) {
 	store := presenter.store
 	generation := presenter.generation
@@ -208,8 +199,7 @@ func (presenter *Presenter) showSecretStates(api *model.API) {
 	}()
 }
 
-// setSecret stores or, for an empty value, deletes the value of a secret in
-// an environment.
+// setSecret stores or deletes the value of a secret in an environment.
 func (presenter *Presenter) setSecret(secretID, environmentID model.ULID, value string, remove bool) {
 	address, label, ok := presenter.secretAddress(secretID, environmentID)
 	store := presenter.store
@@ -241,8 +231,7 @@ func (presenter *Presenter) setSecret(secretID, environmentID model.ULID, value 
 	}()
 }
 
-// revealSecret reads the value of a secret in a goroutine and shows it
-// unmasked in the API editor (SEC-011).
+// revealSecret shows the value of a secret unmasked (SEC-011).
 func (presenter *Presenter) revealSecret(secretID, environmentID model.ULID) {
 	address, _, ok := presenter.secretAddress(secretID, environmentID)
 	store := presenter.store
@@ -266,9 +255,8 @@ func (presenter *Presenter) revealSecret(secretID, environmentID model.ULID) {
 	}()
 }
 
-// deleteSecret deletes a secret declaration after confirmation, listing the
-// elements referencing it (ORG-011), and its values in the secret store
-// (SEC-015).
+// deleteSecret deletes a secret and its values after confirmation (ORG-011,
+// SEC-015).
 func (presenter *Presenter) deleteSecret(id model.ULID) {
 	if !presenter.writable() {
 		return
@@ -300,8 +288,7 @@ func (presenter *Presenter) deleteSecret(id model.ULID) {
 	})
 }
 
-// deleteSecretValues deletes values from the secret store in a goroutine
-// (SEC-015).
+// deleteSecretValues deletes values from the secret store (SEC-015).
 func (presenter *Presenter) deleteSecretValues(addresses []secret.Address) {
 	store := presenter.store
 	if store == nil || len(addresses) == 0 {
@@ -333,8 +320,7 @@ func (presenter *Presenter) apiAddresses(api *model.API) []secret.Address {
 	return addresses
 }
 
-// secretAddress returns the address and label of the value of a secret in an
-// environment of the same API.
+// secretAddress returns the address and label of a secret in an environment.
 func (presenter *Presenter) secretAddress(secretID, environmentID model.ULID) (secret.Address, secret.Label, bool) {
 	if presenter.workspace == nil {
 		return secret.Address{}, secret.Label{}, false
@@ -368,15 +354,13 @@ func fetchSecrets(ctx context.Context, store secret.Store, workspace model.ULID,
 	return fetched
 }
 
-// assumedSecrets is the secret source of the editors, which never access the
-// secret store: every secret is assumed to have a masked value.
+// assumedSecrets assumes a masked value for every secret in the editors.
 func assumedSecrets(*model.API, *model.Environment, *model.Declaration) (string, bool, error) {
 	return resolve.SecretMask, true, nil
 }
 
-// maskSecrets replaces every occurrence of the values in text, also in their
-// encoded forms, by the mask, after replacing the keys of replacements by
-// their values (SEC-012).
+// maskSecrets masks the values and their encoded forms in text, after
+// applying replacements (SEC-012).
 func maskSecrets(text string, values []string, replacements map[string]string) string {
 	for sent, shown := range replacements {
 		text = strings.ReplaceAll(text, sent, shown)
@@ -390,8 +374,7 @@ func maskSecrets(text string, values []string, replacements map[string]string) s
 		forms = append(forms, value, url.QueryEscape(value), url.PathEscape(value), template.EscapeJSON(value),
 			strings.Trim(string(escaped), `"`), base64.StdEncoding.EncodeToString([]byte(value)))
 	}
-	// Longer forms first, so that a value contained in another is masked as
-	// part of the longer one.
+	// Longer forms first.
 	sort.Slice(forms, func(left, right int) bool { return len(forms[left]) > len(forms[right]) })
 	for _, form := range forms {
 		if form != "" {

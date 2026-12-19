@@ -20,8 +20,8 @@ const (
 	spanError      = "error"
 )
 
-// span is a highlighted part of a template in an editor. Start and Length
-// count UTF-16 code units, as the editors do.
+// span is a highlighted part of a template; Start and Length count UTF-16
+// code units.
 type span struct {
 	Start   int    `json:"start"`
 	Length  int    `json:"length"`
@@ -29,8 +29,8 @@ type span struct {
 	Message string `json:"message,omitempty"`
 }
 
-// completions are the completions offered at the cursor. They replace the
-// text from Start to the cursor, counted in UTF-16 code units.
+// completions are the completions at the cursor, replacing the text from
+// Start in UTF-16 code units.
 type completions struct {
 	Start int          `json:"start"`
 	Items []completion `json:"items"`
@@ -42,9 +42,7 @@ type completion struct {
 }
 
 // TemplateSpans returns the expressions, undefined references and syntax
-// errors in text, a template in display form, as JSON array of spans
-// (TPL-008, TPL-009, TPL-014). References are resolved in the API of the
-// selected element.
+// errors of text in display form as JSON (TPL-008, TPL-009, TPL-014).
 func (presenter *Presenter) TemplateSpans(text string) string {
 	parsed, errs := template.Scan(text)
 	spans := []span{}
@@ -74,10 +72,8 @@ func (presenter *Presenter) TemplateSpans(text string) string {
 	return string(encoded)
 }
 
-// TemplateHover describes the expression or syntax error at position, given
-// in UTF-16 code units, of text: the resolved value of an expression, masked
-// for secrets (TPL-015), or why it cannot be resolved. It returns an empty
-// string if there is nothing at position.
+// TemplateHover describes the expression or syntax error at the UTF-16
+// position of text, secrets masked, or returns "" (TPL-015).
 func (presenter *Presenter) TemplateHover(text string, position int) string {
 	offset := byteOffset(text, position)
 	parsed, errs := template.Scan(text)
@@ -107,9 +103,8 @@ func (presenter *Presenter) TemplateHover(text string, position int) string {
 	return ""
 }
 
-// TemplateCompletions returns the completions of namespaces and names for an
-// expression being typed at position, given in UTF-16 code units, of text as
-// JSON (TPL-016).
+// TemplateCompletions returns the completions at the UTF-16 position of text
+// as JSON (TPL-016).
 func (presenter *Presenter) TemplateCompletions(text string, position int) string {
 	result := completions{Items: []completion{}}
 	refs := presenter.selectionReferences()
@@ -140,8 +135,7 @@ func (presenter *Presenter) TemplateCompletions(text string, position int) strin
 	return string(encoded)
 }
 
-// selectionReferences returns the references in the context of the API
-// owning the selected element, or nil.
+// selectionReferences returns the references of the selected API, or nil.
 func (presenter *Presenter) selectionReferences() *resolve.References {
 	if presenter.workspace == nil {
 		return nil
@@ -165,8 +159,7 @@ func validSegments(segments []string) bool {
 	return true
 }
 
-// utf16Range converts the byte range from start to end of text into a start
-// and a length in UTF-16 code units.
+// utf16Range converts a byte range of text into UTF-16 start and length.
 func utf16Range(text string, start, end int) (int, int) {
 	first := utf16Length(text[:start])
 	return first, utf16Length(text[:end]) - first
@@ -180,8 +173,7 @@ func utf16Length(text string) int {
 	return length
 }
 
-// byteOffset converts a position in UTF-16 code units of text into a byte
-// offset.
+// byteOffset converts a UTF-16 position of text into a byte offset.
 func byteOffset(text string, position int) int {
 	units := 0
 	for offset, char := range text {

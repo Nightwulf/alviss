@@ -59,17 +59,13 @@ private:
     Language currentLanguage = Language::Text;
 };
 
-// The response view loads the displayed text from Go in portions, so that
-// the event loop keeps running. The size of the portions adapts to the time
-// inserting takes, so that each portion keeps the UI thread busy for about
-// loadBudget only, also on slow machines. Texts above highlightLimit are not
-// highlighted.
+// The response view loads the displayed text in portions sized to take about
+// loadBudget each. Texts above highlightLimit are not highlighted.
 constexpr qint64 initialChunkSize = 64 * 1024;
 constexpr qint64 minimumChunkSize = 4 * 1024;
 constexpr qint64 maximumChunkSize = 1024 * 1024;
 constexpr qint64 loadBudget = 40;
-// FoldMargin is the margin of the response view with line numbers and fold
-// markers (RSP-018).
+// FoldMargin shows line numbers and fold markers (RSP-018).
 class FoldMargin : public QWidget {
 public:
     explicit FoldMargin(ResponseView *view);
@@ -84,9 +80,8 @@ private:
     ResponseView *view;
 };
 
-// ResponseView shows the displayed text of a response body, which stays in
-// Go, and folds it by hiding text blocks (RSP-015 to RSP-026). Lines are text
-// blocks, counted from 0.
+// ResponseView shows the displayed text of a response body and folds it by
+// hiding text blocks (RSP-015 to RSP-026). Lines count from 0.
 class ResponseView : public QPlainTextEdit {
 public:
     ResponseView() {
@@ -95,8 +90,7 @@ public:
         setUndoRedoEnabled(false);
         setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         highlighter = new SyntaxHighlighter(document());
-        // The highlighter belongs to the view, not to a document, because
-        // documents are replaced.
+        // Documents are replaced, so the view owns the highlighter.
         highlighter->setParent(this);
         QObject::connect(this, &QPlainTextEdit::updateRequest, this, [this](const QRect &area, int scrolled) {
             if (scrolled != 0) {
@@ -119,15 +113,10 @@ public:
         }
     }
 
-    // show shows the response key, which is 0 for a response without
-    // identity, and reports whether its finished document was shown again.
-    // The response shown before goes into the cache. If the cache holds the
-    // document of key, it is shown again as the user left it, without
-    // loading or highlighting it again, and source is released (RSP-035).
-    // Otherwise the text of source, which may be 0, is loaded like for the
-    // first time, with all fold regions expanded from the beginning and view
-    // all disabled (RSP-031, RSP-039), in portions starting at the size the
-    // previous loading reached. Ownership of source passes to the view.
+    // show shows the response key, 0 without identity, and reports whether its
+    // retained document was shown again (RSP-035). Otherwise source, which may be
+    // 0, is loaded expanded from the beginning (RSP-031, RSP-039). Ownership of
+    // source passes to the view.
     bool show(uintptr_t source, Language language, int64_t key) {
         if (key != 0 && key == currentKey) {
             if (source != 0) {
@@ -157,15 +146,13 @@ public:
         return viewAll;
     }
 
-    // setCacheLimit sets the total length of displayed text in bytes up to
-    // which documents of responses are kept (RSP-036).
+    // setCacheLimit sets the total text length of retained documents (RSP-036).
     void setCacheLimit(qint64 bytes) {
         cache.setLimit(bytes);
     }
 
-    // cacheCount returns the number of documents kept, cacheSize the total
-    // length of their displayed text and cacheLimit the limit of that length
-    // in bytes (PLAT-018).
+    // cacheCount, cacheSize and cacheLimit describe the retained documents
+    // (PLAT-018).
     qint64 cacheCount() const {
         return cache.count();
     }
@@ -178,8 +165,8 @@ public:
         return cache.maximum();
     }
 
-    // forget discards the documents of the responses keys, also the one
-    // shown once another response is shown (RSP-037).
+    // forget discards the documents of keys, the shown one once replaced
+    // (RSP-037).
     void forget(const std::unordered_set<int64_t> &keys) {
         cache.remove(keys);
         if (keys.count(currentKey) > 0) {
@@ -188,14 +175,13 @@ public:
         }
     }
 
-    // clearCache discards the documents of all responses but the one shown,
-    // for example after the colors or the size limit of highlighting changed.
+    // clearCache discards all retained documents but the shown one.
     void clearCache() {
         cache.clear();
     }
 
-    // keepCollapsed decides whether a search may expand the fold regions of
-    // a document shown again (RSP-038, SRCH-009, SRCH-010).
+    // keepCollapsed tells whether a search may expand restored fold regions
+    // (RSP-038, SRCH-009, SRCH-010).
     void keepCollapsed(bool keep) {
         keepFolds = keep;
     }
@@ -208,8 +194,7 @@ public:
         keepFolds = false;
         collapsed.clear();
         foldsReady = false;
-        // Every document has a highlighter of its own, which stays with it
-        // in the cache.
+        // Every document keeps its own highlighter.
         if (highlighter != nullptr) {
             highlighter->setDocument(nullptr);
             delete highlighter;
@@ -220,16 +205,13 @@ public:
         highlighter->setLanguage(currentLanguage);
         position = 0;
         size = handle != 0 ? bridgeResponseSize(handle, all ? 1 : 0) : 0;
-        // The margin fits the line numbers of the whole text from the start,
-        // so that it never widens while loading, which would lay out the
-        // whole text again.
+        // The margin fits all line numbers at once, so it never widens while loading.
         lines = handle != 0 ? bridgeResponseLineCount(handle, all ? 1 : 0) : 1;
         updateMarginWidth();
         chunkSize = initialChunkSize;
         loading = size > 0;
         highlighter->setDocument(size <= highlightLimit ? document() : nullptr);
-        // Even the first portion is loaded through the event loop, so that
-        // showing a response returns at once.
+        // Even the first portion is loaded through the event loop.
         if (loading) {
             const int current = generation;
             QTimer::singleShot(0, this, [this, current]() { loadNext(current); });
@@ -241,29 +223,27 @@ public:
         return loading;
     }
 
-    // applyHighlightLimit highlights the text shown or stops highlighting
-    // it after the size limit of highlighting changed (RSP-034).
+    // applyHighlightLimit applies a changed highlighting limit to the text shown
+    // (RSP-034).
     void applyHighlightLimit() {
         if (highlighter == nullptr) {
             return;
         }
         QTextDocument *wanted = size <= highlightLimit ? document() : nullptr;
         if (highlighter->document() != wanted) {
-            // Removing the document clears its formats.
             highlighter->setDocument(wanted);
         }
     }
 
-    // rehighlight highlights the text again, for example after the colors
-    // changed.
+    // rehighlight highlights the text again.
     void rehighlight() {
         if (highlighter != nullptr && highlighter->document() != nullptr) {
             highlighter->rehighlight();
         }
     }
 
-    // foldAt reports whether a fold region starts at line and stores its last
-    // line and fold level. Fold regions are available once loading finished.
+    // foldAt reports a fold region at line with its last line and level, once
+    // loaded.
     bool foldAt(int line, int *last, int *level) const {
         if (!foldsReady || handle == 0) {
             return false;
@@ -282,10 +262,8 @@ public:
         return collapsed.count(line) > 0;
     }
 
-    // clickFold handles a click on the fold marker at line: the left button
-    // toggles the fold region (RSP-019), the right button collapses or
-    // expands all fold regions of its level (RSP-020, RSP-021). It reports
-    // false if no fold region starts at line.
+    // clickFold toggles the fold region at line (RSP-019), or with right all of
+    // its level (RSP-020, RSP-021). It reports false without fold region.
     bool clickFold(int line, bool right) {
         int last = 0;
         int level = 0;
@@ -354,10 +332,9 @@ public:
         }
     }
 
-    // setSearch highlights the matches of source, which may be 0, and expands
-    // the fold regions starting at the lines of folds (SRCH-009, SRCH-010).
-    // Ownership of source passes to the view, which releases the previous
-    // one.
+    // setSearch shows the matches of source, which may be 0, and expands the fold
+    // regions at folds (SRCH-009, SRCH-010). Ownership of source passes to the
+    // view.
     void setSearch(uintptr_t source, const std::vector<int> &folds) {
         releaseSearch();
         searchHandle = source;
@@ -376,9 +353,8 @@ public:
         viewport()->update();
     }
 
-    // goToMatch selects the match at index, expanding the fold regions that
-    // hide it, and returns its line, or -1 if there is none. A match not yet
-    // loaded is selected once loading finished.
+    // goToMatch selects the match at index, expanding its fold regions, and
+    // returns its line or -1. A match not yet loaded is selected once loaded.
     int goToMatch(int index) {
         pendingMatch = -1;
         int64_t line = 0;
@@ -415,20 +391,17 @@ public:
         return static_cast<int>(line);
     }
 
-    // lineAt returns the line shown at the vertical position y of the
-    // viewport.
-    // highlighted reports whether the syntax of the text is highlighted
-    // (RSP-003).
+    // highlighted reports whether the text is highlighted (RSP-034).
     bool highlighted() const {
         return highlighter != nullptr && highlighter->document() != nullptr;
     }
 
+    // lineAt returns the line shown at the viewport height y.
     int lineAt(int y) const {
         return cursorForPosition(QPoint(0, y)).blockNumber();
     }
 
-    // contextMenu returns the context menu for a click at position: Copy and
-    // Select all, and for JSON bodies Use as action source (CHN-012).
+    // contextMenu returns the context menu for a click at position (CHN-012).
     QMenu *contextMenu(const QPoint &position);
 
 protected:
@@ -438,8 +411,7 @@ protected:
         delete menu;
     }
 
-    // paintEvent paints the text and then the matches of the search on the
-    // visible lines over it, so that only those are asked for.
+    // paintEvent paints the text and the matches on the visible lines.
     void paintEvent(QPaintEvent *event) override {
         QPlainTextEdit::paintEvent(event);
         if (searchHandle == 0) {
@@ -497,8 +469,7 @@ protected:
     }
 
 private:
-    // positionAt returns the document position of a column of a line,
-    // limited to the line.
+    // positionAt returns the document position of a column of a line.
     int positionAt(int line, int column) const {
         const QTextBlock block = document()->findBlockByNumber(line);
         if (!block.isValid()) {
@@ -525,9 +496,8 @@ private:
         }
     }
 
-    // updateMarginWidth widens or narrows the margin when the number of
-    // digits of the line numbers changes, and only then, because changing
-    // the viewport margins lays out the text again.
+    // updateMarginWidth adapts the margin to the digits of the line numbers, only
+    // when they change, since that lays out the text again.
     void updateMarginWidth() {
         const int width = marginWidth();
         if (width == currentMarginWidth) {
@@ -573,9 +543,8 @@ private:
         }
     }
 
-    // replaceDocument shows a new, empty document. A large old document would
-    // block the UI thread while it is cleared or deleted, so it is taken
-    // apart in portions through the event loop instead.
+    // replaceDocument shows a new, empty document and disposes of the old one in
+    // portions.
     void replaceDocument() {
         QTextDocument *old = document();
         if (old->characterCount() <= 1) {
@@ -584,15 +553,13 @@ private:
         auto *fresh = new QTextDocument(this);
         fresh->setDocumentLayout(new QPlainTextDocumentLayout(fresh));
         fresh->setDefaultFont(old->defaultFont());
-        // The text control deletes a document it owns when it is replaced, so
-        // the view takes the old one over first.
+        // The text control deletes a document it owns when replaced.
         old->setParent(this);
         setDocument(fresh);
         QTimer::singleShot(0, this, [this, old]() { dispose(old, initialChunkSize); });
     }
 
-    // dispose removes a portion from the end of a document that is no longer
-    // shown and deletes it once it is small.
+    // dispose removes a portion from the end of old and deletes it once small.
     void dispose(QTextDocument *old, qint64 portion) {
         const qint64 count = old->characterCount();
         if (count <= portion) {
@@ -614,8 +581,8 @@ private:
         QTimer::singleShot(0, this, [this, old, portion]() { dispose(old, portion); });
     }
 
-    // keep moves the response shown into the cache. A response still
-    // loading or without identity or text is released instead (RSP-035).
+    // keep moves the response shown into the cache, or releases it if it is
+    // loading or has no identity or text (RSP-035).
     void keep() {
         ++generation;
         if (currentKey == 0 || handle == 0 || loading) {
@@ -639,8 +606,6 @@ private:
         entry.vertical = verticalScrollBar()->value();
         entry.horizontal = horizontalScrollBar()->value();
         entry.cursor = textCursor().position();
-        // The view takes the document over, so that replacing it does not
-        // delete it.
         entry.document->setParent(this);
         auto *fresh = new QTextDocument(this);
         fresh->setDocumentLayout(new QPlainTextDocumentLayout(fresh));
@@ -652,16 +617,13 @@ private:
         cache.put(std::move(entry));
     }
 
-    // install shows the cached document of entry as the user left it
-    // (RSP-035).
+    // install shows the cached document of entry (RSP-035).
     void install(CachedResponse entry) {
         releaseSearch();
         if (highlighter != nullptr) {
             highlighter->setDocument(nullptr);
             delete highlighter;
         }
-        // The document replaced is taken apart in portions like in
-        // replaceDocument.
         QTextDocument *old = document();
         old->setParent(this);
         setDocument(entry.document);
@@ -681,8 +643,6 @@ private:
         position = size;
         loading = false;
         foldsReady = true;
-        // A search keeps the fold regions of the document shown again until
-        // the user changes it (RSP-038, SRCH-009, SRCH-010).
         keepFolds = !collapsed.empty();
         updateMarginWidth();
         QTextCursor cursor(document());
@@ -694,8 +654,7 @@ private:
         viewport()->update();
     }
 
-    // discardEntry releases an entry leaving the cache: its highlighter, its
-    // Go response source and, in portions, its document (RSP-036).
+    // discardEntry releases an entry leaving the cache (RSP-036).
     void discardEntry(CachedResponse &entry) {
         if (entry.highlighter != nullptr) {
             entry.highlighter->setDocument(nullptr);
@@ -711,8 +670,8 @@ private:
         notifyDiscarded(entry.key);
     }
 
-    // notifyDiscarded tells Go through the event loop that the document of
-    // the response key is gone, so that Go releases its view as well.
+    // notifyDiscarded tells Go through the event loop that the document of key is
+    // gone.
     void notifyDiscarded(int64_t key) {
         QTimer::singleShot(0, this, [key]() {
             sendCommand({{QStringLiteral("command"), QStringLiteral("response_discarded")}, {QStringLiteral("key"), static_cast<qint64>(key)}});
@@ -731,8 +690,8 @@ private:
         }
     }
 
-    // expandRegion shows the lines of a fold region again, except those of
-    // nested fold regions that stay collapsed.
+    // expandRegion shows the lines of a fold region, except nested collapsed
+    // ones.
     void expandRegion(int first, int last) {
         if (collapsed.erase(first) == 0) {
             return;
@@ -753,8 +712,7 @@ private:
         }
     }
 
-    // refresh lays out the text again after lines were hidden or shown and
-    // keeps the cursor on a visible line.
+    // refresh lays out the text again and keeps the cursor on a visible line.
     void refresh() {
         document()->markContentsDirty(0, document()->characterCount());
         QTextCursor cursor = textCursor();
@@ -785,20 +743,17 @@ private:
     qint64 chunkSize = initialChunkSize;
     // collapsed holds the first lines of the collapsed fold regions.
     std::unordered_set<int> collapsed;
-    // keepFolds keeps a search from expanding the fold regions of a
-    // document shown again (RSP-038).
+    // keepFolds keeps a search from expanding restored fold regions (RSP-038).
     bool keepFolds = false;
-    // lastChunkSize is the portion size the last loading reached, at which
-    // loading the next response starts (RSP-035).
+    // lastChunkSize is the portion size the last loading reached (RSP-035).
     qint64 lastChunkSize = initialChunkSize;
-    // currentKey identifies the response shown, currentLanguage its
-    // language; cache keeps the documents of responses shown before
-    // (RSP-035, RSP-036).
+    // currentKey and currentLanguage describe the response shown; cache holds
+    // the retained documents (RSP-035, RSP-036).
     int64_t currentKey = 0;
     Language currentLanguage = Language::Text;
     ResponseCache cache{[this](CachedResponse &entry) { discardEntry(entry); }, []() { updateResponseStatus(); }};
-    // searchHandle references the search result shown, currentMatch the
-    // selected match and pendingMatch a match to select once loaded.
+    // searchHandle is the search result shown, currentMatch the selected match
+    // and pendingMatch one to select once loaded.
     uintptr_t searchHandle = 0;
     int currentMatch = -1;
     int pendingMatch = -1;

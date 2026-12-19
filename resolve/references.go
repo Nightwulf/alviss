@@ -1,5 +1,4 @@
-// Package resolve resolves the references of templates and prepares requests
-// for sending: URL, headers, body and template evaluation.
+// Package resolve resolves references of templates and prepares requests.
 package resolve
 
 import (
@@ -13,16 +12,14 @@ import (
 // SecretMask is shown instead of a secret value (TPL-015).
 const SecretMask = "••••••••"
 
-// textRefersToNothing reports that the reference %1 names nothing in the API
-// %2.
+// textRefersToNothing reports that reference %1 names nothing in API %2.
 const textRefersToNothing = "%1 refers to nothing that exists in the API %2."
 
-// SecretSource returns the value of secret in environment. It reports false
-// if the secret has no value there.
+// SecretSource returns the value of secret in environment, or false.
 type SecretSource func(api *model.API, environment *model.Environment, secret *model.Declaration) (string, bool, error)
 
-// References resolves the references of templates in the context of one API
-// and its active environment, using the working values of all elements.
+// References resolves template references in one API and its active
+// environment.
 type References struct {
 	Workspace   *model.Workspace
 	API         *model.API
@@ -39,22 +36,19 @@ type Resolved struct {
 	Source string
 }
 
-// UnsupportedError reports a valid reference whose value this version cannot
-// determine yet.
+// UnsupportedError reports a reference whose value cannot be determined yet.
 type UnsupportedError struct {
 	message string
 }
 
-// Candidate is a name that may follow the segments of an expression being
-// typed.
+// Candidate is a name that may follow the segments of a typed expression.
 type Candidate struct {
 	Name string
 	// Final reports whether the name completes the expression.
 	Final bool
 }
 
-// NewReferences returns the references in the context of api and its active
-// environment. Secret values come from secrets.
+// NewReferences returns the references in api and its active environment.
 func NewReferences(workspace *model.Workspace, api *model.API, environment *model.Environment, secrets SecretSource) *References {
 	return &References{Workspace: workspace, API: api, Environment: environment, secrets: secrets, names: workingNames(workspace)}
 }
@@ -109,9 +103,8 @@ func (refs *References) Display(stored string) string {
 	return template.ToDisplay(stored, refs.NameOf)
 }
 
-// Store returns the template typed as display in storage form. If display is
-// the display form of previous, previous is kept, so that references to
-// deleted elements keep their identifiers.
+// Store returns display in storage form, or previous if display is its
+// display form.
 func (refs *References) Store(display, previous string) string {
 	if refs.Display(previous) == display {
 		return previous
@@ -119,8 +112,7 @@ func (refs *References) Store(display, previous string) string {
 	return template.ToStorage(display, refs.Lookup)
 }
 
-// StoreAny returns the template typed as display in storage form, keeping
-// the first of previous whose display form it is.
+// StoreAny is Store with the first matching of previous.
 func (refs *References) StoreAny(display string, previous []string) string {
 	for _, stored := range previous {
 		if refs.Display(stored) == display {
@@ -130,8 +122,7 @@ func (refs *References) StoreAny(display string, previous []string) string {
 	return template.ToStorage(display, refs.Lookup)
 }
 
-// Value resolves expression, whose targets may be written in either form
-// (TPL-009, ENV-003).
+// Value resolves expression in either form (TPL-009, ENV-003).
 func (refs *References) Value(expression *template.Expression) (Resolved, error) {
 	ids, ok := refs.ids(expression)
 	label := refs.Label(expression)
@@ -176,8 +167,7 @@ func (refs *References) Value(expression *template.Expression) (Resolved, error)
 	}
 }
 
-// secretValue returns the value of the secret id from the active environment
-// or the base environment, such as the password of a client key (HTTP-014).
+// secretValue returns the value of the secret id (HTTP-014).
 func (refs *References) secretValue(id model.ULID) (string, error) {
 	for _, declaration := range refs.API.Secrets {
 		if declaration.ID != id {
@@ -197,9 +187,8 @@ func (refs *References) secretValue(id model.ULID) (string, error) {
 	return "", errors.New(i18n.Tr("The key password refers to a secret that does not exist in the API %1.", refs.API.Name))
 }
 
-// ids returns the identifiers of the targets of expression, resolving
-// targets in display form by name, and checks that a reference to an
-// extraction points to an existing one.
+// ids returns the identifiers of the targets of expression and checks that
+// referenced extractions exist.
 func (refs *References) ids(expression *template.Expression) ([]model.ULID, bool) {
 	ids := make([]model.ULID, 0, len(expression.Targets))
 	names := make([]string, 0, len(expression.Targets))
@@ -263,8 +252,7 @@ func (refs *References) noValue(label string) error {
 	return errors.New(i18n.Tr("%1 has no value in %2 or in %3.", label, EnvironmentLabel(refs.API, refs.Environment), base))
 }
 
-// environments returns the active environment followed by the base
-// environment, in the order values are looked up (ENV-003).
+// environments returns the environments in lookup order (ENV-003).
 func (refs *References) environments() []*model.Environment {
 	if refs.Environment == nil || refs.Environment == refs.API.BaseEnvironment {
 		return []*model.Environment{refs.API.BaseEnvironment}
@@ -272,8 +260,7 @@ func (refs *References) environments() []*model.Environment {
 	return []*model.Environment{refs.Environment, refs.API.BaseEnvironment}
 }
 
-// Candidates returns the names that may follow the given segments of an
-// expression.
+// Candidates returns the names that may follow segments.
 func (refs *References) Candidates(segments []string) []Candidate {
 	var result []Candidate
 	declarations := func(declarations []*model.Declaration) {
@@ -328,8 +315,7 @@ func (err *UnsupportedError) Error() string {
 	return err.message
 }
 
-// workingNames returns the current names of all elements that references can
-// point to.
+// workingNames returns the current names of all referenceable elements.
 func workingNames(workspace *model.Workspace) map[model.ULID]string {
 	names := map[model.ULID]string{}
 	for _, api := range workspace.APIs {
@@ -347,8 +333,7 @@ func workingNames(workspace *model.Workspace) map[model.ULID]string {
 	return names
 }
 
-// walkRequests visits the requests of items, which lie directly in their API
-// (ORG-018).
+// walkRequests visits the requests of items (ORG-018).
 func walkRequests(items []model.Item, visit func(*model.Request)) {
 	for _, item := range items {
 		if request, ok := item.(*model.Request); ok {
@@ -376,8 +361,7 @@ func requestNamed(api *model.API, name string) *model.Request {
 	return found
 }
 
-// EnvironmentLabel names environment for the user. A renamed base
-// environment is named with its name (ENV-013).
+// EnvironmentLabel names environment for the user (ENV-013).
 func EnvironmentLabel(api *model.API, environment *model.Environment) string {
 	if environment == nil || environment == api.BaseEnvironment {
 		if api.BaseEnvironment != nil && api.BaseEnvironment.Name != "" {

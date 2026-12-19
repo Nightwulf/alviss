@@ -18,14 +18,12 @@ import (
 )
 
 const (
-	// watchInterval is how often the workspace file is checked for external
-	// modifications (WS-015).
+	// watchInterval is how often the workspace file is checked (WS-015).
 	watchInterval = 2 * time.Second
 	newFileMode   = 0o644
 )
 
-// command is a command of the user as sent by the bridge, see
-// bridge_show_main_window in bridge.h.
+// command is a command of the user, see bridge_show_main_window in bridge.h.
 type command struct {
 	Command     string          `json:"command"`
 	ID          string          `json:"id"`
@@ -44,8 +42,7 @@ type command struct {
 	State       json.RawMessage `json:"state"`
 }
 
-// saver performs file operations one after the other in its own goroutine,
-// so that saves reach the disk in the order they were made.
+// saver performs file operations in order in its own goroutine.
 type saver struct {
 	jobs chan func()
 	done chan struct{}
@@ -82,7 +79,6 @@ func (presenter *Presenter) Command(text string) {
 	case "new_api", "new_chain", "new_request":
 		presenter.create(received.Command, id, received.Name)
 	case "rename":
-		// A request below a chain is changed only in its API (CHN-015).
 		if _, _, reference := splitReference(received.ID); !reference {
 			presenter.structural(func() (model.ULID, error) { return id, presenter.workspace.Rename(id, received.Name) })
 		}
@@ -188,11 +184,9 @@ func (presenter *Presenter) Command(text string) {
 	}
 }
 
-// EditorChanged stores the editor state, given as JSON, as working values of
-// the selected request. The request is marked as modified without being
-// saved (WS-005).
+// EditorChanged stores the editor state in JSON as working values of the
+// selected request (WS-005).
 func (presenter *Presenter) EditorChanged(editorJSON string) {
-	// A request below a chain is read-only (CHN-015).
 	if presenter.workspace == nil || presenter.selectedChain != "" {
 		return
 	}
@@ -216,9 +210,8 @@ func (presenter *Presenter) EditorChanged(editorJSON string) {
 	}
 }
 
-// chooseFile sets the file chosen by the user for the body or a part of the
-// selected request. The path is stored relative to the directory of the
-// workspace file (HTTP-005).
+// chooseFile sets the file of the body or a part of the selected request,
+// relative to the workspace file (HTTP-005).
 func (presenter *Presenter) chooseFile(target string, position int, path string) {
 	if presenter.workspace == nil || path == "" {
 		return
@@ -284,8 +277,7 @@ func (presenter *Presenter) openWorkspace(path string) {
 	presenter.generation++
 	generation := presenter.generation
 	go func() {
-		// The lock comes first, so that only the instance holding it migrates
-		// and writes the file (WS-019).
+		// Only the instance holding the lock migrates (WS-019).
 		lock, lockErr := store.AcquireLock(path)
 		loaded, err := store.ReadFile(path, lockErr == nil)
 		if err != nil && lock != nil {
@@ -326,8 +318,7 @@ func (presenter *Presenter) openWorkspace(path string) {
 	}()
 }
 
-// attach makes workspace the open workspace and records it for the next
-// start (WS-022).
+// attach makes workspace the open workspace (WS-022).
 func (presenter *Presenter) attach(workspace *model.Workspace, path string, readOnly bool) {
 	presenter.workspace = workspace
 	presenter.path = path
@@ -350,8 +341,8 @@ func (presenter *Presenter) watch(content []byte) {
 	})
 }
 
-// closeWorkspace closes the open workspace. Unsaved values are discarded; the
-// bridge has asked the user before (WS-010).
+// closeWorkspace closes the open workspace, discarding unsaved values
+// (WS-010).
 func (presenter *Presenter) closeWorkspace() {
 	presenter.releaseWorkspace()
 	presenter.generation++
@@ -370,22 +361,18 @@ func (presenter *Presenter) closeWorkspace() {
 // forgetDisplays forgets the responses of the workspace closed (RSP-033).
 func (presenter *Presenter) forgetDisplays() {
 	presenter.displays = map[model.ULID]*responseDisplay{}
-	// The bridge discards the documents of all responses (RSP-037).
 	presenter.kept = map[int64]*responseDisplay{}
 	presenter.screen.ForgetResponses(nil, true)
 }
 
-// releaseWorkspace stops watching and releases the lock after all pending
-// saves.
+// releaseWorkspace stops watching and unlocks after pending saves.
 func (presenter *Presenter) releaseWorkspace() {
 	releaseLater(presenter.saves, presenter.lock, presenter.watcher)
 	presenter.lock = nil
 	presenter.watcher = nil
 }
 
-// save saves all modified elements (WS-007). Elements whose templates
-// cannot be stored, because they contain syntax errors or undefined
-// references, stay modified and are named to the user.
+// save saves all modified elements that can be stored (WS-007).
 func (presenter *Presenter) save() {
 	if !presenter.writable() {
 		return
@@ -400,8 +387,7 @@ func (presenter *Presenter) save() {
 	}
 }
 
-// write writes the saved values of the workspace to its file. Unsaved values
-// are never written (WS-008).
+// write writes the saved values of the workspace to its file (WS-008).
 func (presenter *Presenter) write() {
 	data := store.Encode(presenter.workspace)
 	path := presenter.path
@@ -418,8 +404,8 @@ func (presenter *Presenter) write() {
 	})
 }
 
-// structural performs a structural change and saves the workspace (WS-004).
-// change returns the element to select afterwards.
+// structural performs a structural change and saves (WS-004); change returns
+// the element to select.
 func (presenter *Presenter) structural(change func() (model.ULID, error)) {
 	if !presenter.writable() {
 		return
@@ -475,10 +461,8 @@ func (presenter *Presenter) create(kind string, selection model.ULID, name strin
 	})
 }
 
-// containerFor returns the API in which new requests and chains are created
-// for the selected element, given as identifier of the workspace tree: the
-// API itself or the API of a request or chain, also below a chain
-// (ORG-018). Without selection, the last API is used.
+// containerFor returns the API for new requests and chains at selection, or
+// the last API (ORG-018).
 func (presenter *Presenter) containerFor(selection model.ULID) (model.ULID, bool) {
 	if chain, _, reference := splitReference(string(selection)); reference {
 		selection = chain
@@ -495,8 +479,7 @@ func (presenter *Presenter) containerFor(selection model.ULID) (model.ULID, bool
 	return "", false
 }
 
-// delete deletes an element after confirmation. The confirmation lists the
-// elements referencing it (ORG-011).
+// delete deletes an element after confirmation (ORG-011).
 func (presenter *Presenter) delete(id model.ULID) {
 	if !presenter.writable() {
 		return
@@ -528,11 +511,8 @@ func (presenter *Presenter) delete(id model.ULID) {
 	})
 }
 
-// move moves an element. Moving into another API reports the inherited
-// settings that change (ORG-008).
-// moveElement moves the element id, or the request below a chain given as
-// reference identifier, to position within parent. A request moved onto a
-// chain is added to it and stays in its API (CHN-014).
+// moveElement moves the element or reference id to position within parent; a
+// request moved onto a chain is added to it (ORG-008, CHN-014).
 func (presenter *Presenter) moveElement(id string, parent model.ULID, position int) {
 	chain, request, reference := splitReference(id)
 	switch {
@@ -576,9 +556,8 @@ func (presenter *Presenter) move(id, parent model.ULID, position int) {
 	}
 }
 
-// externalChange handles a modification of the workspace file by another
-// process: without unsaved changes the workspace is reloaded (WS-016),
-// otherwise the user decides (WS-017).
+// externalChange reloads a workspace modified by another process or lets the
+// user decide (WS-016, WS-017).
 func (presenter *Presenter) externalChange(generation int) {
 	if generation != presenter.generation || presenter.workspace == nil {
 		return
@@ -599,8 +578,7 @@ func (presenter *Presenter) reload() {
 	generation := presenter.generation
 	path := presenter.path
 	go func() {
-		// A changed file of an older version is converted in memory only, so
-		// that reloading never writes.
+		// Reloading never writes a migration.
 		loaded, err := store.ReadFile(path, false)
 		workspace := loaded.Workspace
 		presenter.screen.Dispatch(func() {
@@ -621,8 +599,8 @@ func (presenter *Presenter) reload() {
 	}()
 }
 
-// writable reports whether the workspace may be changed and informs the user
-// if not.
+// writable reports whether the workspace may be changed, telling the user if
+// not.
 func (presenter *Presenter) writable() bool {
 	if presenter.workspace == nil {
 		return false
@@ -634,11 +612,9 @@ func (presenter *Presenter) writable() bool {
 	return true
 }
 
-// showSelected loads the selected element into its editor, or clears the
-// editor, and shows the environments of its API.
+// showSelected loads the selected element into its editor.
 func (presenter *Presenter) showSelected() {
 	defer presenter.showEnvironments()
-	// The run list is shown only while a chain with a run is selected.
 	if presenter.runShown && presenter.runs[presenter.selected] == nil {
 		presenter.runShown = false
 		presenter.screen.SetChainRun("{}")
@@ -674,8 +650,7 @@ func (presenter *Presenter) showSelected() {
 	presenter.screen.ShowRequest(encodeJSON(requestEditorView{}))
 }
 
-// showTitle shows the name of the edited element and whether it is
-// modified (WS-006).
+// showTitle shows the edited element and whether it is modified (WS-006).
 func (presenter *Presenter) showTitle() {
 	if api := presenter.workspace.API(presenter.selected); api != nil {
 		presenter.screen.SetEditorTitle(api.Name, apiModified(api))
@@ -684,8 +659,7 @@ func (presenter *Presenter) showTitle() {
 	}
 }
 
-// showWorkspace sends the workspace tree to the bridge, expanding the
-// ancestors of the selection.
+// showWorkspace sends the workspace tree to the bridge.
 func (presenter *Presenter) showWorkspace() {
 	snapshot := workspaceSnapshot{}
 	if presenter.workspace != nil {

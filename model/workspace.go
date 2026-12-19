@@ -18,11 +18,9 @@ var (
 	// ErrInvalidMove reports a move to an impossible location.
 	ErrInvalidMove = errors.New("invalid move")
 
-	// referencePattern matches the identifier of a reference in storage form,
-	// name@identifier, inside a template or a field.
+	// referencePattern matches the identifier of a reference in storage form.
 	referencePattern = regexp.MustCompile(`@([0-9A-HJKMNP-TV-Z]{26})`)
-	// referenceObject matches the identifier of a Reference in the canonical
-	// encoding of values.
+	// referenceObject matches the identifier of an encoded Reference.
 	referenceObject = regexp.MustCompile(`"id":"([0-9A-HJKMNP-TV-Z]{26})"`)
 )
 
@@ -34,15 +32,12 @@ const (
 	KindRequest   = "request"
 )
 
-// Inheritance describes the settings a request or group inherits from its
-// ancestors.
+// Inheritance is what a request or group inherits from its ancestors.
 type Inheritance struct {
-	// Auth is the inherited authentication, nil for none. AuthFrom is the
-	// identifier of the element defining it, or empty.
+	// AuthFrom is the element defining Auth, or empty.
 	Auth     *Auth
 	AuthFrom ULID
-	// Headers are the inherited headers in the order of their levels, from
-	// the API inwards.
+	// Headers are ordered by level, from the API inwards.
 	Headers  []InheritedHeader
 	Settings Settings
 }
@@ -71,8 +66,7 @@ func NewWorkspace(name string) (*Workspace, error) {
 	return &Workspace{ID: id, Name: name}, nil
 }
 
-// NewAPI returns an empty API with a new identifier and an empty base
-// environment.
+// NewAPI returns an empty API with a new identifier and base environment.
 func NewAPI(name string) (*API, error) {
 	ids, err := newIDs(2)
 	if err != nil {
@@ -117,8 +111,7 @@ func (workspace *Workspace) AddAPI(name string) (*API, error) {
 	return api, nil
 }
 
-// InsertAPI appends api, which must not belong to a workspace yet, for
-// example an imported one (XCH-005).
+// InsertAPI appends api, which belongs to no workspace yet (XCH-005).
 func (workspace *Workspace) InsertAPI(api *API) error {
 	if err := workspace.checkAPIName(api.Name, ""); err != nil {
 		return err
@@ -127,8 +120,7 @@ func (workspace *Workspace) InsertAPI(api *API) error {
 	return nil
 }
 
-// AddChain appends a new chain named name to the API parent. Chains are not
-// nested (ORG-013).
+// AddChain appends a new chain named name to the API parent (ORG-013).
 func (workspace *Workspace) AddChain(parent ULID, name string) (*Chain, error) {
 	api := workspace.API(parent)
 	if api == nil {
@@ -165,8 +157,7 @@ func (workspace *Workspace) AddRequest(parent ULID, name string) (*Request, erro
 	return request, nil
 }
 
-// Rename renames the API, chain or request id. It keeps the identifier
-// (ORG-004).
+// Rename renames the API, chain or request id (ORG-004).
 func (workspace *Workspace) Rename(id ULID, name string) error {
 	if api := workspace.API(id); api != nil {
 		if err := workspace.checkAPIName(name, id); err != nil {
@@ -194,10 +185,8 @@ func (workspace *Workspace) Rename(id ULID, name string) error {
 	return nil
 }
 
-// Move moves the element id to position within parent. An API is moved
-// within the workspace, whose identifier is then parent. A chain is moved into
-// an API, a request into an API or chain of any API. Identifiers stay unchanged, so
-// that all references stay valid (ORG-004, ORG-007).
+// Move moves the element id to position within parent, keeping identifiers
+// (ORG-004, ORG-007).
 func (workspace *Workspace) Move(id, parent ULID, position int) error {
 	if from := workspace.apiIndex(id); from >= 0 {
 		if parent != workspace.ID {
@@ -221,7 +210,6 @@ func (workspace *Workspace) Move(id, parent ULID, position int) error {
 		return err
 	}
 	if _, isChain := item.(*Chain); isChain && targetAPI != place.api {
-		// A chain refers to requests of its API only (ORG-018).
 		return fmt.Errorf("%w: a chain stays in its API", ErrInvalidMove)
 	}
 	if targetAPI != place.api {
@@ -241,11 +229,9 @@ func (workspace *Workspace) Move(id, parent ULID, position int) error {
 	return nil
 }
 
-// Duplicate inserts a copy of the API, chain or request id after the original
-// and returns the identifier of the copy. The copy and all its descendants
-// receive new identifiers (ORG-010); references among them are rewritten.
-// copyName returns the name of a copy for the given attempt, starting with 1,
-// until it is unique where names must be unique.
+// Duplicate inserts a copy of the API, chain or request id with new
+// identifiers after the original and returns its identifier (ORG-010).
+// copyName names a copy for the given attempt from 1 on.
 func (workspace *Workspace) Duplicate(id ULID, copyName func(name string, attempt int) string) (ULID, error) {
 	if from := workspace.apiIndex(id); from >= 0 {
 		original := workspace.APIs[from]
@@ -277,8 +263,8 @@ func (workspace *Workspace) Duplicate(id ULID, copyName func(name string, attemp
 	return copied.ItemID(), nil
 }
 
-// Delete removes the API, chain or request id with all its descendants. The
-// actions of chains that refer to a removed request are removed as well.
+// Delete removes the API, chain or request id with its descendants and the
+// actions referring to removed requests.
 func (workspace *Workspace) Delete(id ULID) error {
 	if from := workspace.apiIndex(id); from >= 0 {
 		workspace.APIs = append(workspace.APIs[:from], workspace.APIs[from+1:]...)
@@ -295,8 +281,8 @@ func (workspace *Workspace) Delete(id ULID) error {
 	return nil
 }
 
-// Referencing returns the identifiers of the APIs, chains and requests outside
-// the element id that reference id or one of its descendants (ORG-011).
+// Referencing returns the elements outside id that reference id or its
+// descendants (ORG-011).
 func (workspace *Workspace) Referencing(id ULID) []ULID {
 	targets := map[ULID]bool{}
 	if api := workspace.API(id); api != nil {
@@ -342,9 +328,8 @@ func (workspace *Workspace) Referencing(id ULID) []ULID {
 	return result
 }
 
-// chainAuthTexts returns the chains the authentications of type chain refer
-// to in the form of a stored reference, so that they are found like
-// references in templates (ORG-011, AUTH-015).
+// chainAuthTexts returns the chains of chain authentications as stored
+// references (ORG-011, AUTH-015).
 func chainAuthTexts(auths ...*Auth) []string {
 	var texts []string
 	for _, auth := range auths {
@@ -355,8 +340,7 @@ func chainAuthTexts(auths ...*Auth) []string {
 	return texts
 }
 
-// actionsRefer reports whether chain refers to one of targets, as request
-// of the chain or in an action.
+// actionsRefer reports whether chain refers to one of targets.
 func actionsRefer(chain *Chain, targets map[ULID]bool) bool {
 	for _, request := range chain.Requests {
 		if targets[request] {
@@ -397,8 +381,8 @@ func (workspace *Workspace) Request(id ULID) *Request {
 	return request
 }
 
-// Parent returns the identifier of the API or group containing the item id,
-// or of the workspace for an API.
+// Parent returns the API or group containing the item id, or the workspace
+// for an API.
 func (workspace *Workspace) Parent(id ULID) (ULID, bool) {
 	if workspace.apiIndex(id) >= 0 {
 		return workspace.ID, true
@@ -487,10 +471,8 @@ func (workspace *Workspace) Inherited(id ULID) (Inheritance, bool) {
 	return workspace.InheritedIn(id, "")
 }
 
-// InheritedIn returns what the group or request id inherits from its
-// ancestors while the environment active is active. The headers of the
-// environments come first, so that every level of the API takes precedence
-// over them (ENV-012).
+// InheritedIn returns what the group or request id inherits while active is
+// active; environment headers come first (ENV-012).
 func (workspace *Workspace) InheritedIn(id, active ULID) (Inheritance, bool) {
 	place, ok := workspace.find(id)
 	if !ok {
@@ -618,8 +600,8 @@ func checkRequestName(api *API, name string, except ULID) error {
 	return err
 }
 
-// checkChainName reports whether name can be the name of a chain of api other
-// than except: it must not be empty and unique among the chains of the API.
+// checkChainName checks that name is not empty and unique among the chains
+// of api except except.
 func checkChainName(api *API, name string, except ULID) error {
 	if strings.TrimSpace(name) == "" {
 		return ErrEmptyName
@@ -675,8 +657,7 @@ func uniqueName(name string, copyName func(string, int) string, taken func(strin
 	}
 }
 
-// renameCopies gives the copied item and every copied request a unique name.
-// Requests are renamed only if their name is taken.
+// renameCopies gives the copied item and its requests unique names.
 func renameCopies(item Item, copyName func(string, int) string, taken func(string) bool) {
 	assigned := map[string]bool{}
 	isTaken := func(name string) bool { return taken(name) || assigned[name] }
@@ -695,9 +676,8 @@ func renameCopies(item Item, copyName func(string, int) string, taken func(strin
 	})
 }
 
-// EffectiveAuth returns the authentication applied to an element that
-// defines own, whose identifier is id, and the identifier of the element
-// defining it (AUTH-003, AUTH-004). It returns nil for no authentication.
+// EffectiveAuth returns the authentication applied to the element id that
+// defines own, and the element defining it (AUTH-003, AUTH-004).
 func EffectiveAuth(inheritance Inheritance, own *Auth, id ULID) (*Auth, ULID) {
 	if own == nil {
 		return inheritance.Auth, inheritance.AuthFrom
@@ -708,8 +688,7 @@ func EffectiveAuth(inheritance Inheritance, own *Auth, id ULID) (*Auth, ULID) {
 	return own, id
 }
 
-// EffectiveHeaders returns the headers sent with a request that defines own
-// and suppresses the inherited headers named in suppressed (HTTP-022,
+// EffectiveHeaders returns the headers sent with a request (HTTP-022,
 // HTTP-023).
 func EffectiveHeaders(inherited []InheritedHeader, own []Header, suppressed []string) []Header {
 	merged := mergeHeaders(inherited, own, suppressed, "")
@@ -720,9 +699,7 @@ func EffectiveHeaders(inherited []InheritedHeader, own []Header, suppressed []st
 	return headers
 }
 
-// mergeHeaders applies the headers of one level to the headers inherited from
-// the levels above: suppressed headers are removed, and enabled headers
-// defined on the level replace inherited headers of the same name. Names are
+// mergeHeaders applies the headers of one level to the inherited ones, names
 // compared case-insensitively.
 func mergeHeaders(inherited []InheritedHeader, defined []Header, suppressed []string, from ULID) []InheritedHeader {
 	replaced := map[string]bool{}
@@ -804,9 +781,8 @@ func collectItemIDs(item Item, ids map[ULID]bool) {
 	})
 }
 
-// environmentTexts returns all strings of the environment's values that can
-// hold references. The variables its values belong to are left out, because
-// these values are removed together with their variable.
+// environmentTexts returns the strings of the environment's values that can
+// hold references, except the variables themselves.
 func environmentTexts(environment *Environment) []string {
 	var texts []string
 	for _, values := range []EnvironmentValues{environment.Values.Saved(), environment.Values.Working()} {
@@ -828,9 +804,8 @@ func itemTexts(item Item) []string {
 	return nil
 }
 
-// valueTexts returns the canonical encodings of values. References appear in
-// them in storage form or as Reference objects, whose identifiers are
-// rewritten to storage form for matching.
+// valueTexts returns the canonical encodings of values with references in
+// storage form.
 func valueTexts(values ...any) []string {
 	texts := make([]string, 0, len(values))
 	for _, value := range values {

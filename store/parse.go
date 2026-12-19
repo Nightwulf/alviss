@@ -43,8 +43,7 @@ type parser struct {
 	pos  int
 }
 
-// parseDocument parses data as a single JSON value. Duplicate object keys are
-// rejected. Errors are returned as *FormatError.
+// parseDocument parses data as a single JSON value without duplicate keys.
 func parseDocument(data []byte) (*node, error) {
 	if bytes.HasPrefix(data, byteOrderMark) {
 		return nil, newFormatError(data, 0, "", "the file starts with a byte order mark")

@@ -10,9 +10,7 @@ import (
 // logFileName is the name of the log file in the state directory.
 const logFileName = "alviss.log"
 
-// requestLog writes the log file. Without debug logging it records only the
-// method, the status and the duration of each request; with debug logging
-// also the effective request and the response, masked (PRIV-003).
+// requestLog writes the log file (PRIV-003).
 type requestLog struct {
 	// path is the log file, empty to log nothing.
 	path   string
@@ -20,11 +18,9 @@ type requestLog struct {
 	logger *slog.Logger
 }
 
-// logEntry is what is logged of a request: its content only while debug
-// logging is enabled, already masked according to SEC-012.
+// logEntry is what is logged of a request, already masked (SEC-012).
 type logEntry struct {
-	// api, request, environment and chain name what was sent; chain is
-	// empty for a request sent on its own.
+	// chain is empty for a request sent on its own.
 	api         string
 	request     string
 	environment string
@@ -52,8 +48,7 @@ func (log *requestLog) debug() bool {
 	return log.level.Level() <= slog.LevelDebug
 }
 
-// write logs entry. The log file is opened on first use; if it cannot be
-// written, nothing is logged.
+// write logs entry, opening the file on first use.
 func (log *requestLog) write(entry logEntry) {
 	if log.path == "" {
 		return

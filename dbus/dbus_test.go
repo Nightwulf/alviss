@@ -190,8 +190,6 @@ func TestBus(t *testing.T) {
 	})
 }
 
-// privateBus starts a dbus-daemon of its own for the test and returns its
-// address. The session bus of the user is never used.
 func privateBus(t *testing.T) string {
 	t.Helper()
 	daemon, err := exec.LookPath("dbus-daemon")
@@ -233,8 +231,6 @@ func privateBus(t *testing.T) string {
 	return strings.TrimSpace(line)
 }
 
-// normalize converts the generic results of decoding into the types used for
-// marshalling, for comparison.
 func normalize(value any) any {
 	switch typed := value.(type) {
 	case []any:
@@ -274,9 +270,6 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// socketDirectory returns a new directory with a short path for Unix sockets,
-// whose paths are limited to 108 bytes, and removes it when the test ends.
-// t.TempDir is not used, because its path contains the name of the test.
 func socketDirectory(t *testing.T) string {
 	t.Helper()
 	directory, err := os.MkdirTemp("", "dbus")

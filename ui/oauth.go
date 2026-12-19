@@ -11,8 +11,7 @@ import (
 	"nightwulf.org/alviss/transport"
 )
 
-// discardToken discards the cached access token of the API owning the
-// element id in its active environment (AUTH-013).
+// discardToken discards the access token of the API of id (AUTH-013).
 func (presenter *Presenter) discardToken(id model.ULID) {
 	if presenter.workspace == nil {
 		return
@@ -29,9 +28,8 @@ func (presenter *Presenter) discardToken(id model.ULID) {
 		api.Name, resolve.EnvironmentLabel(api, presenter.activeEnvironment(api))))
 }
 
-// execute reads the body of prepared and sends it, with an access token if
-// it needs one (AUTH-007 to AUTH-012). It returns the tokens used, to be
-// masked.
+// execute sends prepared with an access token if needed (AUTH-007 to
+// AUTH-012) and returns the tokens used.
 func (presenter *Presenter) execute(ctx context.Context, prepared resolve.Outgoing, key auth.TokenKey) (*transport.Response, []string, error) {
 	body, err := prepared.Body()
 	if err != nil {

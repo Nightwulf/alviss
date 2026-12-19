@@ -21,8 +21,7 @@ const (
 	searchJSONPath = "jsonpath"
 )
 
-// searchFoldsLimit limits the number of fold regions a search expands at
-// once.
+// searchFoldsLimit limits the fold regions one search expands.
 const searchFoldsLimit = 1 << 16
 
 // searchQuery is what the search bar asks for.
@@ -37,22 +36,18 @@ type searchQuery struct {
 // searchSummary describes a search result for the search bar.
 type searchSummary struct {
 	Serial int `json:"serial"`
-	// Count is the number of matches within the displayed text; Total is
-	// the number of JSONPath results in the complete body, set only if it
-	// differs (SRCH-008, SRCH-011).
+	// Count is the number of matches displayed; Total that in the complete body
+	// if it differs (SRCH-008, SRCH-011).
 	Count int `json:"count"`
 	Total int `json:"total,omitempty"`
-	// Error explains an invalid expression; ErrorOffset is its position in
-	// UTF-16 code units of the expression (SRCH-004).
+	// Error explains an invalid expression at ErrorOffset in UTF-16 (SRCH-004).
 	Error       string `json:"error,omitempty"`
 	ErrorOffset int    `json:"error_offset,omitempty"`
-	// Folds are the first lines of the fold regions that contain a match
-	// and are expanded (SRCH-009, SRCH-010).
+	// Folds are the fold regions expanded for matches (SRCH-009, SRCH-010).
 	Folds []int64 `json:"folds,omitempty"`
 }
 
-// textPosition is a position in the displayed text: a line, counted from 0,
-// and a column in UTF-16 code units.
+// textPosition is a line from 0 and a UTF-16 column.
 type textPosition struct {
 	line   int
 	column int
@@ -72,16 +67,14 @@ type matchSegment struct {
 	match int32
 }
 
-// searchResult holds the matches of a search in the displayed text. It
-// implements bridge.SearchResult and is read-only once built.
+// searchResult implements bridge.SearchResult; it is read-only once built.
 type searchResult struct {
 	text     *responseText
 	matches  []matchSpan
 	segments []matchSegment
 }
 
-// positioner converts increasing byte offsets of a text into text
-// positions, in time proportional to the text.
+// positioner converts increasing byte offsets into text positions.
 type positioner struct {
 	text   string
 	starts []int
@@ -192,8 +185,7 @@ func (walker *jsonWalker) space(pos int) int {
 	return pos
 }
 
-// add adds the path of a wanted value. It reports false if it was added
-// before.
+// add adds the path of a wanted value, or reports false if present.
 func (trie *pathTrie) add(path []jsonpath.Segment) bool {
 	node := trie
 	for _, segment := range path {
@@ -213,8 +205,6 @@ func (trie *pathTrie) add(path []jsonpath.Segment) bool {
 }
 
 // search searches the displayed text for query (SRCH-001 to SRCH-011).
-// Plain text and regular expressions are matched against the displayed text,
-// JSONPath expressions are evaluated against the complete body.
 func (text *responseText) search(query searchQuery) (*searchResult, searchSummary) {
 	summary := searchSummary{Serial: query.Serial}
 	limit := int(text.Size(query.All))
@@ -285,8 +275,7 @@ func (text *responseText) search(query searchQuery) (*searchResult, searchSummar
 	return result, summary
 }
 
-// buildResult turns spans of byte offsets, sorted by their start, into a
-// search result.
+// buildResult turns sorted byte spans into a search result.
 func (text *responseText) buildResult(spans [][2]int) *searchResult {
 	result := &searchResult{text: text}
 	starts := &positioner{text: text.text, starts: text.lineStarts}
@@ -313,9 +302,8 @@ func (text *responseText) buildResult(spans [][2]int) *searchResult {
 	return result
 }
 
-// foldsContaining returns the first lines of the displayed fold regions
-// hiding one of the lines, that is containing it after their first line,
-// sorted. lines must be sorted.
+// foldsContaining returns the sorted fold regions hiding one of the sorted
+// lines.
 func (text *responseText) foldsContaining(lines []int, all bool) []int64 {
 	if !sort.IntsAreSorted(lines) {
 		lines = append([]int{}, lines...)
@@ -338,8 +326,8 @@ func (text *responseText) foldsContaining(lines []int, all bool) []int64 {
 	return folds
 }
 
-// regexpError explains an invalid regular expression and returns the
-// position of the error in UTF-16 code units (SRCH-004).
+// regexpError explains an invalid regular expression and its UTF-16 offset
+// (SRCH-004).
 func regexpError(expression string, err error) (string, int) {
 	var syntaxError *syntax.Error
 	if !errors.As(err, &syntaxError) {

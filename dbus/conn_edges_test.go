@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-// fakeBus serves one connection with handle after accepting the
-// authentication unless handle is called with authenticate false.
 type fakeBus struct {
 	address string
 }
@@ -46,9 +44,6 @@ func TestDialFailures(t *testing.T) {
 	})
 
 	t.Run("a closed or rejecting server fails the authentication", func(t *testing.T) {
-		// The server closes only after the client sent AUTH, so that the
-		// client always fails reading the answer; failing writes are covered
-		// below.
 		closing := newFakeBus(t, func(conn net.Conn, reader *bufio.Reader) {
 			reader.ReadString('\n')
 			conn.Close()
@@ -229,8 +224,6 @@ func newFakeBus(t *testing.T, handle func(net.Conn, *bufio.Reader)) *fakeBus {
 	return &fakeBus{address: "unix:path=" + path}
 }
 
-// acceptAuthentication accepts the SASL handshake and returns the Hello
-// call.
 func acceptAuthentication(t *testing.T, conn net.Conn, reader *bufio.Reader) *message {
 	reader.ReadString('\n')
 	conn.Write([]byte("OK 0123456789abcdef\r\n"))
@@ -243,7 +236,6 @@ func acceptAuthentication(t *testing.T, conn net.Conn, reader *bufio.Reader) *me
 	return hello
 }
 
-// register accepts the authentication and the registration.
 func register(t *testing.T, conn net.Conn, reader *bufio.Reader) {
 	hello := acceptAuthentication(t, conn, reader)
 	answer(t, conn, &message{kind: typeMethodReturn, serial: 1, replySerial: hello.serial, sender: busName, signature: "s", body: []any{":1.1"}})

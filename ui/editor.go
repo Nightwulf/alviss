@@ -9,8 +9,8 @@ import (
 	"nightwulf.org/alviss/resolve"
 )
 
-// workspaceSnapshot is the workspace tree as shown by the bridge, see
-// bridge_set_workspace in bridge.h.
+// workspaceSnapshot is the workspace tree, see bridge_set_workspace in
+// bridge.h.
 type workspaceSnapshot struct {
 	Open           bool        `json:"open"`
 	Title          string      `json:"title,omitempty"`
@@ -30,8 +30,8 @@ type treeEntry struct {
 	Children []treeEntry `json:"children,omitempty"`
 }
 
-// editorState is the state of the request editor as sent by the bridge, see
-// bridge_show_main_window in bridge.h. Templates are in display form.
+// editorState is the request editor state with templates in display form,
+// see bridge_show_main_window in bridge.h.
 type editorState struct {
 	Method          string      `json:"method"`
 	URL             string      `json:"url"`
@@ -41,8 +41,7 @@ type editorState struct {
 	Body            bodyState   `json:"body"`
 	// Auth is nil if the editor sent no authentication.
 	Auth *authState `json:"auth"`
-	// WarnBeforeExecute requires confirmation before every sending
-	// (HTTP-026).
+	// WarnBeforeExecute requires confirmation before sending (HTTP-026).
 	WarnBeforeExecute bool `json:"warn_before_execute"`
 }
 
@@ -52,8 +51,7 @@ type editorRow struct {
 	Enabled bool   `json:"enabled"`
 }
 
-// bodyState is the body of a request in the request editor. Text holds the
-// body of the types json, xml and text.
+// bodyState is the body in the request editor; Text holds text bodies.
 type bodyState struct {
 	Type   string      `json:"type"`
 	Text   string      `json:"text,omitempty"`
@@ -71,8 +69,7 @@ type partRow struct {
 	Enabled     bool   `json:"enabled"`
 }
 
-// inheritedRow is an inherited header and whether it is sent. Suppressed
-// names that are not inherited have no source.
+// inheritedRow is an inherited header and whether it is sent.
 type inheritedRow struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
@@ -80,7 +77,7 @@ type inheritedRow struct {
 	Sent  bool   `json:"sent"`
 }
 
-// requestEditorView is a request as loaded into the request editor, see
+// requestEditorView is a request in the request editor, see
 // bridge_show_request in bridge.h.
 type requestEditorView struct {
 	ID       string `json:"id"`
@@ -90,7 +87,7 @@ type requestEditorView struct {
 	URL      string `json:"url,omitempty"`
 	// ComposedURL is the URL the request is sent to, shown read-only.
 	ComposedURL string `json:"composed_url,omitempty"`
-	// ComposedIncomplete marks ComposedURL as not an absolute http or https
+	// ComposedIncomplete marks a ComposedURL that is no absolute http or https
 	// URL (HTTP-025).
 	ComposedIncomplete bool           `json:"composed_incomplete,omitempty"`
 	Query              []editorRow    `json:"query,omitempty"`
@@ -99,25 +96,22 @@ type requestEditorView struct {
 	Body               bodyState      `json:"body"`
 	Auth               authState      `json:"auth"`
 	WarnBeforeExecute  bool           `json:"warn_before_execute,omitempty"`
-	// Chain names the chain the request is shown below; the request is then
-	// read-only (CHN-015).
+	// Chain names the chain the read-only request is shown below (CHN-015).
 	Chain string `json:"chain,omitempty"`
 }
 
-// chainEditorView is a chain as loaded into the chain editor, see
-// bridge_show_chain in bridge.h.
+// chainEditorView is a chain in the chain editor, see bridge_show_chain in
+// bridge.h.
 type chainEditorView struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Modified bool   `json:"modified,omitempty"`
-	// Requests are the requests of the chain in execution order (CHN-002),
-	// Actions the actions between them (CHN-003).
+	// Requests are in execution order (CHN-002), Actions between them (CHN-003).
 	Requests []chainRequestView `json:"requests"`
 	Actions  []actionView       `json:"actions"`
 }
 
-// treeEntries returns the workspace tree with the modification marks of its
-// elements (WS-006).
+// treeEntries returns the workspace tree with modification marks (WS-006).
 func treeEntries(workspace *model.Workspace) []treeEntry {
 	entries := make([]treeEntry, 0, len(workspace.APIs))
 	for _, api := range workspace.APIs {
@@ -129,8 +123,7 @@ func treeEntries(workspace *model.Workspace) []treeEntry {
 	return entries
 }
 
-// kindReference is the kind of a request below a chain in the workspace
-// tree (CHN-014).
+// kindReference is the kind of a request below a chain (CHN-014).
 const kindReference = "reference"
 
 func itemEntries(workspace *model.Workspace, items []model.Item) []treeEntry {
@@ -150,21 +143,18 @@ func itemEntries(workspace *model.Workspace, items []model.Item) []treeEntry {
 	return entries
 }
 
-// referenceID returns the identifier of the request below the chain in the
-// workspace tree.
+// referenceID returns the tree identifier of request below chain.
 func referenceID(chain, request model.ULID) string {
 	return string(chain) + "/" + string(request)
 }
 
-// splitReference returns the chain and the request of a reference identifier
-// of the workspace tree, or false for the identifier of an element.
+// splitReference splits a reference identifier, or reports false.
 func splitReference(id string) (chain, request model.ULID, ok bool) {
 	chainID, requestID, ok := strings.Cut(id, "/")
 	return model.ULID(chainID), model.ULID(requestID), ok
 }
 
-// editorView returns the working values of request for the editor, with
-// templates in display form.
+// editorView returns the working values of request in display form.
 func editorView(workspace *model.Workspace, request *model.Request, refs *resolve.References) requestEditorView {
 	values := request.Values.Working()
 	inheritance, _ := workspace.InheritedIn(request.ID, refs.Environment.ID)
@@ -214,9 +204,8 @@ func chainView(workspace *model.Workspace, chain *model.Chain) chainEditorView {
 	}
 }
 
-// applyEditor stores the editor state in values, converting templates to
-// storage form. Values the editor does not show stay unchanged. Only the
-// member of the body that belongs to its type is kept.
+// applyEditor stores the editor state in values in storage form, keeping
+// what the editor does not show.
 func applyEditor(values *model.RequestValues, state editorState, refs *resolve.References) {
 	values.Method = state.Method
 	values.WarnBeforeExecute = state.WarnBeforeExecute
@@ -259,8 +248,8 @@ func applyEditor(values *model.RequestValues, state editorState, refs *resolve.R
 	values.Body = body
 }
 
-// inheritedRows returns the inherited headers with whether they are sent,
-// followed by the suppressed names that are not inherited (HTTP-023).
+// inheritedRows returns the inherited headers and the suppressed names
+// (HTTP-023).
 func inheritedRows(workspace *model.Workspace, inherited []model.InheritedHeader, suppressed []string, refs *resolve.References) []inheritedRow {
 	isSuppressed := map[string]bool{}
 	for _, name := range suppressed {
@@ -286,8 +275,7 @@ func inheritedRows(workspace *model.Workspace, inherited []model.InheritedHeader
 	return rows
 }
 
-// sourceLabel names the API, chain or environment an inherited header comes
-// from.
+// sourceLabel names the origin of an inherited header.
 func sourceLabel(workspace *model.Workspace, id model.ULID) string {
 	if environment, api := workspace.Environment(id); environment != nil {
 		if environment == api.BaseEnvironment {
@@ -298,8 +286,7 @@ func sourceLabel(workspace *model.Workspace, id model.ULID) string {
 	return workspace.ElementName(id)
 }
 
-// applySuppressed returns the names to suppress as edited, keeping the order
-// and spelling of names that were suppressed before.
+// applySuppressed returns the names to suppress, keeping earlier spellings.
 func applySuppressed(previous, edited []string) []string {
 	wanted := map[string]bool{}
 	for _, name := range edited {
@@ -325,8 +312,8 @@ func toRows(headers []model.Header, refs *resolve.References) []editorRow {
 	return rows
 }
 
-// fromRows converts edited rows into headers. Values that are unchanged
-// display forms of previous values keep their stored form.
+// fromRows converts rows into headers, keeping the stored form of unchanged
+// values.
 func fromRows(rows []editorRow, previous []model.Header, refs *resolve.References) []model.Header {
 	previousValues := make([]string, 0, len(previous))
 	for _, header := range previous {

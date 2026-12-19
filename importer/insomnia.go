@@ -14,7 +14,7 @@ import (
 )
 
 // insomniaVariable matches the Insomnia expressions {{ _.name }} and
-// {{ name }}, including nested names such as {{ _.auth.user }}.
+// {{ name }}.
 var insomniaVariable = regexp.MustCompile(`^(?:_\.)?([A-Za-z_$][\w$-]*(?:\.[A-Za-z_$][\w$-]*)*)$`)
 
 // insomniaExport is an Insomnia v4 JSON export.
@@ -24,27 +24,24 @@ type insomniaExport struct {
 	Resources []insomniaResource `json:"resources"`
 }
 
-// insomniaResource is one resource of an export; which fields are set
-// depends on its type.
+// insomniaResource is one resource of an export.
 type insomniaResource struct {
-	ID          string          `json:"_id"`
-	ParentID    string          `json:"parentId"`
-	Type        string          `json:"_type"`
-	Name        string          `json:"name"`
-	SortKey     float64         `json:"metaSortKey"`
-	Data        json.RawMessage `json:"data"`
-	Environment json.RawMessage `json:"environment"`
-	// Requests.
-	Method         string         `json:"method"`
-	URL            string         `json:"url"`
-	Parameters     []insomniaPair `json:"parameters"`
-	Headers        []insomniaPair `json:"headers"`
-	Body           insomniaBody   `json:"body"`
-	Authentication insomniaAuth   `json:"authentication"`
-	PreRequest     string         `json:"preRequestScript"`
-	AfterResponse  string         `json:"afterResponseScript"`
-	// Cookie jars.
-	Cookies []json.RawMessage `json:"cookies"`
+	ID             string            `json:"_id"`
+	ParentID       string            `json:"parentId"`
+	Type           string            `json:"_type"`
+	Name           string            `json:"name"`
+	SortKey        float64           `json:"metaSortKey"`
+	Data           json.RawMessage   `json:"data"`
+	Environment    json.RawMessage   `json:"environment"`
+	Method         string            `json:"method"`
+	URL            string            `json:"url"`
+	Parameters     []insomniaPair    `json:"parameters"`
+	Headers        []insomniaPair    `json:"headers"`
+	Body           insomniaBody      `json:"body"`
+	Authentication insomniaAuth      `json:"authentication"`
+	PreRequest     string            `json:"preRequestScript"`
+	AfterResponse  string            `json:"afterResponseScript"`
+	Cookies        []json.RawMessage `json:"cookies"`
 }
 
 type insomniaPair struct {
@@ -80,8 +77,7 @@ type insomniaAuth struct {
 	CredentialsInBody bool   `json:"credentialsInBody"`
 }
 
-// insomniaSettings are the request settings with their default values;
-// other values cannot be converted.
+// insomniaSettings are the convertible request settings.
 var insomniaSettings = map[string]any{
 	"settingFollowRedirects":          "global",
 	"settingSendCookies":              true,
@@ -98,15 +94,14 @@ type insomniaImport struct {
 	raw      map[string]map[string]any
 }
 
-// insomniaAPI is an API built from a top-level folder or from the requests
-// outside any folder (XCH-030).
+// insomniaAPI is an API built from a top-level folder or the loose requests
+// (XCH-030).
 type insomniaAPI struct {
 	*apiBuilder
-	// variables holds the variable values of every environment as in the
-	// export, after the folder variables were applied.
+	// variables holds the variables of every environment with the folder
+	// variables applied.
 	variables map[*model.Environment]map[string]insomniaValue
-	// requests are the converted requests with their URLs as in the export;
-	// the URLs are converted once the base URL is known.
+	// requests keep their URLs until the base URL is known.
 	requests []insomniaRequest
 }
 
@@ -125,22 +120,14 @@ type insomniaValue struct {
 // insomniaLeadingVariable matches an expression at the beginning of a URL.
 var insomniaLeadingVariable = regexp.MustCompile(`^\{\{(.*?)\}\}`)
 
-// insomniaOrigin matches a URL beginning with a literal scheme, host and
-// port.
+// insomniaOrigin matches a URL beginning with literal scheme, host and port.
 var insomniaOrigin = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*)://([^/?#{}\s]+)(.*)$`)
 
 // defaultPorts are the ports of URLs without port.
 var defaultPorts = map[string]string{"http": "80", "https": "443"}
 
-// Insomnia converts an Insomnia v4 JSON export, as written by Insomnia
-// 2023.5.8 (XCH-030): every top-level folder of a workspace becomes an API
-// that contains the requests of all its deeper folders directly, with the
-// settings of those folders transferred, and the requests outside any folder become
-// an additional API named after the workspace. Every API receives the base
-// environment and the sub environments of the workspace (XCH-022) and a
-// base URL where its URLs allow one (XCH-023 to XCH-025). Template
-// expressions are converted where an equivalent exists (XCH-008). The name
-// of the first workspace is proposed for a new workspace (XCH-026).
+// Insomnia converts an Insomnia v4 JSON export into one API per top-level
+// folder and one for the loose requests (XCH-022 to XCH-026, XCH-030).
 func Insomnia(data []byte, secrets Secrets) (*Result, error) {
 	var export insomniaExport
 	if err := json.Unmarshal(data, &export); err != nil || export.Type != "export" || export.Format != 4 {
@@ -188,8 +175,7 @@ func Insomnia(data []byte, secrets Secrets) (*Result, error) {
 	return build.finish(apis)
 }
 
-// workspace converts the top-level folders of workspace into APIs, followed
-// by an API for the requests outside any folder, if there are any.
+// workspace converts the folders of workspace into APIs.
 func (conversion *insomniaImport) workspace(workspace insomniaResource) []*apiBuilder {
 	var environments, requests []insomniaResource
 	var apis []*apiBuilder
@@ -230,15 +216,12 @@ func (conversion *insomniaImport) workspace(workspace insomniaResource) []*apiBu
 	return apis
 }
 
-// api adds an API named name with copies of the environments of the
-// workspace, its base environment named like the Insomnia base environment. The folder variables go into its base environment and replace
-// the variables of the same name of all environments (XCH-022).
+// api adds an API named name with the environments of the workspace and the
+// folder variables (XCH-022).
 func (conversion *insomniaImport) api(name string, environments []insomniaResource, folder map[string]insomniaValue) *insomniaAPI {
 	api := &insomniaAPI{apiBuilder: conversion.build.addAPI(name), variables: map[*model.Environment]map[string]insomniaValue{}}
 	base := map[string]insomniaValue{}
 	for _, environment := range environments {
-		// The base environment takes the name of the Insomnia base
-		// environment (XCH-029).
 		if strings.TrimSpace(environment.Name) != "" {
 			api.api.BaseEnvironment.Name = environment.Name
 		}
@@ -262,9 +245,8 @@ func (conversion *insomniaImport) api(name string, environments []insomniaResour
 	return api
 }
 
-// variables returns the variables of the data of an Insomnia environment,
-// nested objects as variables with dotted names. Data that is no object
-// holds no variables.
+// variables returns the variables of an Insomnia environment, nested ones
+// with dotted names.
 func (conversion *insomniaImport) variables(element string, source json.RawMessage) map[string]insomniaValue {
 	var data map[string]any
 	json.Unmarshal(source, &data)
@@ -294,9 +276,8 @@ func (conversion *insomniaImport) values(api *insomniaAPI, environment *model.En
 	}
 }
 
-// baseURL sets the base URLs of api and the URLs of its requests: the value
-// of a variable all URLs begin with (XCH-023), else the scheme, host and port
-// all URLs share (XCH-024), else none, keeping the complete URLs (XCH-025).
+// baseURL sets the base URLs of api and the URLs of its requests (XCH-023 to
+// XCH-025).
 func (conversion *insomniaImport) baseURL(api *insomniaAPI) *apiBuilder {
 	if len(api.requests) == 0 {
 		return api.apiBuilder
@@ -312,8 +293,6 @@ func (conversion *insomniaImport) baseURL(api *insomniaAPI) *apiBuilder {
 				if environment != api.api.BaseEnvironment {
 					continue
 				}
-				// The value is in the secret store; the reference resolves
-				// it in every environment.
 				baseURL = api.reference(name)
 			}
 			setBaseURL(environment, baseURL)
@@ -335,8 +314,7 @@ func (conversion *insomniaImport) baseURL(api *insomniaAPI) *apiBuilder {
 	return api.apiBuilder
 }
 
-// commonVariable returns the variable all URLs begin with and the remainders
-// of the URLs, if the variable has a value in an environment.
+// commonVariable returns the variable all URLs begin with and the remainders.
 func (api *insomniaAPI) commonVariable() (string, []string, bool) {
 	var common string
 	paths := make([]string, len(api.requests))
@@ -360,8 +338,7 @@ func (api *insomniaAPI) commonVariable() (string, []string, bool) {
 	return "", nil, false
 }
 
-// commonOrigin returns the literal scheme, host and port all URLs begin with,
-// as written in the first URL, and the remainders of the URLs.
+// commonOrigin returns the origin all URLs begin with and the remainders.
 func (api *insomniaAPI) commonOrigin() (string, []string, bool) {
 	var origin, key string
 	paths := make([]string, len(api.requests))
@@ -390,9 +367,7 @@ func (api *insomniaAPI) commonOrigin() (string, []string, bool) {
 	return origin, paths, true
 }
 
-// setURLs converts the URLs of the requests, given as paths in their order.
-// The query of each path becomes query entries before those of the
-// Insomnia parameter list (XCH-028).
+// setURLs converts the URLs of the requests (XCH-028).
 func (api *insomniaAPI) setURLs(conversion *insomniaImport, paths []string) {
 	for idx, request := range api.requests {
 		values := request.request.Values.Working()
@@ -403,14 +378,11 @@ func (api *insomniaAPI) setURLs(conversion *insomniaImport, paths []string) {
 	}
 }
 
-// insomniaExpression matches a template expression or template tag of
-// Insomnia.
+// insomniaExpression matches an Insomnia template expression or tag.
 var insomniaExpression = regexp.MustCompile(`\{\{.*?\}\}|\{%.*?%\}`)
 
-// splitQuery removes the query from address and returns it as enabled
-// query entries, with percent-encoding decoded and template expressions
-// converted (XCH-028). Characters inside template expressions never start,
-// end or divide the query.
+// splitQuery splits the query from address into enabled query entries
+// (XCH-028).
 func (conversion *insomniaImport) splitQuery(api *insomniaAPI, element, address string) (string, []model.Header) {
 	start := indexOutside(address, '?')
 	end := indexOutside(address, '#')
@@ -444,9 +416,7 @@ func (conversion *insomniaImport) splitQuery(api *insomniaAPI, element, address 
 	return address[:start] + address[end:], entries
 }
 
-// queryText decodes the percent-encoding of the text outside template
-// expressions of a query name or value and converts the expressions. Text
-// that is not correctly encoded is kept and reported.
+// queryText decodes and converts a query name or value.
 func (conversion *insomniaImport) queryText(api *insomniaAPI, element, text string) string {
 	var converted strings.Builder
 	last := 0
@@ -467,8 +437,7 @@ func (conversion *insomniaImport) queryText(api *insomniaAPI, element, text stri
 	return converted.String()
 }
 
-// indexOutside returns the index of the first occurrence of char
-// outside template expressions, or -1.
+// indexOutside returns the first char outside template expressions, or -1.
 func indexOutside(text string, char byte) int {
 	spans := insomniaExpression.FindAllStringIndex(text, -1)
 	for idx := range len(text) {
@@ -574,8 +543,7 @@ func (conversion *insomniaImport) body(resource insomniaResource, text func(stri
 	return model.Body{Type: bodyType, Lines: strings.Split(text(body.Text), "\n")}
 }
 
-// auth converts the authentication of a request or folder. An unsupported
-// authentication is reported and not applied.
+// auth converts an authentication, reporting unsupported ones.
 func (conversion *insomniaImport) auth(api *insomniaAPI, resource insomniaResource) *model.Auth {
 	source := resource.Authentication
 	element := resource.Name
@@ -619,8 +587,7 @@ func (conversion *insomniaImport) auth(api *insomniaAPI, resource insomniaResour
 	return nil
 }
 
-// text returns the conversion of the templates of element. Template tags
-// such as {% uuid %} have no equivalent and are reported (XCH-008).
+// text converts the templates of element, reporting template tags (XCH-008).
 func (conversion *insomniaImport) text(api *insomniaAPI, element string) func(string) string {
 	return func(value string) string {
 		if strings.Contains(value, "{%") {
@@ -639,10 +606,8 @@ func insomniaName(expression string) (string, bool) {
 	return match[1], true
 }
 
-// flatten stores the values of data in flat, nested objects with names
-// joined by dots, in the order of the sorted keys. Values that are no strings
-// are stored as JSON. It returns the names defined more than once; the last
-// value is kept.
+// flatten stores data in flat with dotted names and returns the names defined
+// more than once.
 func flatten(prefix string, data map[string]any, flat map[string]string) []string {
 	var duplicates []string
 	for _, key := range sortedKeys(data) {

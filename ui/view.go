@@ -19,7 +19,7 @@ const (
 	stateOK        = "ok"
 	stateError     = "error"
 	stateCancelled = "cancelled"
-	// stateNone shows no response, for a request without retained response.
+	// stateNone shows no response.
 	stateNone = "none"
 
 	languageJSON = "json"
@@ -28,13 +28,11 @@ const (
 )
 
 // responseView is the response as shown by the bridge, see
-// bridge_show_response in bridge.h. The displayed text is passed to the
-// bridge separately from the JSON description.
+// bridge_show_response in bridge.h.
 type responseView struct {
 	State string `json:"state"`
 	Error string `json:"error,omitempty"`
-	// ReceivedAt is the time the response was received, in RFC 3339 format
-	// (MET-012).
+	// ReceivedAt is the time of receipt in RFC 3339 (MET-012).
 	ReceivedAt       string       `json:"received_at,omitempty"`
 	Status           int          `json:"status,omitempty"`
 	Reason           string       `json:"reason,omitempty"`
@@ -43,41 +41,33 @@ type responseView struct {
 	EffectiveRequest string       `json:"effective_request,omitempty"`
 	Language         string       `json:"language,omitempty"`
 	Notice           string       `json:"notice,omitempty"`
-	// Truncated reports whether the response view displays only the
-	// beginning of the text unless view all is enabled (RSP-023).
+	// Truncated reports whether only the beginning is shown (RSP-023).
 	Truncated bool `json:"truncated,omitempty"`
-	// Paths reports whether the JSONPath at the cursor is available
-	// (RSP-027).
+	// Paths reports whether the JSONPath at the cursor is available (RSP-027).
 	Paths bool `json:"paths,omitempty"`
-	// HasBody reports whether there is a body to save (RSP-014). Binary
-	// reports a body that is not text, which is described by its media type
-	// and size instead of being displayed (RSP-009).
+	// HasBody reports a body to save (RSP-014), Binary one that is not text
+	// (RSP-009).
 	HasBody   bool   `json:"has_body,omitempty"`
 	Binary    bool   `json:"binary,omitempty"`
 	MediaType string `json:"media_type,omitempty"`
 	BodySize  int    `json:"body_size,omitempty"`
 
-	// Body is the decoded body as text, text the body as displayed and
-	// received the body as received, after content decoding.
+	// Body is the decoded text, text the displayed text and received the body as
+	// received.
 	Body     string        `json:"-"`
 	text     *responseText `json:"-"`
 	received []byte        `json:"-"`
-	// display identifies the response, or is nil for views that are no
-	// response (RSP-035).
+	// display identifies the response, or is nil (RSP-035).
 	display *responseDisplay
 }
 
-// responseDisplay identifies a response shown in the response view, kept in
-// memory only while its workspace is open (RSP-033). Every send operation
-// creates a new one; showing the same response again shares it. How the user
-// left the response stays with its document in the bridge and goes with it
-// (RSP-038, RSP-039).
+// responseDisplay identifies a response while its workspace is open
+// (RSP-033, RSP-038, RSP-039).
 type responseDisplay struct {
-	// request is the request the response belongs to.
+	// request owns the response.
 	request model.ULID
-	// key identifies the response for the bridge once it was shown, see
-	// bridge_show_response in bridge.h. view and encoded are its prepared
-	// view while the bridge keeps its document, else nil (RSP-035).
+	// key identifies the response for the bridge; view and encoded are kept
+	// while the bridge retains its document (RSP-035).
 	key     int64
 	view    *responseView
 	encoded string
@@ -101,8 +91,7 @@ type viewMetrics struct {
 	ResponseHeaderBytes          int64 `json:"response_header_bytes"`
 	ResponseBodyTransferredBytes int64 `json:"response_body_transferred_bytes"`
 	ResponseBodyDecodedBytes     int64 `json:"response_body_decoded_bytes"`
-	// Hops are the redirects followed before the response, each with its
-	// metrics (MET-006).
+	// Hops are the redirects followed, with metrics (MET-006).
 	Hops []viewHop `json:"hops,omitempty"`
 }
 
@@ -114,12 +103,11 @@ type viewHop struct {
 	Metrics *viewMetrics `json:"metrics"`
 }
 
-// textDecoder converts data from the named character set to UTF-8 and
-// reports false if the character set is unknown.
+// textDecoder converts data from charset to UTF-8, or reports false.
 type textDecoder func(charset string, data []byte) (string, bool)
 
-// buildView prepares the result of a request for the response view. Text
-// bodies above limit bytes are displayed shortened (RSP-023).
+// buildView prepares the result of a request for the response view
+// (RSP-023).
 func buildView(response *transport.Response, err error, decode textDecoder, limit int) responseView {
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -164,9 +152,8 @@ func buildView(response *transport.Response, err error, decode textDecoder, limi
 	return view
 }
 
-// decodeBody decodes body according to the charset declared by contentType,
-// and as UTF-8 where none is declared. It also determines the language of the
-// body for pretty-printing and highlighting.
+// decodeBody decodes body by the charset of contentType and returns its
+// language (RSP-008).
 func decodeBody(body []byte, contentType string, decode textDecoder) (text, language, notice string) {
 	mediaType, parameters, err := mime.ParseMediaType(contentType)
 	if err != nil {
@@ -185,10 +172,7 @@ func decodeBody(body []byte, contentType string, decode textDecoder) (text, lang
 		i18n.Tr("The charset %1 is not supported. The body is shown as UTF-8.", parameters["charset"])
 }
 
-// isText reports whether a body of mediaType is text and can be displayed
-// (RSP-009). Text media types, JSON and XML and bodies declaring a charset are
-// text; a body without media type is text if it is valid UTF-8 without NUL
-// bytes.
+// isText reports whether a body of mediaType can be displayed (RSP-009).
 func isText(mediaType string, parameters map[string]string, body []byte) bool {
 	switch mediaType {
 	case "application/javascript", "application/ecmascript", "application/x-www-form-urlencoded",
@@ -226,8 +210,8 @@ func sortedHeaders(response *transport.Response) []viewHeader {
 	return headers
 }
 
-// convertResponseMetrics returns the metrics of response with those of the
-// redirects followed before it (MET-006).
+// convertResponseMetrics returns the metrics of response and its redirects
+// (MET-006).
 func convertResponseMetrics(response *transport.Response) *viewMetrics {
 	metrics := convertMetrics(response.Metrics)
 	for _, hop := range response.Hops {

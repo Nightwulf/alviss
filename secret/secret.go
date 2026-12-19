@@ -1,5 +1,5 @@
-// Package secret stores secret values outside the workspace file: the secret
-// store interface, the addressing of SPECS Appendix C.1 and the backends.
+// Package secret stores secret values outside the workspace file (SPECS
+// Appendix C).
 package secret
 
 import (
@@ -26,8 +26,7 @@ type Address struct {
 	Secret      model.ULID
 }
 
-// Label names the elements of an address for the user. It is informational
-// only (SPECS Appendix C.2).
+// Label names the elements of an address for the user (SPECS Appendix C.2).
 type Label struct {
 	Workspace   string
 	API         string
@@ -35,8 +34,8 @@ type Label struct {
 	Secret      string
 }
 
-// Store keeps secret values. Its methods may block, for example on a prompt
-// for unlocking, and must not be called on the UI thread.
+// Store keeps secret values. Its methods may block and must not be called on
+// the UI thread.
 type Store interface {
 	// Get returns the value at address and reports false if there is none.
 	Get(ctx context.Context, address Address) (string, bool, error)
@@ -46,8 +45,7 @@ type Store interface {
 	Delete(ctx context.Context, address Address) error
 }
 
-// Memory is a store that keeps values in memory. It is used in tests. It is
-// safe for concurrent use.
+// Memory is a store in memory for tests. It is safe for concurrent use.
 type Memory struct {
 	mutex  sync.Mutex
 	values map[Address]string
@@ -58,8 +56,7 @@ func NewMemory() *Memory {
 	return &Memory{values: map[Address]string{}}
 }
 
-// String returns the textual form of the address: the four identifiers
-// joined by "/".
+// String returns the four identifiers of address joined by "/".
 func (address Address) String() string {
 	return strings.Join([]string{string(address.Workspace), string(address.API), string(address.Environment), string(address.Secret)}, "/")
 }

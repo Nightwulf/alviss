@@ -14,8 +14,8 @@ import (
 // retainedFormat is the version of the description of retained responses.
 const retainedFormat = 1
 
-// retainedResponse describes a retained response (MET-007). The effective
-// request is masked (SEC-012). The body is kept separately.
+// retainedResponse describes a retained response without body (MET-007,
+// SEC-012).
 type retainedResponse struct {
 	Format           int          `json:"format"`
 	ReceivedAt       time.Time    `json:"received_at"`
@@ -27,8 +27,7 @@ type retainedResponse struct {
 	EffectiveRequest string       `json:"effective_request"`
 }
 
-// newRetainedResponse describes response, shown as view and received at
-// received, for retaining it.
+// newRetainedResponse describes response for retaining it.
 func newRetainedResponse(view responseView, response *transport.Response, received time.Time) *retainedResponse {
 	return &retainedResponse{
 		Format:           retainedFormat,
@@ -42,8 +41,8 @@ func newRetainedResponse(view responseView, response *transport.Response, receiv
 	}
 }
 
-// view returns the retained response with body for the response view. Text
-// bodies above limit bytes are displayed shortened (RSP-023).
+// view returns the retained response with body for the response view
+// (RSP-023).
 func (retained *retainedResponse) view(body []byte, limit int) responseView {
 	headers := http.Header{}
 	for _, header := range retained.Headers {
@@ -58,8 +57,8 @@ func (retained *retainedResponse) view(body []byte, limit int) responseView {
 	return view
 }
 
-// retain keeps the response of request in workspace in the order of all
-// saves (MET-007, MET-008).
+// retain keeps the response of request in order with all saves (MET-007,
+// MET-008).
 func (presenter *Presenter) retain(workspace, request model.ULID, retained *retainedResponse, body []byte) {
 	responses := presenter.responses
 	if responses == nil {
@@ -75,21 +74,16 @@ func (presenter *Presenter) retain(workspace, request model.ULID, retained *reta
 	})
 }
 
-// showRetained shows the retained response of the selected request, or no
-// response if it has none, when another request was selected (MET-011). It is
-// read after all pending saves, so that a response just received is found.
+// showRetained shows the retained response of the selected request after
+// pending saves (MET-011).
 func (presenter *Presenter) showRetained() {
 	request := presenter.workspace.Request(presenter.selected)
 	key := retainedKey(presenter.workspace, request.ID)
 	if key == presenter.retainedFor {
 		return
 	}
-	// The retained response is the last response of the request; it keeps
-	// its key, so that the bridge shows a document it retains (RSP-038).
 	display := presenter.displays[request.ID]
 	if display != nil && display.view != nil {
-		// Its view is still kept, so it is shown at once, without waiting
-		// for pending saves (RSP-035).
 		presenter.show(*display.view, display.encoded)
 		presenter.retainedFor = key
 		return
@@ -135,8 +129,7 @@ func retainedKey(workspace *model.Workspace, request model.ULID) string {
 	return string(workspace.ID) + "/" + string(request)
 }
 
-// deleteRetained deletes the retained responses of requests in the order of
-// all saves (MET-010).
+// deleteRetained deletes the retained responses of requests (MET-010).
 func (presenter *Presenter) deleteRetained(requests []model.ULID) {
 	presenter.forgetViews(requests, nil)
 	responses, workspace := presenter.responses, presenter.workspace.ID
@@ -152,8 +145,7 @@ func (presenter *Presenter) deleteRetained(requests []model.ULID) {
 	})
 }
 
-// requestsIn returns the identifiers of the request id or of all requests
-// within the API or group id.
+// requestsIn returns the request id or the requests within id.
 func (presenter *Presenter) requestsIn(id model.ULID) []model.ULID {
 	var requests []model.ULID
 	collect := func(item model.Item) {

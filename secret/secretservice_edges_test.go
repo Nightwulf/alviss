@@ -228,11 +228,8 @@ func TestSessionBus(t *testing.T) {
 	})
 }
 
-// plainFailing is a bus that refuses encrypted sessions and fails plain
-// ones.
 type plainFailing struct{}
 
-// Call implements bus.
 func (plainFailing) Call(_ context.Context, _ string, _ dbus.ObjectPath, _, member string, args ...any) ([]any, error) {
 	if args[0] == algorithmPlain {
 		return nil, errors.New("plain refused")
@@ -240,16 +237,12 @@ func (plainFailing) Call(_ context.Context, _ string, _ dbus.ObjectPath, _, memb
 	return nil, &dbus.Error{Name: "org.freedesktop.DBus.Error.NotSupported"}
 }
 
-// Subscribe implements bus.
 func (plainFailing) Subscribe(context.Context, dbus.ObjectPath, string, string) (<-chan []any, func(), error) {
 	return nil, func() {}, nil
 }
 
-// Close implements bus.
 func (plainFailing) Close() error { return nil }
 
-// privateBus starts a dbus-daemon of its own for the test and returns its
-// address. The session bus of the user is never used.
 func privateBus(t *testing.T) string {
 	t.Helper()
 	daemon, err := exec.LookPath("dbus-daemon")
@@ -294,9 +287,6 @@ func privateBus(t *testing.T) string {
 	return strings.TrimSpace(line)
 }
 
-// socketDirectory returns a new directory with a short path for Unix sockets,
-// whose paths are limited to 108 bytes, and removes it when the test ends.
-// t.TempDir is not used, because its path contains the name of the test.
 func socketDirectory(t *testing.T) string {
 	t.Helper()
 	directory, err := os.MkdirTemp("", "dbus")
