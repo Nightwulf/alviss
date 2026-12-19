@@ -303,7 +303,7 @@ This document specifies the behavior of Alviss, a native desktop client for REST
 - **RSP-037** When a request receives a new response or is deleted, or the workspace is closed, the client shall discard the retained views of its responses.
 - **RSP-038** When the client displays again a response whose view it still retains (RSP-035), the client shall show it with the fold regions, the scroll position and the view all setting as the user left them.
 - **RSP-039** When the client discards the retained view of a response, the client shall also discard its fold regions, scroll position and view all setting, so that the response is displayed again as described in RSP-031.
-- **RSP-040** Where a JSON body that the client displays pretty-printed (RSP-016) contains `\u` escape sequences, the client shall display the characters they encode instead of the escape sequences, except for the quotation mark, the reverse solidus, control characters and unpaired surrogates, which keep their escaped form.
+- **RSP-040** Where a JSON body that the client displays pretty-printed (RSP-016) contains `\u` escape sequences, the client shall display the characters they encode instead of the escape sequences, except for the quotation mark, the reverse solidus, control characters, the line separator U+2028, the paragraph separator U+2029 and unpaired surrogates, which keep their escaped form.
 
 ### 2.12 SRCH – Search
 
