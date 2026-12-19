@@ -100,8 +100,28 @@ func (work preparation) decryptKey(key []byte, certificate *model.ClientCertific
 	}
 	//lint:ignore SA1019 see above
 	decrypted, err := x509.DecryptPEMBlock(block, []byte(password))
+	if err == nil {
+		// A wrong password passes the padding check now and then.
+		err = parsePrivateKey(decrypted)
+	}
 	if err != nil {
 		return nil, errors.New(i18n.Tr("The key file %1 cannot be decrypted: %2", certificate.KeyFile, err))
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: block.Type, Bytes: decrypted}), nil
+}
+
+// parsePrivateKey reports whether der is a private key that tls.X509KeyPair
+// accepts.
+func parsePrivateKey(der []byte) error {
+	var err error
+	for _, parse := range []func([]byte) (any, error){
+		func(data []byte) (any, error) { return x509.ParsePKCS1PrivateKey(data) },
+		func(data []byte) (any, error) { return x509.ParseECPrivateKey(data) },
+		x509.ParsePKCS8PrivateKey,
+	} {
+		if _, err = parse(der); err == nil {
+			return nil
+		}
+	}
+	return err
 }

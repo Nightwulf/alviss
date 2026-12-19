@@ -131,4 +131,37 @@ func TestRequestOptions(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("HTTP-014/a wrong password that passes the padding check is reported as wrong", func(t *testing.T) {
+		fixture := newSendFixture(t)
+		writePEMs(t, fixture)
+		key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		keyDER, _ := x509.MarshalECPrivateKey(key)
+		var accepted *pem.Block
+		for attempt := 0; attempt < 100000 && accepted == nil; attempt++ {
+			//lint:ignore SA1019 the legacy PEM encryption is tested
+			encrypted, _ := x509.EncryptPEMBlock(rand.Reader, "EC PRIVATE KEY", keyDER, []byte("p4ss"), x509.PEMCipherAES256)
+			//lint:ignore SA1019 the legacy PEM encryption is tested
+			if _, err := x509.DecryptPEMBlock(encrypted, []byte("wrong")); err == nil {
+				accepted = encrypted
+			}
+		}
+		if accepted == nil {
+			t.Fatal("no encryption accepted the wrong password")
+		}
+		if err := os.WriteFile(filepath.Join(filepath.Dir(fixture.path), "accepted.pem"), pem.EncodeToMemory(accepted), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		password, _ := fixture.workspace.AddSecret(fixture.api.ID, "key password")
+		fixture.api.BaseEnvironment.Values.SetWorking(model.EnvironmentValues{TLS: &model.TLS{Verify: true, ClientCert: &model.ClientCertificate{
+			CertFile: "cert.pem", KeyFile: "accepted.pem", KeyPasswordSecret: &model.Reference{Name: password.Name, ID: password.ID}}}})
+		fixture.request.Values.SetWorking(model.RequestValues{Method: "GET", URL: "https://example.org/"})
+		wrong := func(*model.API, *model.Environment, *model.Declaration) (string, bool, error) {
+			return "wrong", true, nil
+		}
+		_, err := Prepare(fixture.workspace, fixture.request, NewReferences(fixture.workspace, fixture.api, fixture.api.BaseEnvironment, wrong), fixture.path)
+		if err == nil || !strings.Contains(err.Error(), "The key file accepted.pem cannot be decrypted") {
+			t.Errorf("error = %v", err)
+		}
+	})
 }
